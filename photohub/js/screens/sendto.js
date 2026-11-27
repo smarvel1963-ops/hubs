@@ -14,6 +14,7 @@ import { esc, askText } from '../ui.js';
 import { myAlbums, hasFullFile } from '../native/media-library.js';
 import { HOME_FOLDERS, ensureAlbum, addManyToAlbum, albumName, createAlbum, isHomeFolder, albumsWith } from '../lib/mine.js';
 import { pending as vaultPending } from './vault.js';
+import { noteSend, rank } from '../lib/send-use.js';   // 11/27 places ranked by how often you send to them (Scott)
 
 function toast(text) {
   const t = document.createElement('div');
@@ -44,8 +45,8 @@ export function sendMenu(items, at, opts = {}) {
   back.className = 'send-back';
   back.innerHTML = `<div class="send-menu" role="menu" aria-label="Send to">
       <div class="sm-h">${esc(opts.title || (one ? 'Send to' : `Send ${items.length} to`))}</div>
-      ${HOME_FOLDERS.map((f) => row(f.id, f.icon, f.name)).join('')}
-      ${mine.length ? `<div class="sm-sep"></div>${mine.map((a) => row(a.id, 'image', a.name)).join('')}` : ''}
+      ${rank([...HOME_FOLDERS.map((f) => ({ id: f.id, icon: f.icon, name: f.name })), ...mine.map((a) => ({ id: a.id, icon: 'image', name: a.name }))])
+        .map((p) => row(p.id, p.icon, p.name)).join('')}
       <div class="sm-sep"></div>
       <button class="sm-row" role="menuitem" data-new>${icons.plus}<span>New album</span></button>
       ${toVault.length ? `<button class="sm-row" role="menuitem" data-vault>${icons.lock}<span>Private Vault${toVault.length < items.length ? ` (${toVault.length} of ${items.length})` : ''}</span></button>` : ''}
@@ -65,6 +66,7 @@ export function sendMenu(items, at, opts = {}) {
   const put = (id) => {
     if (isHomeFolder(id)) ensureAlbum(id);
     const n = addManyToAlbum(id, items);
+    if (n) noteSend(id);
     done();
     toast(n ? (one ? `Sent to ${albumName(id)}` : `${n} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`);
     if (opts.done) opts.done(id);
@@ -76,11 +78,12 @@ export function sendMenu(items, at, opts = {}) {
     if (e.target.closest('[data-new]')) {
       done();
       const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' });
-      if (n) { const id = createAlbum(n); const k = addManyToAlbum(id, items); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id); }
+      if (n) { const id = createAlbum(n); const k = addManyToAlbum(id, items); if (k) noteSend(id); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id); }
       return;
     }
     if (e.target.closest('[data-vault]')) {
       done();
+      noteSend('vault');
       vaultPending.items = toVault; vaultPending.skipped = items.length - toVault.length;
       if (opts.onVault) opts.onVault();
       location.hash = '#vault';

@@ -20,6 +20,7 @@ import { groupByDay, formatDayLabel, formatBytes, formatDuration, formatCount } 
 import { attachSwipe } from '../lib/swipe.js';
 import { sendMenu } from './sendto.js';
 import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum } from '../lib/mine.js';
+import { noteSend, rank } from '../lib/send-use.js';
 
 const PAGE = 120;
 
@@ -340,6 +341,8 @@ export function openViewer(item, nav = null) {
   const body = v.firstElementChild;
   let cur = item, cloudUrl = '';
   const list = () => (nav && nav.items ? nav.items().filter(Boolean) : [cur]);
+  // 11/27 ranked: the Send to row's order is set when the photo opens and stays put while you swipe (buttons never jump under your thumb)
+  const places = sendPlaces();
   const at = () => { const l = list(); const i = l.indexOf(cur); return i >= 0 ? i : l.findIndex((x) => x.id === cur.id && !!x.cloud === !!cur.cloud); };
   const close = () => { v.remove(); if (cloudUrl) URL.revokeObjectURL(cloudUrl); cloudUrl = ''; };
 
@@ -355,7 +358,7 @@ export function openViewer(item, nav = null) {
     body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
       <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
-      ${sendRow(it)}
+      ${sendRow(it, places)}
       <div class="info"><b>${esc(formatDayLabel(it.date))}</b> &middot; ${esc(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${it.favorite ? ' &middot; Favorite' : ''}${nav ? `<span class="vpos">${at() + 1} of ${formatCount(list().length)}${nav.hasMore && nav.hasMore() ? '+' : ''}</span>` : ''}<br>
         ${esc(it.name || '')}<br>${esc([formatBytes(it.size), dims, it.bucketName, isVideo ? formatDuration(it.durationMs) : ''].filter(Boolean).join(' · '))}</div>
       <div class="vtags" id="vtags"></div>`;
@@ -376,16 +379,17 @@ export function openViewer(item, nav = null) {
     if (vs) vs.addEventListener('click', (e) => {
       const f = e.target.closest('[data-hf]');
       if (f) {
-        const id = ensureAlbum(f.dataset.hf);
-        if (!id) return;
+        const id = isHomeFolder(f.dataset.hf) ? ensureAlbum(f.dataset.hf) : f.dataset.hf;
+        if (!id || !albumName(id)) return;
         const on = toggleInAlbum(id, it);
+        if (on) noteSend(id);   // 11/27 ranked by use (taking it back out is not a send)
         f.classList.toggle('on', on);
         f.setAttribute('aria-pressed', on ? 'true' : 'false');
         note(on ? `Sent to ${albumName(id)}` : `Taken out of ${albumName(id)} - the photo itself stays where it is`);
         if (nav && nav.changed) nav.changed();
         return;
       }
-      if (e.target.closest('[data-vault]')) { vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; return; }
+      if (e.target.closest('[data-vault]')) { noteSend('vault'); vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; return; }
       const m = e.target.closest('[data-more]');
       if (m) {
         const r = m.getBoundingClientRect();
@@ -431,14 +435,28 @@ export function openViewer(item, nav = null) {
   document.body.appendChild(v);
 }
 
-// 11/27 the viewer's Send to row: Family / Personal Info / Cool Stuff with the same symbols as Home (lit when the photo is in it), the
-// Private Vault (a photo picked full size; not one kept only in the cloud) and More. Lives under the photo, where a thumb reaches.
-function sendRow(it) {
+// 11/27 the viewer's Send to row: places with their symbols (home folders = Home's own; your albums = a picture), lit when the photo is
+// in it, the Private Vault (a photo picked full size; not one kept only in the cloud) and More. Lives under the photo, where a thumb reaches.
+// 11/27 RANKED (Scott: "most used moves to far left least used goes to more button"): the 4 places you send to most, most used on the
+// left; everything else is under More (which lists every place, in the same order). A new phone: Family, Personal Info, Cool Stuff, Vault.
+const ROW_SLOTS = 4;
+function sendPlaces() {
+  return rank([
+    ...HOME_FOLDERS.map((f) => ({ id: f.id, name: f.name, icon: f.icon })),
+    { id: 'vault', name: 'Vault', icon: 'lock' },
+    ...myAlbums().filter((a) => !isHomeFolder(a.id)).map((a) => ({ id: a.id, name: a.name, icon: 'image' })),
+  ]);
+}
+function sendRow(it, places) {
   const canVault = !it.cloud && hasFullFile(it);
+  const show = places.filter((p) => p.id !== 'vault' || canVault).slice(0, ROW_SLOTS);
   return `<div class="vsend" role="group" aria-label="Send to">
     <span class="vs-h">Send to</span>
-    ${HOME_FOLDERS.map((f) => { const on = inAlbum(f.id, it); return `<button class="vs-b ${on ? 'on' : ''}" data-hf="${esc(f.id)}" aria-pressed="${on}">${icons[f.icon] || icons.image}<span>${esc(f.name)}</span></button>`; }).join('')}
-    ${canVault ? `<button class="vs-b" data-vault>${icons.lock}<span>Vault</span></button>` : ''}
+    ${show.map((p) => {
+      if (p.id === 'vault') return `<button class="vs-b" data-vault>${icons.lock}<span>Vault</span></button>`;
+      const on = inAlbum(p.id, it);
+      return `<button class="vs-b ${on ? 'on' : ''}" data-hf="${esc(p.id)}" aria-pressed="${on}">${icons[p.icon] || icons.image}<span>${esc(p.name)}</span></button>`;
+    }).join('')}
     <button class="vs-b" data-more>${icons.plus}<span>More</span></button>
   </div>`;
 }
@@ -496,7 +514,7 @@ function albumPicker(item) {
   back.addEventListener('click', async (e) => {
     if (e.target === back || e.target.closest('[data-done]')) { back.remove(); return; }
     const a = e.target.closest('[data-a]');
-    if (a) { toggleInAlbum(a.dataset.a, item); draw(); return; }
+    if (a) { if (toggleInAlbum(a.dataset.a, item)) noteSend(a.dataset.a); draw(); return; }   // 11/27 counts toward the ranked order
     if (e.target.closest('[data-new]')) {
       back.remove();
       const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' });

@@ -14,6 +14,7 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.8.6': ['The Send to buttons under a photo line up by how often you use them: your most used on the left, the rest under More.'],
   '0.8.5': ['Tap a photo, then tap where it goes: Family, Personal Info and Cool Stuff have their own buttons under the photo, plus Vault and More. Tap again to take it back out.',
     'Swiping between photos and tapping right after works every time.'],
   '0.8.4': ['Pick many photos, tap Send to, and send them all at once - to Family, an album or your Private Vault.',
