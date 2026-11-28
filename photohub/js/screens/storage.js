@@ -20,6 +20,8 @@ import { loadSettings, saveSettings } from '../lib/settings.js';
 import { formatBytes, formatCount } from '../lib/timeline.js';
 import * as account from '../lib/account.js';
 import * as runner from '../backup/runner.js';
+import { cachedUsage } from './plan.js';                       // 11/27 Storage & Plan
+import { warnLevel, GB, sizeText, priceText, bytesText } from '../lib/plans.js';
 import { cloudCall } from '../backup/cloud-target.js';
 import * as albumSync from '../lib/album-sync.js';
 import { PRIVACY_URL } from './more.js';
@@ -58,6 +60,11 @@ export async function render(root, params, ctx) {
       ${web ? '<p class="note" id="remLine"></p><button class="ghost-btn" id="forget" hidden>Forget my photos</button>' : ''}
       <p class="note" id="libNote">${canRead(ctx.access) ? '' : 'Phone numbers show once you allow photo access.'}</p>
       ${canRead(ctx.access) || ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${web ? 'Pick photos' : 'Allow photo access'}</button>`}
+    </section>
+
+    <section class="card c2-clean" id="planCard">
+      <span class="c2-ico">${icons.database}</span><div class="c2-txt"><b>Storage &amp; Plan</b><span id="planLine">Space used and monthly prices</span></div>
+      <button class="pill-btn" data-go="#plan">Open ${icons.chevron}</button>
     </section>
 
     <section class="card" id="pcCard" hidden>
@@ -132,6 +139,7 @@ export async function render(root, params, ctx) {
     }
   }
 
+  let planAsked = false, planMe = null;   // 11/27 Storage & Plan line
   function paint(s = runner.status()) {
     if (!alive) return;
     const u = account.current();
@@ -172,8 +180,24 @@ export async function render(root, params, ctx) {
     const now = root.querySelector('#now');
     if (now) { now.hidden = !u; now.disabled = s.phase === 'uploading' || s.phase === 'scanning'; }
     const line = root.querySelector('#cloudLine');
-    if (s.me && u) line.textContent = `Cloud: ${formatCount(s.me.photos)} photo${s.me.photos === 1 ? '' : 's'} · ${formatBytes(s.me.bytes)}`;
+    // 11/27: the full count from Storage & Plan when there is one (the quick answer stops at 30,000 files - "+" says there is more)
+    const full = u ? cachedUsage(u.uid) : null;
+    const cn = full ? full.count : s.me ? s.me.photos : 0, cb = full ? full.bytes : s.me ? s.me.bytes : 0, more = !full && s.me && s.me.partial ? '+' : '';
+    if ((s.me || full) && u) line.textContent = `Cloud: ${formatCount(cn)}${more} photo${cn === 1 ? '' : 's'} · ${formatBytes(cb)}${more}`;
     else line.textContent = u ? 'Cloud: checking...' : 'Cloud: not signed in';
+    if (u && !(s.me && s.me.plan) && !planAsked) {   // 11/27: the web version may not have run a backup pass - ask once
+      planAsked = true;
+      cloudCall(account, '/v1/me').then((j) => { planMe = j; if (alive) paint(); }).catch(() => null);
+    }
+    const pl = root.querySelector('#planLine'), plan = (s.me && s.me.plan) || (planMe && planMe.plan);
+    if (pl && plan) {
+      const lvl = warnLevel(cb, plan.limitBytes || 0);
+      pl.textContent = plan.id === 'owner' ? `Owner - no limit · ${bytesText(cb)}${more} used`
+        : plan.id === 'none' ? 'Space used and monthly prices'
+        : lvl ? (lvl >= 1 ? `${plan.name} is full - new backups pause until you move up` : `${plan.name} is ${Math.min(99, Math.floor((cb / plan.limitBytes) * 100))}% full`)
+        : `${plan.name} · ${sizeText((plan.limitBytes || 0) / GB)} · ${priceText(plan.price)} a month`;
+      root.querySelector('#planCard').classList.toggle('warn', lvl >= 0.8);
+    }
     root.querySelector('#netLine').textContent = `${describeNetwork(network)}${!web && settings.wifiOnly && network.type !== 'wifi' ? ' - backup waits for Wi-Fi' : ''}`;
     // 11/22 Keep a copy on my PC: only for someone signed in whose cloud backup is open
     const pcOk = !!u && !['not_allowed', 'no_signin', 'signed_out', 'unreachable'].includes(s.phase);

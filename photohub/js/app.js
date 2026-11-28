@@ -13,6 +13,7 @@ import * as photos from './screens/photos.js';
 import * as albums from './screens/albums.js';
 import * as storage from './screens/storage.js';
 import * as more from './screens/more.js';
+import * as planScreen from './screens/plan.js';   // 11/27 Storage & Plan (Scott: storage use + monthly prices)
 import * as vault from './screens/vault.js';
 import * as gallery from './screens/gallery.js';
 import * as memories from './screens/memories.js';
@@ -29,7 +30,7 @@ import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.8.6';
+export const APP_VERSION = '0.8.7';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -46,7 +47,8 @@ const ROUTES = {
   vault: { mod: vault, tab: 'home' },   // Private Vault (11/22) - opens only with the code
   alerts: { mod: alertsScreen, tab: 'home' },     // 11/25 Notifications
   cleanup: { mod: cleanupScreen, tab: 'cloud' },  // 11/25 Free Up Phone Space (phone app)
-  copies: { mod: copiesScreen, tab: 'cloud' },    // 11/25 Duplicate Cleanup (phone app)
+  copies: { mod: copiesScreen, tab: 'cloud' },
+  plan: { mod: planScreen, tab: 'cloud' },        // 11/27 Storage & Plan    // 11/25 Duplicate Cleanup (phone app)
   events: { mod: eventsScreen, tab: 'albums' },   // 11/25 Events - your big days
   pets: { mod: petsScreen, tab: 'albums' },       // 11/25 Pets - dogs, cats, other pets (phone app)
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place

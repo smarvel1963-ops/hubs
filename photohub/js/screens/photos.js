@@ -387,6 +387,7 @@ export function openViewer(item, nav = null) {
         f.setAttribute('aria-pressed', on ? 'true' : 'false');
         note(on ? `Sent to ${albumName(id)}` : `Taken out of ${albumName(id)} - the photo itself stays where it is`);
         if (nav && nav.changed) nav.changed();
+        if (on) moveOn(it);   // 11/27 Scott: "when you send a pic to another folder it should auto advance to next pic"
         return;
       }
       if (e.target.closest('[data-vault]')) { noteSend('vault'); vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; return; }
@@ -395,7 +396,7 @@ export function openViewer(item, nav = null) {
         const r = m.getBoundingClientRect();
         sendMenu([it], { x: r.left + r.width / 2, y: r.top - 6 }, {
           title: 'Send to',
-          done: () => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed(); },
+          done: () => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed(); moveOn(it); },
           onVault: () => close(),
         });
       }
@@ -418,9 +419,14 @@ export function openViewer(item, nav = null) {
     });
   }
 
+  // 11/27 AUTO ADVANCE (Scott: "when you send a pic to another folder it should auto advance to next pic"): a moment after a photo is sent
+  // (long enough to see its button light up) the next photo slides in, like a swipe. Taking a photo back out stays put; so does the last one.
+  let sw = null;
+  function moveOn(sent) { setTimeout(() => { if (v.isConnected && cur === sent && sw && nav) sw.next(); }, 450); }
+
   draw(item);
   // 11/25: swipe left / right when there is a list; pinch / double-tap zoom on every photo, even one opened on its own
-  attachSwipe(v, {
+  sw = attachSwipe(v, {
     canPrev: () => !!nav && at() > 0,
     canNext: () => { if (!nav) return false; const i = at(); return i >= 0 && (i < list().length - 1 || !!(nav.hasMore && nav.hasMore())); },
     prev: async () => { const i = at(); if (nav && i > 0) draw(list()[i - 1]); },

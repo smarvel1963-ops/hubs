@@ -188,5 +188,5 @@ export function attachSwipe(v, opts) {
   };
   document.addEventListener('keydown', onKey);
   paint();
-  return { paint };
+  return { paint, next: () => page(-1), prev: () => page(1) };   // 11/27: the viewer's Send to row moves on by itself
 }

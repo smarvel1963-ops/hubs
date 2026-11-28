@@ -193,3 +193,28 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .hfolder.hf1 { background: linear-gradient(140deg, #3b4fd8, #6a7bf0); }
 .hfolder.hf2 { background: linear-gradient(140deg, #f2762e, #e0477a); }
 .hfolder.hf-sort { background: linear-gradient(140deg, #5b6478, #8a93a8); }
+
+/* 11/27 Storage & Plan (#plan) - space used, notes on the way up, prices, owner money */
+.plan .pl-big { display: flex; align-items: baseline; gap: 8px; margin: 10px 0 8px; }
+.plan .pl-big b { font-size: 30px; color: var(--text); }
+.plan .pl-big span { color: var(--muted); font-size: 14px; }
+.plan .pl-bar { height: 12px; border-radius: 99px; background: rgba(91, 76, 240, 0.12); overflow: hidden; }
+.plan .pl-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); }
+.plan .pl-bar.amber i { background: #d99a1e; }
+.plan .pl-bar.red i, .plan .pl-bar.full i { background: #dc2626; }
+.plan .pl-pct { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.plan .pl-warn { border-left: 5px solid #d99a1e; background: #fff8eb; }
+.plan .pl-warn.red, .plan .pl-warn.full { border-left-color: #dc2626; background: #fff1f1; }
+.plan .pl-warn p { margin: 6px 0 0; font-size: 14px; color: var(--text); }
+.plan .pl-plan { margin: 8px 0 4px; font-size: 18px; }
+.plan .pl-rows { display: grid; gap: 8px; margin-top: 10px; }
+.plan .pl-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: "n p" "s s"; gap: 2px 10px; padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: #fff; position: relative; }
+.plan .pl-row b { grid-area: n; font-size: 16px; }
+.plan .pl-row span:nth-of-type(1) { grid-area: s; color: var(--muted); font-size: 13px; }
+.plan .pl-row span:nth-of-type(2) { grid-area: p; font-weight: 700; color: var(--text); }
+.plan .pl-row i { position: absolute; right: 10px; bottom: 8px; font-style: normal; font-size: 12px; font-weight: 700; color: var(--accent); }
+.plan .pl-row.fit { border-color: var(--accent); box-shadow: 0 0 0 2px rgba(91, 76, 240, 0.18); }
+.plan .pl-owner .pl-row i.keep { color: #15803d; }
+.c2-clean.warn { background: linear-gradient(120deg, #fff1e0, #ffffff); }
+.c2-clean.warn .c2-txt span { color: #b45309; font-weight: 600; }
