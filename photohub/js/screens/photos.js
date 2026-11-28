@@ -21,6 +21,7 @@ import { attachSwipe } from '../lib/swipe.js';
 import { sendMenu } from './sendto.js';
 import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum } from '../lib/mine.js';
 import { noteSend, rank } from '../lib/send-use.js';
+import { paintStrip } from '../lib/select-strip.js';
 
 const PAGE = 120;
 
@@ -53,7 +54,7 @@ export async function render(root, params, ctx) {
     <div id="list"></div>
     <div class="sentinel" id="sentinel"></div>
     <div id="status"></div>
-    <div class="selbar" id="selbar" hidden><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
+    <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
       <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
       ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="primary-btn" id="selSend">Send to</button></div>
   </div>`;
@@ -231,6 +232,12 @@ export async function render(root, params, ctx) {
     root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
     root.querySelector('#selSend').disabled = !picked.size;
     for (const id of ['#selOut', '#selTag', '#selUntag', '#selShare']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
+    // 0.9.0 (Scott 11/28 "be able to see what pics you have highlighted"): every picked photo in a strip above the bar; tap one to take it out
+    paintStrip(root.querySelector('#selStrip'), selecting ? [...picked].map((id) => byId.get(id)) : [], (id) => {
+      picked.delete(id);
+      list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`)?.classList.remove('sel');
+      paintSel();
+    });
   }
   function setSelecting(on) {
     selecting = on;
@@ -493,12 +500,12 @@ function tagSheet(item, done) {
   document.body.appendChild(back);
 }
 // 11/24 Share: what to say when the share menu could not open (nothing to say when it did or was closed)
-function shareNote(r) {
+export function shareNote(r) {
   if (r === 'nofile') note('Pick this photo again to share it full size');
   else if (r === 'unsupported') note("This browser can't share photos - share it from your phone's gallery");
   else if (r === 'failed') note('Could not open the share menu - try again');
 }
-function note(text) {
+export function note(text) {
   const t = document.createElement('div');
   t.className = 'toast';
   t.textContent = text;

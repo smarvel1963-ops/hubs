@@ -7,11 +7,13 @@
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
-import { tagsOf, allTags } from '../lib/tags.js';
-import { canRead, listMedia, listAlbums, thumbnailUrl } from '../native/media-library.js';
+import { tagsOf, allTags, tagMany, parseTags } from '../lib/tags.js';
+import { canRead, listMedia, listAlbums, thumbnailUrl, shareItems } from '../native/media-library.js';
 import { formatCount } from '../lib/timeline.js';
-import { openViewer } from './photos.js';
-import { holdToSend } from './sendto.js';
+import { openViewer, note, shareNote } from './photos.js';
+import { holdToSend, sendMenu } from './sendto.js';
+import { askText } from '../ui.js';
+import { paintStrip } from '../lib/select-strip.js';
 import * as pets from '../native/pets.js';
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -31,7 +33,7 @@ export async function render(root, params, ctx) {
   let shown = [];   // the timeline rows on screen, for tapping a picture
 
   root.innerHTML = `<div class="screen">
-    <div class="subbar"><h1>Gallery</h1><span class="count" id="gcount"></span></div>
+    <div class="subbar"><h1>Gallery</h1><span class="count" id="gcount"></span>${readable ? '<button class="pill-btn" id="selBtn">Select</button>' : ''}</div>
     <label class="search2 field">${icons.search}<input id="q" type="search" placeholder="Search your photos..." aria-label="Search your photos" value="${esc(params.q || '')}"></label>
     <div class="chips" id="chips">
       ${[['all', 'All', 'grid'], ['image', 'Photos', 'image'], ['video', 'Videos', 'play'], ['fav', 'Favorites', 'heart'], ['dates', 'Dates', 'calendar'], ['places', 'Places', 'pin'], ['tags', 'Tags', 'tag']]
@@ -43,13 +45,73 @@ export async function render(root, params, ctx) {
     <div id="tl">${readable ? '<div class="loading">Loading photos...</div>' : `<div class="empty"><div class="ico">${icons.image}</div><b>Your photos show up here</b>
       ${ctx.access.web ? 'Pick photos and videos from your phone. They stay on your phone - nothing is uploaded.' : 'Allow photo access to see them.'}
       ${ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${ctx.access.web ? 'Pick photos' : 'Allow photo access'}</button>`}</div>`}</div>
+    <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
+      <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
+      <button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="primary-btn" id="selSend">Send to</button></div>
   </div>`;
 
   const tl = root.querySelector('#tl');
-  holdToSend(root, '.tl-cell', (c) => (shown[+c.dataset.b] || [])[+c.dataset.i]);   // 11/25 hold a photo -> Send to (before the click below)
+  const itemOf = (c) => (shown[+c.dataset.b] || [])[+c.dataset.i];
+  // ---------- 0.9.0 SELECT MANY IN THE GALLERY (Scott 11/28: "you need to be able to see what pics you have highlighted and be able to
+  // transfer more than 1 at a time"). Tap Select (or hold a photo -> Select more), tap photos: each picked one gets a blue frame + check,
+  // and the strip above the bar shows every picked photo (tap one there to take it out). Send to / Share / Tag act on all of them.
+  let selecting = false;
+  const picked = new Map();   // id -> item, in picking order
+  const selbar = root.querySelector('#selbar');
+  function paintSel() {
+    root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
+    for (const id of ['#selSend', '#selShare', '#selTag']) root.querySelector(id).disabled = !picked.size;
+    paintStrip(root.querySelector('#selStrip'), selecting ? [...picked.values()] : [], (id) => { picked.delete(id); markPicked(); paintSel(); });
+  }
+  function markPicked() { tl.querySelectorAll('.tl-cell').forEach((c) => { const it = itemOf(c); c.classList.toggle('sel', !!it && picked.has(String(it.id))); }); }
+  function setSelecting(on) {
+    selecting = on;
+    if (selbar) selbar.hidden = !on;
+    root.classList.toggle('selecting', on);
+    const sb = root.querySelector('#selBtn'); if (sb) sb.textContent = on ? 'Done' : 'Select';
+    if (!on) picked.clear();
+    markPicked(); paintSel();
+  }
+  function toggleCell(cell) {
+    const it = itemOf(cell); if (!it) return;
+    const id = String(it.id);
+    if (picked.has(id)) picked.delete(id); else picked.set(id, it);
+    cell.classList.toggle('sel', picked.has(id));
+    paintSel();
+  }
+  // 11/25 hold a photo -> Send to (before the click below); 0.9.0 its "Select more" starts picking with that photo, and while picking a hold picks
+  holdToSend(root, '.tl-cell', itemOf, {
+    onHold: (cell) => { if (!selecting) return false; const it = itemOf(cell); if (it && !picked.has(String(it.id))) toggleCell(cell); return true; },
+    onSelectMore: (cell) => { setSelecting(true); const it = itemOf(cell); if (it && !picked.has(String(it.id))) toggleCell(cell); },
+  });
+  if (selbar) {
+    root.querySelector('#selBtn')?.addEventListener('click', (e) => { e.stopPropagation(); setSelecting(!selecting); });
+    root.querySelector('#selX').addEventListener('click', (e) => { e.stopPropagation(); setSelecting(false); });
+    root.querySelector('#selAll').addEventListener('click', (e) => {
+      e.stopPropagation();
+      tl.querySelectorAll('.tl-cell').forEach((c) => { const it = itemOf(c); if (it) picked.set(String(it.id), it); });
+      markPicked(); paintSel();
+    });
+    root.querySelector('#selSend').addEventListener('click', (e) => {
+      e.stopPropagation();
+      const r = e.currentTarget.getBoundingClientRect();
+      sendMenu([...picked.values()], { x: r.left + r.width / 2, y: r.top - 6 }, { done: () => setSelecting(false), onVault: () => setSelecting(false) });
+    });
+    root.querySelector('#selShare').addEventListener('click', async (e) => { e.stopPropagation(); const r = await shareItems([...picked.values()]); if (r === 'shared') setSelecting(false); shareNote(r); });
+    root.querySelector('#selTag').addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const items = [...picked.values()];
+      const text = await askText({ title: `Tag ${formatCount(items.length)} ${items.length === 1 ? 'photo' : 'photos'}`, label: 'A word or a few - like "beach" or "grandkids". Commas make more than one tag.', ok: 'Tag' });
+      const list = parseTags(text); if (!list.length) return;
+      for (const tg of list) tagMany(items, tg);
+      setSelecting(false);
+      note(`Tagged ${list.map((x) => '#' + x).join(' ')}`);
+    });
+  }
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (selecting && b.closest('.tl-cell')) { toggleCell(b.closest('.tl-cell')); return; }   // 0.9.0 picking: a tap picks / unpicks
     if (b.id === 'ask') { const a = await askForPhotoAccess(ctx.access); ctx.setAccess(a); if (canRead(a)) ctx.rerender(); return; }
     if (b.dataset.f) {
       if (b.dataset.f === 'places') { ctx.go('#places'); return; }
@@ -109,6 +171,7 @@ export async function render(root, params, ctx) {
     tl.innerHTML = buckets.map(([name, l], bi) => `<div class="tl-row"><div class="tl-label"><i></i><span>${esc(name)}</span><small>${formatCount(l.length)}</small></div>
       <div class="tl-pics">${l.slice(0, text ? 60 : 10).map((it, i) => `<button class="tl-cell" data-b="${bi}" data-i="${i}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}</button>`).join('')}
       ${!text && l.length > 10 ? `<button class="tl-more" data-seeall="#photos?type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}&title=All%20Photos">See all ${formatCount(l.length)}</button>` : ''}</div></div>`).join('');
+    markPicked();   // 0.9.0 a search or a filter redraws the timeline - picked photos stay picked and framed
     for (const [bi, [, l]] of buckets.entries()) {
       l.slice(0, text ? 60 : 10).forEach((it, i) => thumbnailUrl(it).then((url) => {
         const img = tl.querySelector(`[data-b="${bi}"][data-i="${i}"] img`);

@@ -14,6 +14,8 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.9.0': ['Pick many photos in the Gallery too: tap Select, or hold a photo and choose Select more. Then Send to, Share or Tag them all at once.',
+    'You can see what you picked: each picked photo gets a blue frame and a check, and a strip above the buttons shows every one - tap one there to take it out.'],
   '0.8.9': ['Storage & Plan in the app shows how much space your cloud uses.'],
   '0.8.8': ['Family, Personal Info and Cool Stuff are always in your albums list and in Add to album - even before you put a photo in.'],
   '0.8.7': ['New Storage & Plan page (Cloud page and More): how much space your cloud uses, the monthly plans, and a heads-up at 80% and 95% full.'],

@@ -96,8 +96,8 @@ export function sendMenu(items, at, opts = {}) {
 }
 
 /**
- * Hold-to-send for a grid of photo cells that has no select mode (Gallery, Memories): hold ~0.45 s (or right-click on a PC) and the
- * menu opens; the tap that ends the hold does not open the photo.
+ * Hold-to-send for a grid of photo cells (Gallery, Memories): hold ~0.45 s (or right-click on a PC) and the menu opens; the tap that
+ * ends the hold does not open the photo. opts.onSelectMore(cell) adds "Select more"; opts.onHold(cell) -> true takes the hold instead.
  */
 export function holdToSend(container, selector, itemOf, opts = {}) {
   let t = null, at = null, fired = false;
@@ -105,7 +105,9 @@ export function holdToSend(container, selector, itemOf, opts = {}) {
   const fire = (cell, x, y) => {
     fired = true;
     try { navigator.vibrate && navigator.vibrate(15); } catch (e) { /* no buzz */ }
-    sendMenu([itemOf(cell)], { x, y }, opts);
+    // 0.9.0: a grid that picks several (Gallery) - while picking, holding picks (opts.onHold returns true); "Select more" knows the photo
+    if (opts.onHold && opts.onHold(cell)) return;
+    sendMenu([itemOf(cell)], { x, y }, { ...opts, onSelectMore: opts.onSelectMore ? () => opts.onSelectMore(cell) : undefined });
   };
   container.addEventListener('pointerdown', (e) => {
     const cell = e.target.closest(selector);
