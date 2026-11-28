@@ -20,7 +20,7 @@ import { loadSettings, saveSettings } from '../lib/settings.js';
 import { formatBytes, formatCount } from '../lib/timeline.js';
 import * as account from '../lib/account.js';
 import * as runner from '../backup/runner.js';
-import { cachedUsage } from './plan.js';                       // 11/27 Storage & Plan
+import { cachedUsage, showPrices } from './plan.js';           // 11/27 Storage & Plan (no prices in the Play app)
 import { warnLevel, GB, sizeText, priceText, bytesText } from '../lib/plans.js';
 import { cloudCall } from '../backup/cloud-target.js';
 import * as albumSync from '../lib/album-sync.js';
@@ -63,7 +63,7 @@ export async function render(root, params, ctx) {
     </section>
 
     <section class="card c2-clean" id="planCard">
-      <span class="c2-ico">${icons.database}</span><div class="c2-txt"><b>Storage &amp; Plan</b><span id="planLine">Space used and monthly prices</span></div>
+      <span class="c2-ico">${icons.database}</span><div class="c2-txt"><b>Storage &amp; Plan</b><span id="planLine">${showPrices(false) ? 'Space used and monthly prices' : 'Space used in your cloud'}</span></div>
       <button class="pill-btn" data-go="#plan">Open ${icons.chevron}</button>
     </section>
 
@@ -193,9 +193,9 @@ export async function render(root, params, ctx) {
     if (pl && plan) {
       const lvl = warnLevel(cb, plan.limitBytes || 0);
       pl.textContent = plan.id === 'owner' ? `Owner - no limit · ${bytesText(cb)}${more} used`
-        : plan.id === 'none' ? 'Space used and monthly prices'
+        : plan.id === 'none' ? (showPrices(false) ? 'Space used and monthly prices' : `${bytesText(cb)}${more} used in your cloud`)
         : lvl ? (lvl >= 1 ? `${plan.name} is full - new backups pause until you move up` : `${plan.name} is ${Math.min(99, Math.floor((cb / plan.limitBytes) * 100))}% full`)
-        : `${plan.name} · ${sizeText((plan.limitBytes || 0) / GB)} · ${priceText(plan.price)} a month`;
+        : `${plan.name} · ${sizeText((plan.limitBytes || 0) / GB)}${showPrices(false) ? ` · ${priceText(plan.price)} a month` : ''}`;
       root.querySelector('#planCard').classList.toggle('warn', lvl >= 0.8);
     }
     root.querySelector('#netLine').textContent = `${describeNetwork(network)}${!web && settings.wifiOnly && network.type !== 'wifi' ? ' - backup waits for Wi-Fi' : ''}`;

@@ -10,12 +10,18 @@
 import { icons } from '../icons.js';
 import { esc } from '../ui.js';
 import * as account from '../lib/account.js';
+import { isNative } from '../native/media-library.js';
 import { cloudCall } from '../backup/cloud-target.js';
 import { formatCount } from '../lib/timeline.js';
 import { GB, PLANS, EXTRA, planFor, nextStep, storageCost, planMoney, warnLevel, sizeText, priceText, bytesText, COST_PER_TB } from '../lib/plans.js';
 
 const KEY = 'photohub.usage';
 const FRESH_MS = 6 * 3600 * 1000;   // a full count is kept 6 hours (Count again any time)
+// 11/27 PLAY RULE (every Hub: the Play app never shows a price until Google Play's own subscriptions sell it - Play's payments policy;
+// Photo Hub goes to Google's review next): in the phone app nobody but the owner sees a price or a plan offer - only the space used.
+// The web version shows the plans. When Play subscriptions exist, PLAY_BILLING turns the prices on in the app too.
+const PLAY_BILLING = false;
+export const showPrices = (owner) => owner || !isNative() || PLAY_BILLING;
 
 export function cachedUsage(uid) {
   try { const u = JSON.parse(localStorage.getItem(KEY) || 'null'); return u && u.uid === uid ? u : null; } catch (e) { return null; }
@@ -50,7 +56,7 @@ export async function render(root, params, ctx) {
   const me = account.current();
   if (!me) {
     body.innerHTML = `<section class="card"><p class="note">Sign in on the Cloud page to see your cloud storage and plan.</p>
-      <button class="primary-btn" data-go="#storage">Go to Cloud</button></section>${pricesCard(null, null)}`;
+      <button class="primary-btn" data-go="#storage">Go to Cloud</button></section>${showPrices(false) ? pricesCard(null, null) : ''}`;
     return () => { alive = false; };
   }
 
@@ -68,7 +74,7 @@ export async function render(root, params, ctx) {
     const pct = limit ? (used >= limit ? 100 : Math.min(99, Math.floor((used / limit) * 100))) : 0;   // never "100%" until it is full
     const lvl = warnLevel(used, limit);
     const step = nextStep(plan.id === 'none' ? null : plan, plans, extra);
-    const owner = plan.id === 'owner';
+    const owner = plan.id === 'owner', money = showPrices(owner);
     body.innerHTML = `
       ${info && info.error ? `<section class="card"><p class="note">The cloud did not answer: ${esc(info.error)}</p></section>` : ''}
       <section class="card pl-use">
@@ -82,15 +88,15 @@ export async function render(root, params, ctx) {
       ${lvl ? `<section class="card pl-warn ${lvl >= 1 ? 'full' : lvl >= 0.95 ? 'red' : 'amber'}">
         <b>${lvl >= 1 ? 'Your cloud is full' : `Your cloud is ${pct}% full`}</b>
         <p>${lvl >= 1 ? 'New backups pause until you move up - nothing already in your cloud is touched.' : 'You are close to your plan.'}
-          Next: <b>${esc(step.name)}</b> (${sizeText(step.gb)}) for <b>${priceText(step.price)} a month</b>.</p></section>` : ''}
-      <section class="card">
+          ${money ? `Next: <b>${esc(step.name)}</b> (${sizeText(step.gb)}) for <b>${priceText(step.price)} a month</b>.` : ''}</p></section>` : ''}
+      ${money ? `<section class="card">
         <div class="card-head">${icons.database}<h2>Your plan</h2></div>
         <p class="pl-plan"><b>${esc(plan.name)}</b>${plan.price ? ` - ${priceText(plan.price)} a month` : ''}</p>
         <p class="note">${owner ? `What you store would be <b>${esc(fits.name)}${fits.extra ? ` + ${sizeText(fits.extra * extra.gb)}` : ''}</b> (${priceText(fits.price)} a month) for a customer.`
           : plan.id === 'none' ? `What you store fits <b>${esc(fits.name)}${fits.extra ? ` + ${sizeText(fits.extra * extra.gb)}` : ''}</b> - ${priceText(fits.price)} a month.`
           : `Going over? The next step is <b>${esc(step.name)}</b> (${sizeText(step.gb)}) for ${priceText(step.price)} a month.`}</p>
       </section>
-      ${pricesCard(plans, extra, fits)}
+      ${pricesCard(plans, extra, fits)}` : ''}
       ${owner ? ownerCard(used, plans, extra) : ''}`;
     const rc = body.querySelector('#recount');
     if (rc) rc.addEventListener('click', () => count());
