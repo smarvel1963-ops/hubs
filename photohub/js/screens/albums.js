@@ -35,6 +35,8 @@ export async function render(root, params, ctx) {
 
   root.innerHTML = `<div class="screen">
     <div class="subbar"><h1>Albums</h1></div>
+    <div class="section-title">Folders</div>
+    <div class="album-grid">${card({ key: 'folders', name: 'Folders', icon: 'folder', sub: 'The same as your PC', hash: '#folders' })}</div>
     ${readable ? '' : `<div class="empty"><div class="ico">${icons.image}</div><b>Your albums show up here</b>
       ${ctx.access.web ? 'Pick photos from your phone and Photo Hub sorts them into albums by month.' : ctx.access.state === 'unavailable' ? 'Open Photo Hub on your Android phone.' : 'Allow photo access to see your phone\'s albums.'}
       ${ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${ctx.access.web ? 'Pick photos' : 'Allow photo access'}</button>`}</div>`}

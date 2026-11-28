@@ -16,6 +16,8 @@ import * as mine from './mine.js';
 // The backup runner tells us which cloud photo a phone photo is (and back) - from its backup journal.
 let lookups = { shaForKey: () => null, itemsForSha: () => [] };
 export function setLookups(l) { lookups = { ...lookups, ...l }; }
+/** 11/28 Folders: the cloud name (SHA-256) of a photo - known once it is backed up - or null. */
+export function shaOf(item) { if (!item) return null; if (item.cloud) return item.sha256 || null; return lookups.shaForKey(mine.sigOf(item)) || null; }
 
 const st = { last: 0, error: '', running: false };
 /** { last (ms), error, running } for the Cloud page. */

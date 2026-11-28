@@ -14,6 +14,8 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.10.0': ['New: Folders (Albums, then Folders). Your old OneDrive, Google Photos and Dropbox folders are here with the same names, and they are the same as the folders on the D: drive of your PC. Sort them here or in File Explorer on the PC - the other follows.',
+    'Open a folder to see the folders inside it and its photos; Select photos to Move them to another folder or Take them out. Hold a photo anywhere and choose Folder... to send it to one. Taking a photo out or deleting a folder never deletes the photo.'],
   '0.9.0': ['Pick many photos in the Gallery too: tap Select, or hold a photo and choose Select more. Then Send to, Share or Tag them all at once.',
     'You can see what you picked: each picked photo gets a blue frame and a check, and a strip above the buttons shows every one - tap one there to take it out.'],
   '0.8.9': ['Storage & Plan in the app shows how much space your cloud uses.'],

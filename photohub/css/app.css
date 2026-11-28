@@ -415,3 +415,15 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .inbox-warn svg { width: 20px; height: 20px; flex: none; color: #d97706; }
 .sort .sort-leave { font-style: normal; font-size: 12px; font-weight: 700; color: #d97706; }
 .sort #toUnsorted { margin-top: 16px; }
+
+/* 11/28 Folders (the same as the PC's D:\PhotoHub\Folders) */
+.folders .crumbs { font-size: 13px; color: var(--muted); margin: -4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.folders .crumbs button { color: #7fb0ff; padding: 2px 0; }
+.folders .frow { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
+.folders .frow .pill-btn[hidden] { display: none; }
+.fpick-sheet { max-height: 86vh; display: flex; flex-direction: column; }
+.fpick-sheet .fpick-q { width: 100%; padding: 10px 12px; border-radius: 12px; margin: 6px 0 8px; background: rgba(255, 255, 255, 0.08); color: inherit; border: 1px solid rgba(255, 255, 255, 0.15); }
+.fpick { overflow-y: auto; max-height: 48vh; text-align: left; display: flex; flex-direction: column; gap: 2px; }
+.fpick .sm-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 10px; border-radius: 10px; font-size: 15px; font-weight: 600; text-align: left; color: inherit; }
+.fpick .sm-row:active, .fpick .sm-row:hover { background: rgba(255, 255, 255, 0.08); }
+.fpick .sm-row svg { width: 20px; height: 20px; flex: none; }

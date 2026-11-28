@@ -1,6 +1,7 @@
 // app.js - C:\MarvelApps\photohub\www\js\app.js
 // Photo Hub app shell: hash router, bottom bar (Home / Gallery / Albums / Cloud / More), shared photo-access state.
 // Routes: #home  #gallery  #memories  #albums  #videos  #more  #storage  #places  #trips  #vault  #alerts  #cleanup  #copies  #events
+//         #folders?p=<path> (11/28 Folders - the same as the PC's D:\PhotoHub\Folders, both ways)
 //         #photos?type=all|image|video&bucket=..&fav=1&title=..
 // 11/24 (Scott: "Start with steps 1 + 2"): the old Tools page is gone - nothing linked to it and it called built things "Later".
 // 11/25 (plan steps 4-6): #alerts (Notifications, the bell), #cleanup (Free Up Phone Space), #copies (Duplicate Cleanup), #events.
@@ -26,11 +27,12 @@ import * as eventsScreen from './screens/events.js';
 import * as petsScreen from './screens/pets.js';
 import * as sortScreen from './screens/sort.js';
 import * as inboxScreen from './screens/inbox.js';
+import * as foldersScreen from './screens/folders.js';   // 11/28 Folders - the same as the PC's D: drive, both ways
 import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.9.0';
+export const APP_VERSION = '0.10.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -53,6 +55,7 @@ const ROUTES = {
   pets: { mod: petsScreen, tab: 'albums' },       // 11/25 Pets - dogs, cats, other pets (phone app)
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place
   inbox: { mod: inboxScreen, tab: 'home' },       // 11/25 Photo Inbox - new photos (camera, texts, downloads) until you sort them
+  folders: { mod: foldersScreen, tab: 'albums' },  // 11/28 Folders (Scott: "phone and d drive")
 };
 
 const TABS = [

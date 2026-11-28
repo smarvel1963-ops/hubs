@@ -15,6 +15,8 @@ import { myAlbums, hasFullFile } from '../native/media-library.js';
 import { HOME_FOLDERS, ensureAlbum, addManyToAlbum, albumName, createAlbum, isHomeFolder, albumsWith } from '../lib/mine.js';
 import { pending as vaultPending } from './vault.js';
 import { noteSend, rank } from '../lib/send-use.js';   // 11/27 places ranked by how often you send to them (Scott)
+import { shaOf } from '../lib/album-sync.js';
+import * as account from '../lib/account.js';
 
 function toast(text) {
   const t = document.createElement('div');
@@ -49,6 +51,7 @@ export function sendMenu(items, at, opts = {}) {
         .map((p) => row(p.id, p.icon, p.name)).join('')}
       <div class="sm-sep"></div>
       <button class="sm-row" role="menuitem" data-new>${icons.plus}<span>New album</span></button>
+      ${account.available() && account.current() ? `<button class="sm-row" role="menuitem" data-folder>${icons.folder}<span>Folder...</span></button>` : ''}
       ${toVault.length ? `<button class="sm-row" role="menuitem" data-vault>${icons.lock}<span>Private Vault${toVault.length < items.length ? ` (${toVault.length} of ${items.length})` : ''}</span></button>` : ''}
       ${opts.onSelectMore ? `<button class="sm-row" role="menuitem" data-sel>${icons.check}<span>Select more</span></button>` : ''}
     </div>`;
@@ -87,6 +90,21 @@ export function sendMenu(items, at, opts = {}) {
       vaultPending.items = toVault; vaultPending.skipped = items.length - toVault.length;
       if (opts.onVault) opts.onVault();
       location.hash = '#vault';
+      return;
+    }
+    if (e.target.closest('[data-folder]')) {   // 11/28 Folders - the same as the PC's D: drive (Scott: "phone and d drive")
+      done();
+      const backed = items.map((it) => ({ ...it, sha256: shaOf(it) })).filter((it) => it.sha256);
+      if (!backed.length) { toast('A photo goes in a folder once it is backed up to your cloud - turn on Cloud Backup first'); return; }
+      const F = await import('../lib/folders.js');
+      const { pickFolder } = await import('./folders.js');
+      try {
+        const to = await pickFolder(await F.list(true), { title: one ? 'Send to which folder?' : `Send ${backed.length} to which folder?` });
+        if (!to) return;
+        const n = await F.add(to.id, to.p, backed);
+        toast(`${n} sent to "${to.p.split('/').pop()}"${backed.length < items.length ? ` - ${items.length - backed.length} not backed up yet` : ''}`);
+        if (opts.done) opts.done(null);
+      } catch (er) { toast(er.message || String(er)); }
       return;
     }
     if (e.target.closest('[data-sel]')) { done(); opts.onSelectMore(); }
