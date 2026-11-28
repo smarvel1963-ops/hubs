@@ -7,7 +7,7 @@
 import { icons } from '../icons.js';
 import { esc, comingLater, askForPhotoAccess } from '../ui.js';
 import { canRead, listAlbums, getLibrarySummary, listMedia, thumbnailUrl, myAlbums } from '../native/media-library.js';
-import { createAlbum } from '../lib/mine.js';
+import { createAlbum, HOME_FOLDERS, isHomeFolder } from '../lib/mine.js';
 import { askText } from '../ui.js';
 import { formatCount } from '../lib/timeline.js';
 import * as pets from '../native/pets.js';
@@ -17,6 +17,14 @@ function card({ key = '', name, icon, sub, hash = '', later = '' }) {
   return `<button class="album-card ${later ? 'later' : ''}" ${hash ? `data-go="${esc(hash)}"` : ''} ${later ? `data-later="${esc(later)}"` : ''} data-card="${esc(key)}">
     <span class="ph">${icons[icon] || icons.folder}</span>
     <span class="meta"><b>${esc(name)}</b><span data-sub>${esc(sub)}</span></span></button>`;
+}
+
+// 11/27 (Scott: "the folders on home page also should show up on folder file list so can move it there as well"): Family, Personal Info
+// and Cool Stuff always head Your albums with Home's symbols - even before a photo went in (they are made on first use) - then your own.
+function albumList() {
+  const mine = myAlbums();
+  const home = HOME_FOLDERS.map((f) => ({ count: 0, total: 0, cover: null, ...(mine.find((a) => a.id === f.id) || {}), id: f.id, name: f.name, icon: f.icon }));
+  return [...home, ...mine.filter((a) => !isHomeFolder(a.id))];
 }
 
 export async function render(root, params, ctx) {
@@ -32,7 +40,7 @@ export async function render(root, params, ctx) {
       ${ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${ctx.access.web ? 'Pick photos' : 'Allow photo access'}</button>`}</div>`}
     ${showMine ? `<div class="section-title">Your albums</div>
     <div class="album-grid" id="mine"><button class="album-card new-album" id="newAlbum"><span class="ph">+</span><span class="meta"><b>New album</b><span>Make your own</span></span></button>
-      ${myAlbums().map((a) => card({ key: `m-${a.id}`, name: a.name, icon: 'image', sub: a.count ? `${formatCount(a.count)} ${a.count === 1 ? 'item' : 'items'}` : (a.total ? `${a.total} saved - pick them to see` : 'Empty'), hash: `#photos?type=all&album=${encodeURIComponent(a.id)}` })).join('')}</div>` : ''}
+      ${albumList().map((a) => card({ key: `m-${a.id}`, name: a.name, icon: a.icon || 'image', sub: a.count ? `${formatCount(a.count)} ${a.count === 1 ? 'item' : 'items'}` : (a.total ? `${a.total} saved - pick them to see` : 'Empty'), hash: `#photos?type=all&album=${encodeURIComponent(a.id)}` })).join('')}</div>` : ''}
     <div class="section-title">${ctx.access.web ? 'Your picks' : 'On this phone'}</div>
     <div class="album-grid" id="top">
       ${card({ key: 'all', name: 'All Photos', icon: 'image', sub: '--', hash: '#photos?type=all&title=All%20Photos' })}

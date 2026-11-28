@@ -511,7 +511,9 @@ function albumPicker(item) {
   const back = document.createElement('div');
   back.className = 'sheet-backdrop';
   const draw = () => {
-    const mine = myAlbums(), inn = new Set(albumsWith(item));
+    // 11/27: the 3 home folders always first (made on first use), then your own albums
+    const all = myAlbums(), inn = new Set(albumsWith(item));
+    const mine = [...HOME_FOLDERS.map((f) => ({ total: 0, ...(all.find((a) => a.id === f.id) || {}), id: f.id, name: f.name })), ...all.filter((a) => !isHomeFolder(a.id))];
     back.innerHTML = `<div class="sheet"><div class="grab"></div><h2>Add to album</h2>
       <div class="album-pick">${mine.length ? mine.map((a) => `<button data-a="${esc(a.id)}" class="${inn.has(a.id) ? 'on' : ''}"><span class="box">${inn.has(a.id) ? icons.check : ''}</span><span class="nm">${esc(a.name)}</span><span class="ct">${a.total}</span></button>`).join('') : '<p class="note">No albums yet - make your first one.</p>'}</div>
       <div class="actions"><button class="primary-btn" data-new>+ New album</button><button class="ghost-btn" data-done>Done</button></div></div>`;
@@ -520,7 +522,7 @@ function albumPicker(item) {
   back.addEventListener('click', async (e) => {
     if (e.target === back || e.target.closest('[data-done]')) { back.remove(); return; }
     const a = e.target.closest('[data-a]');
-    if (a) { if (toggleInAlbum(a.dataset.a, item)) noteSend(a.dataset.a); draw(); return; }   // 11/27 counts toward the ranked order
+    if (a) { const id = isHomeFolder(a.dataset.a) ? ensureAlbum(a.dataset.a) : a.dataset.a; if (id && toggleInAlbum(id, item)) noteSend(id); draw(); return; }   // 11/27 counts toward the ranked order
     if (e.target.closest('[data-new]')) {
       back.remove();
       const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' });
