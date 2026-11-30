@@ -5,6 +5,10 @@
 //   #folders            the top folders            #folders?p=Trips/2018%20cruise   one folder: the folders inside it + its photos
 // New folder / Rename / Delete folder; Select photos -> Move to... (another folder) or Take out. A folder is a list: taking a photo out or
 // deleting a folder never deletes the photo (it stays in Photo Hub's cloud and in the PC's dated folders). Photos show from the cloud.
+// 11/29 (Scott: "photo still cant highlite more than one at a time and do single command for all plus not east to delete one nd anything
+// that more to another folder needs to leave current one"): hold a photo to start picking (or Select), All, the strip of picked photos,
+// and one button for all of them - Send to (an album: it leaves this folder), Move to... (another folder), Take out, Delete. The viewer's
+// Send to row moves too: a photo sent from a folder to an album leaves the folder. Delete = lib/delete.js (asks first).
 
 import { icons } from '../icons.js';
 import { esc, askText, openSheet } from '../ui.js';
@@ -12,6 +16,10 @@ import * as account from '../lib/account.js';
 import * as F from '../lib/folders.js';
 import { cloudThumbUrl } from '../lib/cloud-images.js';
 import { openViewer } from './photos.js';
+import { sendMenu } from './sendto.js';
+import { albumName } from '../lib/mine.js';
+import { askDelete } from '../lib/delete.js';
+import { paintStrip } from '../lib/select-strip.js';
 
 const PAGE = 120;
 function toast(text) {
@@ -74,7 +82,9 @@ export async function render(root, params, ctx) {
     <div class="section-title" id="ptitle" hidden>Photos</div>
     <div class="grid" id="grid"></div>
     <button class="ghost-btn" id="fmore" hidden>Show more</button>
-    <div class="selbar" id="selbar" hidden><b id="seln">0 picked</b><span style="flex:1"></span><button class="primary-btn" id="fmove">Move to...</button><button class="pill-btn" id="fout">Take out</button><button class="pill-btn" id="fdone">Done</button></div>
+    <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="fdone" aria-label="Stop selecting">${icons.close}</button>
+      <b id="seln">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="fall">All</button><button class="pill-btn" id="fout">Take out</button>
+      <button class="pill-btn" id="fpdel">${icons.trash} Delete</button><button class="pill-btn" id="fmove">Move to folder</button><button class="primary-btn" id="fsend">Send to</button></div>
   </div>`;
   const $ = (s) => root.querySelector(s);
   try { await account.init(); } catch (e) { /* no sign-in on this build */ }
@@ -113,9 +123,15 @@ export async function render(root, params, ctx) {
   }
   function drawSel() {
     $('#selbar').hidden = !picking;
-    $('#seln').textContent = `${picked.size} picked`;
+    root.querySelector('.screen').classList.toggle('selecting', picking);
+    $('#seln').textContent = picked.size ? `${picked.size.toLocaleString()} picked` : 'Tap photos to pick them';
+    $('#fsel').textContent = picking ? 'Done' : 'Select';
+    for (const id of ['#fout', '#fpdel', '#fmove', '#fsend']) $(id).disabled = !picked.size;
     for (const c of root.querySelectorAll('.cell')) c.classList.toggle('sel', picked.has(c.dataset.sha));
+    paintStrip($('#selStrip'), picking ? pickedItems() : [], (sha) => { picked.delete(sha); drawSel(); });
   }
+  const pickedItems = () => items.filter((x) => picked.has(x.sha256));
+  const stopPicking = () => { picking = false; picked.clear(); drawSel(); };
   async function refresh(fresh = true) {
     try { await load(fresh); } catch (e) { $('#subs').innerHTML = `<div class="note">${esc(e.message || e)}</div>`; return; }
     if (!alive) return;
@@ -125,22 +141,57 @@ export async function render(root, params, ctx) {
   await refresh(false);
   const ensureMe = async () => { if (!me) { const id = await F.create(path); me = { id, p: path }; } return me; };
 
+  let pressT = null, pressAt = null, longFired = false;
+  const grid = $('#grid');
+  const cancelPress = () => { clearTimeout(pressT); pressT = null; };
+  grid.addEventListener('pointerdown', (e) => {
+    const cell = e.target.closest('.cell[data-sha]');
+    if (!cell || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    longFired = false; pressAt = [e.clientX, e.clientY]; cancelPress();
+    pressT = setTimeout(() => {
+      pressT = null; longFired = true;
+      try { navigator.vibrate && navigator.vibrate(15); } catch (er) { /* no buzz */ }
+      picking = true; picked.add(cell.dataset.sha); drawSel();
+    }, 450);
+  });
+  grid.addEventListener('pointermove', (e) => { if (pressT && pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 10) cancelPress(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) grid.addEventListener(ev, cancelPress);
+  grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.cell[data-sha]')) e.preventDefault(); });   // never the browser's own menu on a hold
+  const dropItem = (x) => { items = items.filter((y) => y !== x); picked.delete(x.sha256); root.querySelector(`.cell[data-sha="${x.sha256}"]`)?.remove(); $('#fcount').textContent = items.length ? count(items.length) : ''; };
+
   root.addEventListener('click', async (e) => {
     const go = e.target.closest('[data-go]');
     if (go) { ctx.go(go.dataset.go); return; }
     const cell = e.target.closest('.cell[data-sha]');
     if (cell) {
+      if (longFired) { longFired = false; return; }   // the finger that started picking lifting off
       if (picking) { picked.has(cell.dataset.sha) ? picked.delete(cell.dataset.sha) : picked.add(cell.dataset.sha); drawSel(); return; }
       const it = items.find((x) => x.sha256 === cell.dataset.sha);
-      openViewer(it, { items: () => items.slice(0, shown), hasMore: () => items.length > shown, more: () => { shown += PAGE; drawGrid(); } });
+      openViewer(it, { items: () => items.slice(0, shown), hasMore: () => items.length > shown, more: () => { shown += PAGE; drawGrid(); },
+        from: me ? { folder: { id: me.id, p: path } } : null, drop: dropItem });   // 11/29 sent to an album from here = it leaves this folder
       return;
     }
     const b = e.target.closest('button');
     if (!b) return;
     try {
       if (b.id === 'fmore') { shown += PAGE; drawGrid(); drawSel(); }
-      else if (b.id === 'fsel') { picking = true; drawSel(); }
-      else if (b.id === 'fdone') { picking = false; picked.clear(); drawSel(); }
+      else if (b.id === 'fsel') { if (picking) stopPicking(); else { picking = true; drawSel(); } }
+      else if (b.id === 'fdone') stopPicking();
+      else if (b.id === 'fall') { for (const x of items.slice(0, shown)) picked.add(x.sha256); drawSel(); }
+      else if (b.id === 'fpdel' && picked.size) {
+        const r = await askDelete(pickedItems(), { folder: me ? { id: me.id, p: path } : null });
+        if (r) { stopPicking(); await refresh(); }
+      } else if (b.id === 'fsend' && picked.size) {
+        const moving = pickedItems(), at = b.getBoundingClientRect();
+        sendMenu(moving, { x: at.left + at.width / 2, y: at.top - 6 }, {
+          title: `Send ${moving.length.toLocaleString()} to`,
+          done: async (to) => {   // into an album: they leave this folder (a move)
+            if (to && me) { await F.remove(me.id, path, moving.map((x) => x.sha256)).catch((er) => toast(er.message || String(er))); toast(`${moving.length.toLocaleString()} moved to ${albumName(to)}`); }
+            stopPicking(); await refresh();
+          },
+          onVault: () => stopPicking(),
+        });
+      }
       else if (b.id === 'fnew') {
         const n = await askText({ title: 'New folder', label: path ? `A folder inside "${name}".` : 'Its name - like "Grandkids" or "Beach 2026".', ok: 'Make folder' });
         if (n) { await F.create(path ? `${path}/${n}` : n); toast(`Made "${F.cleanPath(n)}"`); await refresh(); }

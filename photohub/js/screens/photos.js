@@ -22,6 +22,9 @@ import { sendMenu } from './sendto.js';
 import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum } from '../lib/mine.js';
 import { noteSend, rank } from '../lib/send-use.js';
 import { paintStrip } from '../lib/select-strip.js';
+import { askDelete } from '../lib/delete.js';   // 11/29 Delete (Scott: "not easy to delete one")
+import { shaOf } from '../lib/album-sync.js';
+import * as F from '../lib/folders.js';
 
 const PAGE = 120;
 
@@ -56,7 +59,7 @@ export async function render(root, params, ctx) {
     <div id="status"></div>
     <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
       <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
-      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="primary-btn" id="selSend">Send to</button></div>
+      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">Send to</button></div>
   </div>`;
 
   const list = root.querySelector('#list');
@@ -231,7 +234,7 @@ export async function render(root, params, ctx) {
   function paintSel() {
     root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
     root.querySelector('#selSend').disabled = !picked.size;
-    for (const id of ['#selOut', '#selTag', '#selUntag', '#selShare']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
+    for (const id of ['#selOut', '#selTag', '#selUntag', '#selShare', '#selDel']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
     // 0.9.0 (Scott 11/28 "be able to see what pics you have highlighted"): every picked photo in a strip above the bar; tap one to take it out
     paintStrip(root.querySelector('#selStrip'), selecting ? [...picked].map((id) => byId.get(id)) : [], (id) => {
       picked.delete(id);
@@ -259,9 +262,10 @@ export async function render(root, params, ctx) {
     longFired = true;
     try { navigator.vibrate && navigator.vibrate(15); } catch (e) { /* no buzz */ }
     if (selecting) { if (!picked.has(cell.dataset.id)) toggleCell(cell); return; }
-    sendMenu([byId.get(cell.dataset.id)], { x, y }, {
+    const one = byId.get(cell.dataset.id);
+    sendMenu([one], { x, y }, {
       onSelectMore: () => { setSelecting(true); if (!picked.has(cell.dataset.id)) toggleCell(cell); },
-      done: () => { if (albumId) ctx.rerender(); },
+      done: (to) => { if (albumId) { leaveAlbum([one], to); ctx.rerender(); } },
     });
   }
   const cancelPress = () => { clearTimeout(pressT); pressT = null; };
@@ -287,7 +291,8 @@ export async function render(root, params, ctx) {
     if (longFired) { longFired = false; return; }   // the finger that started the selection lifting off
     if (selecting) { toggleCell(cell); return; }
     // 11/25 swipe: left / right pages through this screen's photos, loading more at the end
-    openViewer(byId.get(cell.dataset.id), { items: () => [...list.querySelectorAll('.cell')].map((c) => byId.get(c.dataset.id)), hasMore: () => hasMore, more: () => loadMore() });
+    openViewer(byId.get(cell.dataset.id), { items: () => [...list.querySelectorAll('.cell')].map((c) => byId.get(c.dataset.id)), hasMore: () => hasMore, more: () => loadMore(),
+      from: albumId ? { album: albumId } : null, drop: (it) => dropCell(it) });
   });
   root.querySelector('#selBtn').addEventListener('click', () => setSelecting(!selecting));
   root.querySelector('#selX').addEventListener('click', () => setSelecting(false));
@@ -296,13 +301,23 @@ export async function render(root, params, ctx) {
     paintSel();
   });
   const pickedItems = () => [...picked].map((id) => byId.get(id)).filter(Boolean);
+  // 11/29 (Scott: "anything that moves to another folder needs to leave current one"): from inside an album, sending photos to a
+  // different album takes them out of this one - a move, not a copy. (A phone folder in the Gallery is the phone's own: a photo
+  // there stays on the phone; only Photo Hub's albums and folders move.)
+  function leaveAlbum(items, to) {
+    if (!albumId || !to || to === albumId || !items.length) return 0;
+    const n = removeManyFromAlbum(albumId, items);
+    if (n) note(`${formatCount(n)} moved to ${albumName(to)}`);
+    return n;
+  }
+  function dropCell(it) { if (!it) return; list.querySelector(`.cell[data-id="${CSS.escape(String(it.id))}"]`)?.remove(); picked.delete(String(it.id)); }
   // 11/26 (Scott: "doesn't give you drop downs to send them all to a particular place like the vault"): "Send to" opens the same menu
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
   // It took the place of "Add to album" (its albums are all in this menu).
   root.querySelector('#selSend').addEventListener('click', (e) => {
     const r = e.currentTarget.getBoundingClientRect();
     sendMenu(pickedItems(), { x: r.left + r.width / 2, y: r.top - 6 }, {
-      done: () => { setSelecting(false); if (albumId) ctx.rerender(); },
+      done: (to) => { const items = pickedItems(); setSelecting(false); if (albumId) { leaveAlbum(items, to); ctx.rerender(); } },
       onVault: () => setSelecting(false),
     });
   });
@@ -319,6 +334,13 @@ export async function render(root, params, ctx) {
   if (su) su.addEventListener('click', () => {
     const items = pickedItems(); for (const it of items) removeTag(it, tagKey);
     setSelecting(false); note(`#${tagKey} taken off ${formatCount(items.length)} - the photos themselves stay where they are`); ctx.rerender();
+  });
+  root.querySelector('#selDel').addEventListener('click', async () => {
+    const items = pickedItems();
+    const r = await askDelete(items);
+    if (!r) return;
+    for (const it of items) dropCell(it);
+    setSelecting(false);
   });
   const so = root.querySelector('#selOut');
   if (so) so.addEventListener('click', () => {
@@ -347,7 +369,8 @@ export function openViewer(item, nav = null) {
   v.innerHTML = '<div class="vbody"></div>';
   const body = v.firstElementChild;
   let cur = item, cloudUrl = '';
-  const list = () => (nav && nav.items ? nav.items().filter(Boolean) : [cur]);
+  const gone = new Set();   // 11/29 moved away or deleted while the viewer is open: no longer in the swipe order
+  const list = () => (nav && nav.items ? nav.items().filter((x) => x && !gone.has(x)) : [cur]);
   // 11/27 ranked: the Send to row's order is set when the photo opens and stays put while you swipe (buttons never jump under your thumb)
   const places = sendPlaces();
   const at = () => { const l = list(); const i = l.indexOf(cur); return i >= 0 ? i : l.findIndex((x) => x.id === cur.id && !!x.cloud === !!cur.cloud); };
@@ -362,7 +385,7 @@ export function openViewer(item, nav = null) {
     // 11/22: a picked photo (web version) can go into the Private Vault; picked videos play right here.
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
     const cloud = !!it.cloud;
-    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
+    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
       <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
       ${sendRow(it, places)}
@@ -370,6 +393,10 @@ export function openViewer(item, nav = null) {
         ${esc(it.name || '')}<br>${esc([formatBytes(it.size), dims, it.bucketName, isVideo ? formatDuration(it.durationMs) : ''].filter(Boolean).join(' · '))}</div>
       <div class="vtags" id="vtags"></div>`;
     body.querySelector('#vclose').addEventListener('click', close);
+    body.querySelector('#vdel').addEventListener('click', async () => {   // 11/29 Delete (Scott: "not easy to delete one")
+      const r = await askDelete([it], { folder: nav && nav.from && nav.from.folder });
+      if (r && cur === it) leave(it, 0);
+    });
     if (cloud) {
       cloudFullUrl(it).then((url) => {
         if (!v.isConnected || cur !== it) { URL.revokeObjectURL(url); return; }
@@ -392,9 +419,10 @@ export function openViewer(item, nav = null) {
         if (on) noteSend(id);   // 11/27 ranked by use (taking it back out is not a send)
         f.classList.toggle('on', on);
         f.setAttribute('aria-pressed', on ? 'true' : 'false');
-        note(on ? `Sent to ${albumName(id)}` : `Taken out of ${albumName(id)} - the photo itself stays where it is`);
+        const moved = on && leaveFrom(it, id);   // 11/29: from an album or a folder it leaves that one (a move)
+        note(on ? `${moved ? 'Moved' : 'Sent'} to ${albumName(id)}` : `Taken out of ${albumName(id)} - the photo itself stays where it is`);
         if (nav && nav.changed) nav.changed();
-        if (on) moveOn(it);   // 11/27 Scott: "when you send a pic to another folder it should auto advance to next pic"
+        if (moved) leave(it, 450); else if (on) moveOn(it);   // 11/27 Scott: "when you send a pic to another folder it should auto advance to next pic"
         return;
       }
       if (e.target.closest('[data-vault]')) { noteSend('vault'); vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; return; }
@@ -403,7 +431,8 @@ export function openViewer(item, nav = null) {
         const r = m.getBoundingClientRect();
         sendMenu([it], { x: r.left + r.width / 2, y: r.top - 6 }, {
           title: 'Send to',
-          done: () => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed(); moveOn(it); },
+          done: (to) => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed();
+            if (leaveFrom(it, to)) { note(`Moved to ${albumName(to)}`); leave(it, 450); } else moveOn(it); },
           onVault: () => close(),
         });
       }
@@ -430,6 +459,22 @@ export function openViewer(item, nav = null) {
   // (long enough to see its button light up) the next photo slides in, like a swipe. Taking a photo back out stays put; so does the last one.
   let sw = null;
   function moveOn(sent) { setTimeout(() => { if (v.isConnected && cur === sent && sw && nav) sw.next(); }, 450); }
+  // 11/29 MOVE (Scott: "anything that moves to another folder needs to leave current one"): opened from an album or a folder, a photo
+  // sent somewhere else leaves that album / folder. -> true when it left.
+  function leaveFrom(it, to) {
+    const fr = nav && nav.from;
+    if (!fr || !to) return false;
+    if (fr.album) { if (fr.album === to) return false; return removeManyFromAlbum(fr.album, [it]) > 0; }
+    if (fr.folder && fr.folder.id) { const s = shaOf(it) || it.sha256; if (!s) return false; F.remove(fr.folder.id, fr.folder.p, [s]).catch((e) => note(`Not taken out of the folder: ${e.message || e}`)); return true; }
+    return false;
+  }
+  // a photo that left this list (moved / deleted): the next one slides in (the one before at the end; the viewer closes when none are left)
+  function leave(it, wait) {
+    const l = list(), i = l.indexOf(it), nx = i >= 0 ? (l[i + 1] || l[i - 1] || null) : null;
+    gone.add(it);
+    if (nav && nav.drop) nav.drop(it);
+    setTimeout(() => { if (!v.isConnected || cur !== it) return; if (nx) draw(nx); else close(); }, wait);
+  }
 
   draw(item);
   // 11/25: swipe left / right when there is a list; pinch / double-tap zoom on every photo, even one opened on its own

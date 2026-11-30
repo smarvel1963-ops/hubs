@@ -53,5 +53,8 @@ export async function findCopies() { return plugin().findCopies({ keptIds: keptI
 /** -> { moved: true|false, count } once Android has asked; throws with the reason otherwise (e.code NOT_CHECKED / CHANGED = check again).
  *  The plugin reads every photo again right before Android asks (review 11/25). */
 export async function trash(ids, reason) { return plugin().trash({ ids: ids.map(String), reason }); }
+/** 11/29 DELETE (Scott: "not easy to delete one"): the photos YOU picked go to the phone's trash - no Clean Up rules, Android asks first,
+ *  Recently cleaned brings them back for 30 days. -> { moved, count } */
+export async function trashChosen(ids) { return plugin().trash({ ids: ids.map(String), reason: 'chosen' }); }
 export async function restore(ids) { return plugin().restore({ ids: ids.map(String) }); }
 export async function listTrashed() { return plugin().listTrashed(); }

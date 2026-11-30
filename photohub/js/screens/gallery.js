@@ -14,6 +14,7 @@ import { openViewer, note, shareNote } from './photos.js';
 import { holdToSend, sendMenu } from './sendto.js';
 import { askText } from '../ui.js';
 import { paintStrip } from '../lib/select-strip.js';
+import { askDelete } from '../lib/delete.js';   // 11/29 Delete
 import * as pets from '../native/pets.js';
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -47,7 +48,7 @@ export async function render(root, params, ctx) {
       ${ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${ctx.access.web ? 'Pick photos' : 'Allow photo access'}</button>`}</div>`}</div>
     <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
       <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
-      <button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="primary-btn" id="selSend">Send to</button></div>
+      <button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">Send to</button></div>
   </div>`;
 
   const tl = root.querySelector('#tl');
@@ -60,7 +61,7 @@ export async function render(root, params, ctx) {
   const selbar = root.querySelector('#selbar');
   function paintSel() {
     root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
-    for (const id of ['#selSend', '#selShare', '#selTag']) root.querySelector(id).disabled = !picked.size;
+    for (const id of ['#selSend', '#selShare', '#selTag', '#selDel']) root.querySelector(id).disabled = !picked.size;
     paintStrip(root.querySelector('#selStrip'), selecting ? [...picked.values()] : [], (id) => { picked.delete(id); markPicked(); paintSel(); });
   }
   function markPicked() { tl.querySelectorAll('.tl-cell').forEach((c) => { const it = itemOf(c); c.classList.toggle('sel', !!it && picked.has(String(it.id))); }); }
@@ -107,6 +108,11 @@ export async function render(root, params, ctx) {
       setSelecting(false);
       note(`Tagged ${list.map((x) => '#' + x).join(' ')}`);
     });
+    root.querySelector('#selDel').addEventListener('click', async (e) => {   // 11/29 Delete every picked photo (Scott: "not easy to delete one")
+      e.stopPropagation();
+      const r = await askDelete([...picked.values()]);
+      if (r) { setSelecting(false); ctx.rerender(); }
+    });
   }
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
@@ -126,7 +132,7 @@ export async function render(root, params, ctx) {
     if (b.dataset.tag) { ctx.go(`#photos?tag=${encodeURIComponent(b.dataset.tag)}&title=${encodeURIComponent('#' + b.dataset.tag)}`); return; }
     if (b.dataset.month) { ctx.go(`#photos?type=all&bucket=${encodeURIComponent(b.dataset.month)}&title=${encodeURIComponent(b.dataset.mname)}`); return; }
     const cell = b.closest('.tl-cell');
-    if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => shown.flat() }); }   // 11/25 swipe through what is on screen
+    if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => shown.flat(), drop: (x) => { tl.querySelectorAll('.tl-cell').forEach((c) => { if (itemOf(c) === x) c.style.display = 'none'; }); } }); }   // 11/25 swipe through what is on screen
   });
   const q = root.querySelector('#q');
   q.addEventListener('input', () => draw());

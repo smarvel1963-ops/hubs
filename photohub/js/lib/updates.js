@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.11.0': ['Delete a photo: tap the trash can at the top of any photo. Or pick many and tap Delete once for all of them. On your phone it goes to the trash (Android asks first) and Clean Up › Recently cleaned brings it back for 30 days; its cloud copy goes too.',
+    'Moving means moving: a photo you send from one album or folder to another now leaves the one it was in.',
+    'Folders: hold a photo to start picking, tap All, see every picked photo in the strip, then Send to, Move to folder, Take out or Delete them all at once.'],
   '0.10.0': ['New: Folders (Albums, then Folders). Your old OneDrive, Google Photos and Dropbox folders are here with the same names, and they are the same as the folders on the D: drive of your PC. Sort them here or in File Explorer on the PC - the other follows.',
     'Open a folder to see the folders inside it and its photos; Select photos to Move them to another folder or Take them out. Hold a photo anywhere and choose Folder... to send it to one. Taking a photo out or deleting a folder never deletes the photo.'],
   '0.9.0': ['Pick many photos in the Gallery too: tap Select, or hold a photo and choose Select more. Then Send to, Share or Tag them all at once.',
