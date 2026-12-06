@@ -3,6 +3,7 @@
 // MediaStore; thumbnails load only for cells on (or near) the screen. Tap = full-size view (read from the phone).
 // Params: type=all|image|video, bucket=<album id>, fav=1, title=<header text>, album=<your album>, place=<town>, tag=<one of your tags>.
 // 11/24 TAGS (plan step 3): the viewer's Tags button, Tag / Remove tag on many at once, and a list per tag (lib/tags.js).
+// 12/06 find=<words>: every photo a search finds (Gallery's "See all" - lib/find.js).
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -26,6 +27,7 @@ import { askDelete } from '../lib/delete.js';   // 11/29 Delete (Scott: "not eas
 import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 import { shaOf } from '../lib/album-sync.js';
 import * as F from '../lib/folders.js';
+import { findItems } from '../lib/find.js';   // 12/06 Photo search: every result (Gallery's "See all")
 
 const PAGE = 120;
 
@@ -41,7 +43,8 @@ export async function render(root, params, ctx) {
   const tripId = params.trip || null;     // 11/24: one trip (lib/trips.js)
   const eventId = params.event || null;   // 11/25: one big day (lib/events.js)
   const petKind = params.pet || null;     // 11/25: dogs / cats / other pets (native/pets.js, phone app)
-  const title = (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (type === 'video' ? 'Videos' : 'All Photos');
+  const findText = (params.find || '').trim() || null;   // 12/06: every search result (Gallery's "See all" - lib/find.js)
+  const title = (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${findText}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
   const access = ctx.access;
 
   root.innerHTML = `<div class="screen">
@@ -49,7 +52,7 @@ export async function render(root, params, ctx) {
       <button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
       <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}
     </div>
-    ${bucketId || albumId || placeKey || tagKey || tripId ? '' : `<div class="chips">
+    ${bucketId || albumId || placeKey || tagKey || tripId || findText ? '' : `<div class="chips">
       <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
       <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
       <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
@@ -89,6 +92,15 @@ export async function render(root, params, ctx) {
     const all = await pets.items(petKind);
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
+  }
+  let found = null;   // 12/06 the search's results, worked out once per visit
+  async function findPage(off) {
+    if (!found) {
+      const r = await listMedia({ type: 'all', limit: 5000, offset: 0 }).catch(() => ({ items: [] }));
+      found = (await findItems(r.items || [], findText, { keep: (it) => (type === 'all' || it.type === type) && (!fav || it.favorite) })).list;
+    }
+    const page = found.slice(off, off + PAGE);
+    return { items: page, offset: off, total: found.length, hasMore: off + page.length < found.length };
   }
   async function eventPage(off) {
     const ev = await events.find(eventId); const all = ev ? ev.items : [];
@@ -198,7 +210,7 @@ export async function render(root, params, ctx) {
     loading = true;
     status.innerHTML = '<div class="loading">Loading photos...</div>';
     try {
-      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : tagKey ? await tagPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
+      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
       if (!alive) return;
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;

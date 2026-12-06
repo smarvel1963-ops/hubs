@@ -4,10 +4,15 @@
 // names, months, years, "video" and "favorite". 11/24 (Scott: "Start with steps 1 + 2"): People and Pets are hidden until they are
 // built - no "coming" cards for reviewers to tap (Trips came back the same night, built - lib/trips.js). 11/24 TAGS (plan step 3): the Tags chip is back and real - your tags, each
 // opening its photos - and search finds tags too (lib/tags.js).
+// 12/06 PHOTO SEARCH (Scott: "Photo search first"): in the phone app the box also finds the things IN a photo ("dog", "beach", "car") and
+// the words written in it (signs, receipts, papers) - read on the phone while it charges (native/search.js, lib/find.js). A line under the
+// box says how far the reading has got; "Try" chips show things it found most; "See all" opens every result.
 
 import { icons } from '../icons.js';
+import * as search from '../native/search.js';
+import { findItems } from '../lib/find.js';
 import { esc, askForPhotoAccess } from '../ui.js';
-import { tagsOf, allTags, tagMany, parseTags } from '../lib/tags.js';
+import { allTags, tagMany, parseTags } from '../lib/tags.js';
 import { canRead, listMedia, listAlbums, thumbnailUrl, shareItems } from '../native/media-library.js';
 import { formatCount } from '../lib/timeline.js';
 import { openViewer, note, shareNote } from './photos.js';
@@ -18,7 +23,6 @@ import { askDelete } from '../lib/delete.js';   // 11/29 Delete
 import * as pets from '../native/pets.js';
 import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 
-const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const CARDS = [
   { key: 'places', label: 'Places', icon: 'pin', go: '#places', cls: 'g-ocean' },   // 0.7.0
   { key: 'trips', label: 'Trips', icon: 'plane', go: '#trips', cls: 'g-blue' },      // 11/24 (lib/trips.js)
@@ -38,6 +42,8 @@ export async function render(root, params, ctx) {
   root.innerHTML = `<div class="screen">
     <div class="subbar"><h1>Gallery</h1><span class="count" id="gcount"></span>${readable ? '<button class="pill-btn" id="selBtn">Select</button>' : ''}</div>
     <label class="search2 field">${icons.search}<input id="q" type="search" placeholder="Search your photos..." aria-label="Search your photos" value="${esc(params.q || '')}"></label>
+    <div class="find-note" id="findNote" hidden></div>
+    <div class="chips trychips" id="tryChips" hidden></div>
     <div class="chips" id="chips">
       ${[['all', 'All', 'grid'], ['image', 'Photos', 'image'], ['video', 'Videos', 'play'], ['fav', 'Favorites', 'heart'], ['dates', 'Dates', 'calendar'], ['places', 'Places', 'pin'], ['tags', 'Tags', 'tag']]
         .map(([k, l, ic]) => `<button class="chip ichip ${mode === k ? 'on' : ''}" data-f="${k}">${icons[ic]}${l}</button>`).join('')}
@@ -121,6 +127,7 @@ export async function render(root, params, ctx) {
     if (!b) return;
     if (selecting && b.closest('.tl-cell')) { toggleCell(b.closest('.tl-cell')); return; }   // 0.9.0 picking: a tap picks / unpicks
     if (b.id === 'ask') { const a = await askForPhotoAccess(ctx.access); ctx.setAccess(a); if (canRead(a)) ctx.rerender(); return; }
+    if (b.dataset.try) { q.value = b.dataset.try; paintTry(); draw(); return; }   // 12/06 a "Try" chip
     if (b.dataset.f) {
       if (b.dataset.f === 'places') { ctx.go('#places'); return; }
       mode = b.dataset.f;
@@ -137,7 +144,30 @@ export async function render(root, params, ctx) {
     if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => shown.flat(), drop: (x) => { tl.querySelectorAll('.tl-cell').forEach((c) => { if (itemOf(c) === x) c.style.display = 'none'; }); } }); }   // 11/25 swipe through what is on screen
   });
   const q = root.querySelector('#q');
-  q.addEventListener('input', () => draw());
+  // 12/06 the phone app's reader: a short wait after each key (it asks the phone), the reading line + "Try" chips while the box is in use
+  let typeT = null;
+  q.addEventListener('input', () => { clearTimeout(typeT); paintTry(); typeT = setTimeout(() => draw(), search.available() ? 250 : 0); });
+  const findNote = root.querySelector('#findNote'), tryChips = root.querySelector('#tryChips');
+  let tryList = [];
+  function paintTry() {
+    const show = readable && search.available() && !q.value.trim() && tryList.length > 0;
+    tryChips.hidden = !show;
+    if (show) tryChips.innerHTML = `<span class="try-lbl">Try</span>${tryList.map((t) => `<button class="chip" data-try="${esc(t.label)}">${esc(t.label)}</button>`).join('')}`;
+  }
+  async function showReader() {
+    if (!readable || !search.available()) return;
+    search.start();
+    const s = await search.status();
+    if (!alive) return;
+    findNote.hidden = false;
+    findNote.textContent = !s.total && !s.read ? 'Photo Hub is starting to read your photos, so you can search for things in them ("dog", "beach") and words written in them. It reads while your phone charges.'
+      : s.read < s.total ? `Photo Hub has read ${formatCount(s.read)} of ${formatCount(s.total)} photos so far - it reads the rest while your phone charges.`
+      : 'Search finds things in your photos ("dog", "beach", "car") and words written in them (signs, receipts, papers).';
+    tryList = (await search.top(10)).filter((t) => t && t.label);
+    if (alive) paintTry();
+  }
+  q.addEventListener('focus', () => { showReader(); });
+  if (params.focus) setTimeout(() => { if (alive) q.focus(); }, 60);   // 12/06 Home's search box opens the Gallery ready to type
 
   if (!readable) return () => { alive = false; };
 
@@ -151,20 +181,18 @@ export async function render(root, params, ctx) {
   setCard('recent', imgs[0]); setCard('calendar', imgs[imgs.length - 1]);
   if (pets.available()) pets.items('all').then((l) => setCard('pets', l[0])).catch(() => {});
 
-  function matches(it, text) {
-    if (!text) return true;
-    const d = new Date(it.date);
-    const hay = `${it.name || ''} ${MONTHS[d.getMonth()]} ${d.getFullYear()} ${it.type === 'video' ? 'video videos' : 'photo photos picture'} ${it.favorite ? 'favorite favorites heart' : ''} ${it.bucketName || ''} ${tagsOf(it).join(' ')}`.toLowerCase();
-    return text.toLowerCase().split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
-  }
+  const inMode = (it) => mode === 'all' || mode === 'dates' || mode === 'tags' || (mode === 'fav' ? it.favorite : it.type === mode);
+  let drawN = 0;   // 12/06 only the newest search paints (an older, slower answer is dropped)
 
   async function draw() {
     const text = q.value.trim();
-    if (mode === 'dates' && !text) return drawMonths();
+    const n = ++drawN;
+    if (mode === 'dates' && !text) return drawMonths(n);
     if (mode === 'tags' && !text) return drawTags();
-    const list = all.filter((it) => (mode === 'all' || mode === 'dates' || mode === 'tags' || (mode === 'fav' ? it.favorite : it.type === mode)) && matches(it, text));
+    const list = text ? (await findItems(all, text, { keep: inMode })).list : all.filter(inMode);   // 12/06 lib/find.js (names, dates, tags + what the phone read)
+    if (!alive || n !== drawN) return;
     root.querySelector('#tlTitle').textContent = text ? `Results for "${text}"` : 'Timeline';
-    if (!list.length) { tl.innerHTML = `<div class="empty"><div class="ico">${icons.search}</div><b>Nothing found</b>${text ? 'Try a month, a year, a tag, "video" or "favorite".' : 'No photos here yet.'}</div>`; return; }
+    if (!list.length) { tl.innerHTML = `<div class="empty"><div class="ico">${icons.search}</div><b>Nothing found</b>${text ? (search.available() ? 'Try a thing like "dog" or "car", a word from a sign or receipt, a month, a year or a tag.' : 'Try a month, a year, a tag, "video" or "favorite".') : 'No photos here yet.'}</div>`; return; }
     const now = Date.now(), startOfDay = new Date(new Date().toDateString()).getTime();
     const weekStart = startOfDay - ((new Date().getDay() + 6) % 7) * 86400000;
     const lastWeek = weekStart - 7 * 86400000;
@@ -178,7 +206,8 @@ export async function render(root, params, ctx) {
     shown = buckets.map(([, l]) => l);
     tl.innerHTML = buckets.map(([name, l], bi) => `<div class="tl-row"><div class="tl-label"><i></i><span>${esc(name)}</span><small>${formatCount(l.length)}</small></div>
       <div class="tl-pics">${l.slice(0, text ? 60 : 10).map((it, i) => `<button class="tl-cell" data-b="${bi}" data-i="${i}" ${it.cloud ? '' : `data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}"`}><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${!it.cloud && marks.isSafe(it) ? marks.BADGE : ''}${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}</button>`).join('')}
-      ${!text && l.length > 10 ? `<button class="tl-more" data-seeall="#photos?type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}&title=All%20Photos">See all ${formatCount(l.length)}</button>` : ''}</div></div>`).join('');
+      ${!text && l.length > 10 ? `<button class="tl-more" data-seeall="#photos?type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}&title=All%20Photos">See all ${formatCount(l.length)}</button>` : ''}
+      ${text && l.length > 60 ? `<button class="tl-more" data-seeall="#photos?find=${encodeURIComponent(text)}&type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}">See all ${formatCount(l.length)}</button>` : ''}</div></div>`).join('');
     markPicked();   // 0.9.0 a search or a filter redraws the timeline - picked photos stay picked and framed
     for (const [bi, [, l]] of buckets.entries()) {
       l.slice(0, text ? 60 : 10).forEach((it, i) => thumbnailUrl(it).then((url) => {
@@ -195,10 +224,10 @@ export async function render(root, params, ctx) {
     tl.innerHTML = `<div class="album-grid">${ts.map((x) => `<button class="album-card" data-tag="${esc(x.tag)}"><span class="ph">${icons.tag}</span><span class="meta"><b>#${esc(x.tag)}</b><span>${formatCount(x.n)} ${x.n === 1 ? 'photo' : 'photos'}</span></span></button>`).join('')}</div>`;
   }
 
-  async function drawMonths() {
+  async function drawMonths(n) {
     root.querySelector('#tlTitle').textContent = 'By month';
     const { albums } = await listAlbums().catch(() => ({ albums: [] }));
-    if (!alive) return;
+    if (!alive || (n && n !== drawN)) return;
     if (!albums.length) { tl.innerHTML = '<div class="empty"><b>No dates yet</b></div>'; return; }
     tl.innerHTML = `<div class="album-grid">${albums.map((a) => `<button class="album-card" data-month="${esc(a.bucketId)}" data-mname="${esc(a.name)}"><span class="ph">${icons.calendar}</span><span class="meta"><b>${esc(a.name)}</b><span>${formatCount(a.count)} ${a.count === 1 ? 'item' : 'items'}</span></span></button>`).join('')}</div>`;
     for (const a of albums) {

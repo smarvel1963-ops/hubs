@@ -9,9 +9,10 @@
 //   Phone app: Auto Backup reads the phone library and backs up what is not in the cloud yet - while Photo Hub is open, and since
 //   0.4.0 also in the background about every hour on Wi-Fi (android BackupWorker), with the last background run shown here.
 //   Web version (PC / iPhone / Android browser): backs up the photos picked this visit (automatically, or "Back up now").
+// 12/06 PAUSE BACKUP: Pause backup (1 hour / 1 day / until I resume) and Resume backup in the Backup card (backup/runner.js pause()).
 
 import { icons } from '../icons.js';
-import { esc, askForPhotoAccess } from '../ui.js';
+import { esc, askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead, getLibrarySummary, listMedia, thumbnailUrl } from '../native/media-library.js';
 import * as vs from '../lib/vault-store.js';
 import { rememberedStats, forgetAll } from '../native/web-library.js';
@@ -45,6 +46,8 @@ export async function render(root, params, ctx) {
         <p id="why"></p>
         <div class="c2-acct" id="acct"></div>
         ${web ? `<button class="primary-btn" id="now" hidden>${icons.cloudUp || icons.cloud} Back up now</button>` : ''}
+        <button class="ghost-btn" id="pause" hidden>${icons.pause} Pause backup</button>
+        <button class="primary-btn" id="resume" hidden>${icons.play} Resume backup</button>
         <p class="note" id="extra"></p></div>
     </section>
     ${web ? `<p class="note">On an iPhone or any phone's browser: tap <b>Pick photos</b>, choose your photos (on iPhone you can drag
@@ -137,6 +140,7 @@ export async function render(root, params, ctx) {
       case 'no_signin': return 'Sign-in comes with the next Photo Hub app update. Your photos stay on this phone until then.';
       case 'signed_out': return 'Sign in with Google to back up your photos.';
       case 'waiting': return s.reason === 'waiting_for_wifi' ? 'On mobile data - backup waits for Wi-Fi.' : 'Offline - backup waits for a connection.';
+      case 'paused': return `Backup is paused ${pauseWhen()} - tap Resume backup to start again.`;
       case 'not_allowed': return s.reason || 'Cloud backup is not open to this account yet.';
       case 'unreachable': return 'Could not reach the cloud right now - Photo Hub will try again.';
       case 'scanning': return 'Checking which photos still need a backup...';
@@ -147,6 +151,14 @@ export async function render(root, params, ctx) {
         return `${formatCount(sum.backedUp)} backed up and checked. ${formatCount(left)} will be tried again${sum.needsAttention ? ` (${formatCount(sum.needsAttention)} need a look)` : ''}.`;
       default: return settings.backupEnabled ? 'Starting backup...' : '';
     }
+  }
+
+  /** 12/06 Pause backup: "until 3:45 PM" / "until Sun 3:45 PM" / "until you resume". */
+  function pauseWhen() {
+    const until = runner.pausedUntil();
+    if (!until || until >= runner.PAUSE_FOREVER) return 'until you resume';
+    const d = new Date(until), sameDay = d.toDateString() === new Date().toDateString();
+    return 'until ' + d.toLocaleString([], sameDay ? { hour: 'numeric', minute: '2-digit' } : { weekday: 'short', hour: 'numeric', minute: '2-digit' });
   }
 
   let planAsked = false, planMe = null;   // 11/27 Storage & Plan line
@@ -187,8 +199,14 @@ export async function render(root, params, ctx) {
       else if (al.last) extra.push(`Your albums are kept in the cloud too (saved ${new Date(al.last).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}) - they show on the web version, a new phone and your PC copy.`);
     }
     root.querySelector('#extra').textContent = extra.join(' ');
+    const paused = runner.isPaused();
     const now = root.querySelector('#now');
-    if (now) { now.hidden = !u; now.disabled = s.phase === 'uploading' || s.phase === 'scanning'; }
+    if (now) { now.hidden = !u || paused; now.disabled = s.phase === 'uploading' || s.phase === 'scanning'; }
+    // 12/06 Pause / Resume: signed in, Auto Backup on and the cloud open to this account
+    const canPause = !!u && settings.backupEnabled && !['no_signin', 'signed_out', 'not_allowed', 'off'].includes(s.phase);
+    root.querySelector('#pause').hidden = !canPause || paused;
+    root.querySelector('#resume').hidden = !canPause || !paused;
+    if (paused && s.phase === 'paused') { pill.classList.remove('ok'); pill.innerHTML = `${icons.pause} Paused`; }
     const line = root.querySelector('#cloudLine');
     // 11/27: the full count from Storage & Plan when there is one (the quick answer stops at 30,000 files - "+" says there is more)
     const full = u ? cachedUsage(u.uid) : null;
@@ -251,6 +269,21 @@ export async function render(root, params, ctx) {
       return;
     }
     if (e.target.closest('#now')) { runner.kick({ now: true }); paint(); }
+    if (e.target.closest('#pause')) {   // 12/06 Pause backup
+      const go = (ms) => { runner.pause(ms); paint(); };
+      openSheet({
+        icon: 'pause', title: 'Pause backup',
+        body: 'Backup of your photos and videos stops while it is paused - one going up right now still finishes. It starts again by itself when the time is up. (Photos you put in the Private Vault still save their locked copy.)',
+        actions: [
+          { label: 'For 1 hour', primary: true, onClick: () => go(60 * 60 * 1000) },
+          { label: 'For 1 day', onClick: () => go(24 * 60 * 60 * 1000) },
+          { label: 'Until I resume', onClick: () => go(Infinity) },
+          { label: 'Cancel' },
+        ],
+      });
+      return;
+    }
+    if (e.target.closest('#resume')) { runner.resume(); paint(); return; }
     if (e.target.closest('#pcLink')) {
       const btn = e.target.closest('#pcLink'), msg = root.querySelector('#pcMsg');
       btn.disabled = true; msg.textContent = '';

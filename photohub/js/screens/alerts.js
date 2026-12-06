@@ -105,6 +105,7 @@ export async function render(root, params, ctx) {
   else if (s.phase === 'uploading' && sum) backupLine = `Backing up now - ${formatCount(sum.backedUp)} of ${formatCount(sum.total)} done`;
   else if (s.phase === 'signed_out' || s.phase === 'no_signin') backupLine = 'Not signed in - your photos are not being backed up';
   else if (s.phase === 'off') backupLine = 'Auto Backup is off';
+  else if (s.phase === 'paused') backupLine = 'Backup is paused - tap to resume it on the Cloud page';   // 12/06 Pause backup
   if (bg && bg.lastRun) backupLine += `${backupLine ? '. ' : ''}In the background: ${when(bg.lastRun)}, ${formatCount(bg.lastUploaded || 0)} new`;
   if (backupLine) rows.push(`<button class="row" data-go="#storage"><span class="ico">${icons.cloudUp}</span>
     <span class="txt"><b>Backup</b><span>${esc(backupLine)}</span></span>${icons.chevron}</button>`);

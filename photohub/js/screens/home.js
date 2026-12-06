@@ -5,6 +5,7 @@
 // "photo app has lots unfinished pages"): the tiles not built yet (AI Editing) and the bell are hidden until they are (Vacation Trips came back the same night, built),
 // and the person button opens the Cloud page, where Google sign-in lives. 11/25 (plan step 4): the bell is back - it opens Notifications
 // (#alerts) and shows a dot when there is a new note or today's memory not seen yet.
+// 12/06 (0.13.0, Scott: "we need duplication button removal"): a Remove duplicates button under the tiles (phone app) - Duplicate Cleanup.
 
 import { icons, logoSvg } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -15,6 +16,7 @@ import * as account from '../lib/account.js';
 import { formatCount } from '../lib/timeline.js';
 import { onThisDay } from './memories.js';
 import { hasNew } from './alerts.js';
+import * as cleanup from '../native/cleanup.js';   // 12/06 the Remove duplicates button (phone app)
 
 const TILES = [
   { key: 'memories', cls: 't-sunset', icon: 'calHeart', label: 'Memories', go: '#memories' },
@@ -43,7 +45,7 @@ export async function render(root, params, ctx) {
       <div class="collage">${[0, 1, 2].map(() => `<div class="frame"><div class="pic">${icons.image}</div></div>`).join('')}</div>
     </header>
 
-    <button class="search2" data-go="#gallery">${icons.search}<span>Search your photos...</span></button>
+    <button class="search2" data-go="#gallery?focus=1">${icons.search}<span>Search your photos...</span></button>
 
     ${readable ? (access.web ? `<button class="row" id="grant">
         <span class="ico">${icons.image}</span>
@@ -71,6 +73,10 @@ export async function render(root, params, ctx) {
       <button class="tile2 wide t-green" data-tile="cloud" data-go="#storage">
         <span class="t2-ico">${icons.cloudUp}</span><span class="t2-lbl">Cloud Backup</span><span class="t2-sub">Back up your photos and albums</span><span class="t2-pics" id="cloudPics"></span></button>
     </div>
+    ${readable && cleanup.available() ? `<button class="row dupes-row" data-go="#copies">
+        <span class="ico">${icons.copies}</span>
+        <span class="txt"><b>Remove duplicates</b><span>Exact copies and look-alike photos - you see them all first, and Android asks before anything moves.</span></span>
+        ${icons.chevron}</button>` : ''}
   </div>`;
 
   root.addEventListener('click', async (e) => {

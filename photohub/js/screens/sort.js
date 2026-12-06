@@ -8,6 +8,8 @@
 //   Unsorted Photos - the ones left unsorted after a week (kept in the cloud when Cloud Backup is on).
 // Both are grouped by day and town. Hold a photo for the Send to menu, or tap "Send all" for a group; a sent photo leaves the list at once.
 // Tap a photo to see it full size (swipe works). Nothing is moved or deleted on the phone.
+// 12/06 FOLDER SUGGESTIONS (Scott: "we need a semi inteligent file folders"): a group may show "Suggested: Family - There are people in
+// them" with OK (puts the whole group there) and x (not now). Nothing moves until OK is tapped. The rules are in lib/suggest.js.
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -15,8 +17,11 @@ import { canRead, thumbnailUrl } from '../native/media-library.js';
 import { formatCount } from '../lib/timeline.js';
 import * as sorting from '../lib/sort.js';
 import * as account from '../lib/account.js';
-import { openViewer } from './photos.js';
+import { openViewer, note } from './photos.js';
 import { sendMenu, holdToSend } from './sendto.js';
+import { suggestAll } from '../lib/suggest.js';
+import { ensureAlbum, addManyToAlbum, isHomeFolder, albumName } from '../lib/mine.js';
+import { noteSend } from '../lib/send-use.js';
 
 const MODES = {
   inbox: {
@@ -60,6 +65,9 @@ export function screen(mode) {
     let gs = await sorting.groups(items);
     if (!alive) return null;
     const toCloud = !!(account.current && account.current());
+    const keyOf = (g) => g.key;   // day + town (lib/sort.js groups)
+    let sugg = new Map();          // group key -> { id, name, why } (lib/suggest.js)
+    const notNow = new Set();      // groups whose suggestion was waved off this visit
 
     function draw() {
       gs = gs.map((g) => ({ ...g, items: g.items.filter((it) => M.keep(it)) })).filter((g) => g.items.length);
@@ -72,6 +80,8 @@ export function screen(mode) {
       box.innerHTML = gs.map((g, gi) => `<section class="mem-group sort-g"><div class="day sort-h"><span class="sort-t"><b>${esc(g.day)}</b>${g.place ? `<i>${icons.pin} ${esc(g.place)}</i>` : ''}
           ${mode === 'inbox' ? `<em class="sort-leave">Leaves ${esc(sorting.shortDay(Math.min(...g.items.map(sorting.leavesOn))))}</em>` : ''}</span>
           <span class="sort-n">${g.items.length} ${g.items.length === 1 ? 'photo' : 'photos'}</span><button class="pill-btn" data-all="${gi}">Send all</button></div>
+        ${(() => { const s = notNow.has(keyOf(g)) ? null : sugg.get(keyOf(g)); return s ? `<div class="sugg" data-sg="${gi}">${icons.sparkles}<span class="sugg-t">Suggested: <b>${esc(s.name)}</b><small>${esc(s.why)}</small></span>
+          <button class="pill-btn sugg-ok" data-ok="${gi}">OK</button><button class="icon-btn sugg-no" data-no="${gi}" aria-label="Not now">${icons.close}</button></div>` : ''; })()}
         <div class="grid">${g.items.map((it, i) => `<button class="cell" data-g="${gi}" data-i="${i}"><img alt=""></button>`).join('')}</div></section>`).join('');
       for (const [gi, g] of gs.entries()) {
         for (const [i, it] of g.items.entries()) {
@@ -84,6 +94,18 @@ export function screen(mode) {
     }
     const after = () => { sorting.forgetCount(); draw(); };
     box.addEventListener('click', (e) => {
+      const ok = e.target.closest('[data-ok]'), no = e.target.closest('[data-no]');
+      if (ok || no) {   // 12/06 a folder suggestion: OK puts the group there; x = not now
+        const g = gs[+(ok || no).dataset[ok ? 'ok' : 'no']]; if (!g) return;
+        const s = sugg.get(keyOf(g));
+        if (no || !s) { notNow.add(keyOf(g)); draw(); return; }
+        if (isHomeFolder(s.id)) ensureAlbum(s.id);
+        const n = addManyToAlbum(s.id, g.items);
+        if (n) noteSend(s.id);
+        note(n ? `${n} sent to ${albumName(s.id) || s.name}` : `Already in ${albumName(s.id) || s.name}`);
+        after();
+        return;
+      }
       const btn = e.target.closest('[data-all]');
       if (btn) {
         const g = gs[+btn.dataset.all], r = btn.getBoundingClientRect();
@@ -96,6 +118,7 @@ export function screen(mode) {
     });
     holdToSend(box, '.cell', (c) => gs[+c.dataset.g].items[+c.dataset.i], { done: after });
     draw();
+    suggestAll(gs.map((g) => ({ key: keyOf(g), items: g.items }))).then((m) => { sugg = m; if (alive && m.size) draw(); }).catch(() => {});
     return () => { alive = false; document.querySelectorAll('.viewer, .send-back').forEach((x) => x.remove()); };
   };
 }

@@ -56,6 +56,7 @@ function waitWhy(st, web) {
   const s = loadSettings();
   if (!account.current()) return 'Sign in on the Cloud page to back them up.';
   if (!s.backupEnabled) return web ? 'Auto Backup is off - tap Back up now.' : 'Auto Backup is off - turn it on on the Cloud page, or tap Back up now.';
+  if (runner.isPaused()) return 'Backup is paused - tap Resume backup.';   // 12/06 Pause backup
   if (st.phase === 'waiting') return st.reason === 'waiting_for_wifi' ? 'On mobile data - they wait for Wi-Fi.' : 'Offline - they wait for a connection.';
   if (st.phase === 'unreachable') return 'The cloud could not be reached - Photo Hub tries again by itself.';
   if (st.phase === 'not_allowed') return st.reason || 'Cloud backup is not open to this account yet.';
@@ -92,7 +93,11 @@ export async function render(root, params, ctx) {
   root.querySelector('#back').addEventListener('click', () => (history.length > 1 ? history.back() : ctx.go('#storage')));
   root.querySelector('#bcSign').addEventListener('click', () => ctx.go('#storage'));
   root.querySelector('[data-go="#restore"]').addEventListener('click', () => ctx.go('#restore'));
-  root.querySelector('#bcNow').addEventListener('click', () => { runner.kick({ now: true }); root.querySelector('#bcLine').textContent = 'Backing up now...'; });
+  root.querySelector('#bcNow').addEventListener('click', (e) => {
+    if (runner.isPaused()) runner.resume(); else runner.kick({ now: true });   // 12/06 Pause backup: Resume backup while paused
+    e.currentTarget.textContent = 'Back up now';
+    root.querySelector('#bcLine').textContent = 'Backing up now...';
+  });
   const big = root.querySelector('#bcBig'), bar = root.querySelector('#bcBar'), line = root.querySelector('#bcLine'), box = root.querySelector('#bcGroups');
 
   if (!canRead(ctx.access)) {
@@ -129,7 +134,9 @@ export async function render(root, params, ctx) {
     const left = total - safe;
     line.textContent = !total ? '' : !left ? `All of them are safe in your cloud (${formatBytes(safeBytes)}).` : `${formatCount(left)} not backed up yet - see why below. ${waitWhy(st, webv)}`;
     const signed = !!account.current();
-    root.querySelector('#bcNow').hidden = !signed || !left;
+    const bn = root.querySelector('#bcNow');
+    bn.hidden = !signed || !left;
+    bn.textContent = runner.isPaused() ? 'Resume backup' : 'Back up now';   // 12/06 while paused the button resumes it
     root.querySelector('#bcSign').hidden = signed || !account.available();
 
     // the reasons for "needs a look", grouped (the same reason once, with its photos)

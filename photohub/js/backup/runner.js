@@ -10,6 +10,9 @@
 // Files over 95 MB (long videos) are left out for now and counted, never silently skipped.
 // 11/22 ALBUM SYNC (lib/album-sync.js): this file also tells the album sync which cloud photo each phone photo is (from the journal)
 // and runs it after every pass, so a photo put in an album joins the cloud album once it is backed up.
+// 12/06 PAUSE BACKUP (blueprint gap list): pause(ms) / resume() - for 1 hour, 1 day or until Resume. While paused no photo or video
+// uploads, here or in the background (pausedUntil goes to BackgroundBackupPlugin.configure); it starts again by itself when the time is
+// up. Album lists and places (no photos in them) still save.
 
 import { BackupEngine, SKIP } from './backup-engine.js';
 import { CloudTarget, cloudBase } from './cloud-target.js';
@@ -54,6 +57,38 @@ function settings() {
   return isNative() ? s : { ...s, wifiOnly: false };   // a browser can't tell Wi-Fi from mobile data
 }
 
+// ---------- 12/06 PAUSE BACKUP (the Cloud page): no uploads until a set time, or until Resume. Wins over everything, even Back up now ----------
+const PAUSE_KEY = 'photohub.backupPausedUntil';
+export const PAUSE_FOREVER = 4102444800000;   // 2100-01-01: "until I resume"
+let resumeT = null;
+/** When the pause ends (ms), or 0 when backup is not paused. */
+export function pausedUntil() {
+  let v = 0;
+  try { v = Number(localStorage.getItem(PAUSE_KEY)) || 0; } catch (e) { /* private mode */ }
+  return v > Date.now() ? v : 0;
+}
+export const isPaused = () => pausedUntil() > 0;
+function wakeAtEnd() {
+  clearTimeout(resumeT); resumeT = null;
+  const left = pausedUntil() - Date.now();
+  if (left > 0 && left < 2 ** 31 - 1) resumeT = setTimeout(() => { resumeT = null; kick(); }, left + 1000);   // backup starts again by itself
+}
+/** Pause backup for ms (Infinity = until Resume). A photo going up right now finishes; nothing new starts. */
+export function pause(ms) {
+  const until = ms === Infinity ? PAUSE_FOREVER : Date.now() + Math.max(60 * 1000, Number(ms) || 0);
+  try { localStorage.setItem(PAUSE_KEY, String(until)); } catch (e) { /* private mode: lasts this visit via the phase */ }
+  wakeAtEnd();
+  bgConfigure();   // 12/06 (review): tell the background NOW - a pass going on could take a while, and Photo Hub may be swiped away first
+  return kick();
+}
+/** Start backup again now. */
+export function resume() {
+  try { localStorage.removeItem(PAUSE_KEY); } catch (e) { /* private mode */ }
+  wakeAtEnd();
+  bgConfigure();
+  return kick();
+}
+
 const source = {
   async read(photo) {
     if (!isNative()) {
@@ -75,7 +110,7 @@ function makeEngine() {
     source, target,
     // phone app: a journal that lasts (IndexedDB); web version: this visit's picks only (picked files are gone after the visit)
     store: isNative() ? new IndexedDBStateStore(account.current() ? account.current().uid : 'nobody') : new MemoryStateStore(),
-    getSettings: () => (nowOnce ? { ...settings(), backupEnabled: true } : settings()),
+    getSettings: () => (isPaused() ? { ...settings(), backupEnabled: false } : nowOnce ? { ...settings(), backupEnabled: true } : settings()),
     getNetwork: () => network,
     onEvent: (type, data) => {
       if (type === 'backed_up' && data) { tellBackground(data.id); noteSha(data.id); }
@@ -146,7 +181,7 @@ let bgSent = '';
 async function bgConfigure() {
   const p = bg(); if (!p) return;
   const s = settings();
-  const want = { enabled: !!(s.backupEnabled && account.current() && st.phase !== 'not_allowed'), wifiOnly: s.wifiOnly !== false, cloudUrl: cloudBase() };
+  const want = { enabled: !!(s.backupEnabled && account.current() && st.phase !== 'not_allowed'), wifiOnly: s.wifiOnly !== false, cloudUrl: cloudBase(), pausedUntil: pausedUntil() };
   const key = JSON.stringify(want);
   if (key === bgSent) return;
   try { await p.configure(want); bgSent = key; } catch (e) { /* tried again next pass */ }
@@ -181,6 +216,7 @@ async function pass() {
   if (!account.available()) return phase('no_signin');
   if (!account.current()) return phase('signed_out');   // sign-in is the first step, whatever the switch says
   if (!s.backupEnabled && !nowOnce) return phase('off');
+  if (isPaused()) return phase('paused');   // 12/06 Pause backup
   if (!engine) await makeEngine();
   await originalsOnce();
   if (isNative()) network = await getNetwork();
@@ -197,6 +233,7 @@ async function pass() {
     const rep = await engine.runOnce();
     if (rep.skipped || rep.stoppedEarly) {
       const r = rep.skipped || rep.stoppedEarly;
+      if (isPaused()) return phase('paused');   // 12/06: paused in the middle of a pass (the photo going up finished)
       return phase(r === SKIP.CLOUD_NOT_SET_UP ? 'not_allowed' : r === SKIP.CLOUD_UNREACHABLE ? 'unreachable' : 'waiting', rep.reason || r);
     }
     if (!rep.attempted) break;
@@ -239,5 +276,6 @@ export async function start() {
   onNetworkChange((n) => { network = n; if (n.connected) kick(); }).catch(() => null);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(); });
   setInterval(() => { if (document.visibilityState === 'visible') kick(); }, EVERY_MS);
+  wakeAtEnd();   // 12/06 a pause set on an earlier visit still ends on time
   kick();
 }

@@ -14,6 +14,12 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.13.0': ['Phone app: search for what is IN your photos - type "dog", "beach" or "car" in the Gallery search box. Photo Hub reads your photos on your phone while it charges; nothing is sent anywhere.',
+    'Phone app: search finds words written in your photos too - signs, receipts, papers, screenshots.',
+    'Tap the search box on Home and you can type right away. "See all" shows every photo your search finds.',
+    'Photo Inbox and Unsorted Photos now suggest a folder for each group - like the album where you put other photos from that day - with the reason. Tap OK to put them there; nothing moves until you do.',
+    'Phone app: a Remove duplicates button on Home. Duplicate Cleanup now also finds look-alike photos (a re-saved or smaller copy, or shots a moment apart) - you see them all and choose, and Android asks before anything moves.',
+    'Pause backup on the Cloud page - for an hour, a day or until you tap Resume. It starts again by itself when the time is up.'],
   '0.12.3': ['Phone app: open your Private Vault with your fingerprint. After you type your code, tap Turn on - your code still works too.',
     'Your Private Vault now stays open until you tap Lock or close Photo Hub - it no longer locks after 15 minutes.',
     'Phone app: the vault screen is hidden in your recent apps, and screenshots are blocked there.'],
