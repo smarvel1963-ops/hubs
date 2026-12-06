@@ -218,3 +218,31 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .plan .pl-owner .pl-row i.keep { color: #15803d; }
 .c2-clean.warn { background: linear-gradient(120deg, #fff1e0, #ffffff); }
 .c2-clean.warn .c2-txt span { color: #b45309; font-weight: 600; }
+
+/* 12/05 BACKUP CENTER + THE BACKED-UP MARK (lib/backup-marks.js, screens/backup.js) - a green check = this version is in your cloud */
+.cell .bk, .tl-cell .bk { position: absolute; left: 4px; bottom: 4px; width: 16px; height: 16px; border-radius: 50%; background: rgba(22, 163, 74, 0.94);
+  color: #fff; font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45); pointer-events: none; }
+.bk.inline { display: inline-block; width: 15px; height: 15px; line-height: 15px; border-radius: 50%; background: rgba(22, 163, 74, 0.94); color: #fff;
+  font-size: 9px; font-weight: 800; text-align: center; vertical-align: middle; }
+.selecting .cell .bk, .selecting .tl-cell .bk { display: none; }
+.bc-big { font-size: 16px; margin: 2px 0 10px; }
+.bc-big b { font-size: 26px; font-weight: 800; }
+.bc-meter { height: 9px; border-radius: 6px; background: rgba(61, 139, 255, 0.15); overflow: hidden; margin: 4px 0 10px; }
+.bc-meter i { display: block; height: 100%; background: var(--accent); border-radius: 6px; transition: width 0.3s; }
+.bc-meter.all i { background: #16a34a; }
+.bc-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+.bc-group .grid { margin-top: 8px; }
+.bc-look .card-head svg { color: #d97706; }
+
+/* 12/05 GET MY PHOTOS BACK (screens/restore.js) */
+.rs-opts { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.rs-opt { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10); background: rgba(255, 255, 255, 0.03); color: inherit; font: inherit; cursor: pointer; }
+.rs-opt .txt { display: flex; flex-direction: column; min-width: 0; }
+.rs-opt .txt span { font-size: 12px; opacity: 0.75; }
+.rs-opt.on { border-color: var(--accent); background: rgba(61, 139, 255, 0.12); }
+.rs-dot { flex: 0 0 16px; width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.45); }
+.rs-opt.on .rs-dot { border-color: var(--accent); background: radial-gradient(circle, var(--accent) 0 4px, transparent 5px); }
+.rs-failed { margin-top: 10px; font-size: 13px; }
+.rs-failed > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); }
+.rs-failed small { opacity: 0.7; text-align: right; }

@@ -248,6 +248,33 @@ export class BackupEngine {
     return { added, updated, requeued };
   }
 
+  /**
+   * 12/05 GET MY PHOTOS BACK: a photo just saved onto the phone FROM the cloud, its SHA-256 checked against its cloud name on the way
+   * in (android RestorePlugin). It is backed up by definition - the cloud is where it came from - so it gets a backed-up record now and
+   * the next pass never re-reads it or asks the cloud about it.
+   */
+  async markRestored(photo, sha256, size) {
+    this._requireInit();
+    if (!photo || photo.id === undefined || photo.id === null || !/^[0-9a-f]{64}$/.test(String(sha256 || ''))) return false;
+    const id = String(photo.id);
+    let rec = this._state.records[id];
+    if (!rec) { rec = newRecord(photo, this._now()); this._state.records[id] = rec; this._state.order.push(id); }
+    rec.photo = photoSnapshot(photo);
+    rec.status = STATUS.BACKED_UP;
+    rec.sha256 = sha256;
+    rec.size = Number.isFinite(size) ? size : (photo.size || null);
+    rec.remoteKey = remoteKeyFor(sha256);
+    rec.verifiedAt = this._now();
+    rec.lastError = null;
+    rec.attempts = 0;
+    rec.nextTryAt = 0;
+    rec.needsAttention = false;
+    rec.dedupedFrom = 'restored';
+    await this._persist();
+    this._emit('backed_up', { id, uploaded: false, restored: true });
+    return true;
+  }
+
   async setFavorite(id, favorite) {
     this._requireInit();
     const rec = this._state.records[String(id)];
@@ -471,6 +498,24 @@ export class BackupEngine {
       rec.needsAttention = false;
       rec.verifiedAt = null;
       rec.dedupedFrom = null;
+      n++;
+    }
+    if (n) await this._persist();
+    this._emit('queued', { added: 0, updated: 0, requeued: n });
+    return n;
+  }
+
+  /** 12/05 Backup Center "Try again": failed photos go back in the queue now (their attempts start over). -> how many. */
+  async retry(ids) {
+    this._requireInit();
+    let n = 0;
+    for (const id of ids || []) {
+      const rec = this._state.records[String(id)];
+      if (!rec || rec.status !== STATUS.FAILED) continue;
+      rec.status = STATUS.QUEUED;
+      rec.attempts = 0;
+      rec.nextTryAt = 0;
+      rec.needsAttention = false;
       n++;
     }
     if (n) await this._persist();

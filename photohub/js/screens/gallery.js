@@ -16,6 +16,7 @@ import { askText } from '../ui.js';
 import { paintStrip } from '../lib/select-strip.js';
 import { askDelete } from '../lib/delete.js';   // 11/29 Delete
 import * as pets from '../native/pets.js';
+import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 const CARDS = [
@@ -27,6 +28,7 @@ const CARDS = [
 ];
 
 export async function render(root, params, ctx) {
+  marks.refresh();   // 12/05 the backed-up mark (painted on every grid once known - lib/backup-marks.js)
   let alive = true;
   const readable = canRead(ctx.access);
   let mode = params.f || 'all';   // all | image | video | fav | dates
@@ -175,7 +177,7 @@ export async function render(root, params, ctx) {
     ].filter(([, l]) => l.length);
     shown = buckets.map(([, l]) => l);
     tl.innerHTML = buckets.map(([name, l], bi) => `<div class="tl-row"><div class="tl-label"><i></i><span>${esc(name)}</span><small>${formatCount(l.length)}</small></div>
-      <div class="tl-pics">${l.slice(0, text ? 60 : 10).map((it, i) => `<button class="tl-cell" data-b="${bi}" data-i="${i}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}</button>`).join('')}
+      <div class="tl-pics">${l.slice(0, text ? 60 : 10).map((it, i) => `<button class="tl-cell" data-b="${bi}" data-i="${i}" ${it.cloud ? '' : `data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}"`}><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${!it.cloud && marks.isSafe(it) ? marks.BADGE : ''}${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}</button>`).join('')}
       ${!text && l.length > 10 ? `<button class="tl-more" data-seeall="#photos?type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}&title=All%20Photos">See all ${formatCount(l.length)}</button>` : ''}</div></div>`).join('');
     markPicked();   // 0.9.0 a search or a filter redraws the timeline - picked photos stay picked and framed
     for (const [bi, [, l]] of buckets.entries()) {

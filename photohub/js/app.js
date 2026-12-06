@@ -1,6 +1,6 @@
 // app.js - C:\MarvelApps\photohub\www\js\app.js
 // Photo Hub app shell: hash router, bottom bar (Home / Gallery / Albums / Cloud / More), shared photo-access state.
-// Routes: #home  #gallery  #memories  #albums  #videos  #more  #storage  #places  #trips  #vault  #alerts  #cleanup  #copies  #events
+// Routes: #home  #gallery  #memories  #albums  #videos  #more  #storage  #places  #trips  #vault  #alerts  #cleanup  #copies  #events  #backup
 //         #folders?p=<path> (11/28 Folders - the same as the PC's D:\PhotoHub\Folders, both ways)
 //         #photos?type=all|image|video&bucket=..&fav=1&title=..
 // 11/24 (Scott: "Start with steps 1 + 2"): the old Tools page is gone - nothing linked to it and it called built things "Later".
@@ -28,11 +28,13 @@ import * as petsScreen from './screens/pets.js';
 import * as sortScreen from './screens/sort.js';
 import * as inboxScreen from './screens/inbox.js';
 import * as foldersScreen from './screens/folders.js';   // 11/28 Folders - the same as the PC's D: drive, both ways
+import * as backupScreen from './screens/backup.js';     // 12/05 Backup Center (Scott: "Yes, build them")
+import * as restoreScreen from './screens/restore.js';   // 12/05 Get My Photos Back (same yes)
 import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.11.0';
+export const APP_VERSION = '0.12.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -56,6 +58,8 @@ const ROUTES = {
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place
   inbox: { mod: inboxScreen, tab: 'home' },       // 11/25 Photo Inbox - new photos (camera, texts, downloads) until you sort them
   folders: { mod: foldersScreen, tab: 'albums' },  // 11/28 Folders (Scott: "phone and d drive")
+  backup: { mod: backupScreen, tab: 'cloud' },     // 12/05 Backup Center - what is backed up, what waits and why
+  restore: { mod: restoreScreen, tab: 'cloud' },   // 12/05 Get My Photos Back - everything or one album, onto the phone / a computer
 };
 
 const TABS = [

@@ -212,4 +212,13 @@ export function keptKeys() { const k = new Set(hearts); for (const a of albums) 
 export function heartKeys() { return [...hearts]; }
 /** 11/25 ...EXCEPT an album photo whose cloud copy the album does not know yet (album sync has not put its SHA-256 in): it stays on the
  *  phone, so an album can never lose a photo it could not show from the cloud. */
+/** 12/05 Phone only: a phone photo's cloud name, learned right before its phone copy goes - every album holding it then shows the cloud
+ *  copy instead of losing the photo. Returns how many albums learned it. */
+export function noteSha(item, sha) {
+  const s = sigOf(item);
+  let n = 0;
+  for (const a of albums) if (a.members.includes(s) && !a.sha[s]) { a.sha[s] = sha; n++; }
+  if (n) saveAlbums();
+  return n;
+}
 export function albumKeysWithoutCloud() { const k = new Set(); for (const a of albums) for (const m of a.members) if (!a.sha[m]) k.add(m); return [...k]; }

@@ -23,12 +23,14 @@ import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum } from '../lib/mine.js
 import { noteSend, rank } from '../lib/send-use.js';
 import { paintStrip } from '../lib/select-strip.js';
 import { askDelete } from '../lib/delete.js';   // 11/29 Delete (Scott: "not easy to delete one")
+import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 import { shaOf } from '../lib/album-sync.js';
 import * as F from '../lib/folders.js';
 
 const PAGE = 120;
 
 export async function render(root, params, ctx) {
+  marks.refresh();   // 12/05 the backed-up mark (painted on every grid once known - lib/backup-marks.js)
   let alive = true;
   const type = ['all', 'image', 'video'].includes(params.type) ? params.type : 'all';
   const bucketId = params.bucket || null;
@@ -159,11 +161,11 @@ export async function render(root, params, ctx) {
   }, { rootMargin: '600px 0px' });
 
   function cellHtml(it) {
-    return `<button class="cell" data-id="${esc(it.id)}" aria-label="${esc(it.type)} ${esc(formatDayLabel(it.date))}">
+    return `<button class="cell" data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}" aria-label="${esc(it.type)} ${esc(formatDayLabel(it.date))}">
       <img alt="">
       ${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}
       ${it.type === 'video' ? `<span class="dur">${icons.play}${esc(formatDuration(it.durationMs))}</span>` : ''}
-      ${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : ''}
+      ${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : marks.isSafe(it) ? marks.BADGE : ''}
     </button>`;
   }
 
@@ -339,7 +341,7 @@ export async function render(root, params, ctx) {
     const items = pickedItems();
     const r = await askDelete(items);
     if (!r) return;
-    for (const it of items) dropCell(it);
+    for (const it of (r.gone || items)) dropCell(it);   // 12/05 Phone only may leave some (the toast says why)
     setSelecting(false);
   });
   const so = root.querySelector('#selOut');

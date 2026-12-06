@@ -62,6 +62,16 @@ export async function render(root, params, ctx) {
       ${canRead(ctx.access) || ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${web ? 'Pick photos' : 'Allow photo access'}</button>`}
     </section>
 
+    <section class="card c2-clean" id="bcCard">
+      <span class="c2-ico">${icons.cloudUp || icons.cloud}</span><div class="c2-txt"><b>Backup Center</b><span>What is backed up, what is waiting and why</span></div>
+      <button class="pill-btn" data-go="#backup">Open ${icons.chevron}</button>
+    </section>
+
+    <section class="card c2-clean" id="rsCard">
+      <span class="c2-ico">${web ? icons.folder : icons.phone}</span><div class="c2-txt"><b>Get My Photos Back</b><span>${web ? 'Everything or one album, into a folder on this computer' : 'Everything or one album, back onto this phone'}</span></div>
+      <button class="pill-btn" data-go="#restore">Open ${icons.chevron}</button>
+    </section>
+
     <section class="card c2-clean" id="planCard">
       <span class="c2-ico">${icons.database}</span><div class="c2-txt"><b>Storage &amp; Plan</b><span id="planLine">${showPrices(false) ? 'Space used and monthly prices' : 'Space used in your cloud'}</span></div>
       <button class="pill-btn" data-go="#plan">Open ${icons.chevron}</button>
@@ -94,8 +104,8 @@ export async function render(root, params, ctx) {
       <span class="c2-ico">${icons.copies}</span><div class="c2-txt"><b>Duplicate Cleanup</b><span>The same photo saved twice</span></div>
       <button class="pill-btn" data-go="#copies">Find ${icons.chevron}</button>
     </section>
-    <p class="note">Clean Up never touches favorites, photos you hearted, put in an album or tagged, or the last 30 days - and Android asks
-      you first. Removed photos sit in the phone's trash about 30 days.</p>` : ''}
+    <p class="note">Clean Up never touches favorites, photos you hearted or tagged, or the last 30 days (an album photo can go once it is safe
+      in the cloud - the album then shows it from there) - and Android asks you first. Removed photos sit in the phone's trash about 30 days.</p>` : ''}
 
     <div class="c2-two">
       <button class="card c2-fav" data-go="#photos?type=all&fav=1&title=Favorites"><span class="c2-ico rose">${icons.heart}</span><b>Favorites</b><span>Saved on your phone</span><span class="c2-pics" id="favPics"></span></button>

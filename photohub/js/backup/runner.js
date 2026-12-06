@@ -36,6 +36,7 @@ let network = { connected: true, type: 'unknown' };
 let running = null, again = false, nowOnce = false, started = false;
 const listeners = new Set();
 const st = { phase: 'idle', reason: '', summary: null, tooBig: 0, me: null, lastDone: 0, current: 0 };
+let tooBigIds = [];   // 12/05 Backup Center: the photos left out for being over MAX_BYTES at the last scan
 
 /** The latest backup state for the screens: { phase, reason, summary, tooBig, me, lastDone }. */
 export function status() { return { ...st, summary: st.summary ? { ...st.summary } : null }; }
@@ -102,6 +103,7 @@ async function scan() {
   }
   const fits = all.filter((it) => !(Number(it.size) > MAX_BYTES));
   st.tooBig = all.length - fits.length;
+  tooBigIds = all.filter((it) => Number(it.size) > MAX_BYTES).map((it) => String(it.id));
   await engine.addPhotos(fits);
 }
 
@@ -154,6 +156,22 @@ function tellBackground(id) {
   const r = engine.record(id);
   if (r && r.sha256) p.markDone({ items: [{ id: Number(id), modified: Number(r.photo.dateModified) || 0, sha256: r.sha256, size: r.size || 0 }] }).catch(() => null);
 }
+// ---------- 12/05 BACKUP CENTER (Scott "Yes, build them"): what is backed up, what waits and why ----------
+/** Every photo the backup engine knows (this account; web version: this visit's picks), or [] before the first pass. */
+export function records() { try { return engine ? engine.records() : []; } catch (e) { return []; } }
+/** Failed photos back in the queue, then a pass right away. -> how many. */
+/** 12/05 Get My Photos Back: a photo just saved onto the phone from the cloud (checked) - backed up already, nothing to send. */
+export function noteRestored(photo, sha256) {
+  if (!engine || !photo) return;
+  byId.set(String(photo.id), photo);
+  engine.markRestored(photo, sha256, Number(photo.size) || undefined).catch(() => null);
+}
+export async function retry(ids) { if (!engine) return 0; const n = await engine.retry(ids); if (n) kick({ now: true }); return n; }
+/** Ids left out at the last scan for being over MAX_BYTES. */
+export function tooBigList() { return tooBigIds.slice(); }
+/** The phone's backup journal (app + background): { ids, mods (seconds) } or null (web version / older app builds). */
+export async function doneList() { const p = bg(); if (!p || typeof p.doneList !== 'function') return null; try { return await p.doneList(); } catch (e) { return null; } }
+
 /** The last background run (phone app 0.4.0+), or null. */
 export async function backgroundStatus() { const p = bg(); if (!p) return null; try { return await p.status(); } catch (e) { return null; } }
 

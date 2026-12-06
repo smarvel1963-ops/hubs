@@ -28,6 +28,10 @@ export async function render(root, params, ctx) {
       ${canRead(ctx.access) && st === 'granted' ? '<span class="badge ok">On</span>' : icons.chevron}</button>
     <button class="row" data-go="#storage"><span class="ico">${icons.cloudUp}</span>
       <span class="txt"><b>Cloud Backup</b><span>Google sign-in, backup settings and storage</span></span>${icons.chevron}</button>
+    <button class="row" data-go="#backup"><span class="ico">${icons.cloud}</span>
+      <span class="txt"><b>Backup Center</b><span>What is backed up, what is waiting and why</span></span>${icons.chevron}</button>
+    <button class="row" data-go="#restore"><span class="ico">${icons.phone}</span>
+      <span class="txt"><b>Get My Photos Back</b><span>Everything or one album, from your cloud</span></span>${icons.chevron}</button>
     <button class="row" data-go="#plan"><span class="ico">${icons.database}</span>
       <span class="txt"><b>Storage &amp; Plan</b><span>${isNative() ? 'Space used in your cloud' : 'Space used in your cloud and monthly prices'}</span></span>${icons.chevron}</button>
     <button class="row" id="privacy"><span class="ico">${icons.lock}</span>

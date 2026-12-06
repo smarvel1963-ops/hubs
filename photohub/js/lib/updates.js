@@ -14,6 +14,10 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.12.0': ['New Backup Center (Cloud page and More): how many of your photos are backed up, and every one that is not yet - waiting for Wi-Fi, trying again, or needing a look - with the reason and a Try again button.',
+    'A small green check on a photo means that exact photo is safe in your cloud.',
+    'New Get My Photos Back: bring everything in your cloud, or one album, back onto your phone - or, on a computer, into a folder you pick. Photos already there are skipped and nothing is deleted.',
+    'Delete now asks: Delete everywhere, or Phone only - keep it in the cloud. Phone only first checks that your cloud holds the very same photo.'],
   '0.11.0': ['Delete a photo: tap the trash can at the top of any photo. Or pick many and tap Delete once for all of them. On your phone it goes to the trash (Android asks first) and Clean Up › Recently cleaned brings it back for 30 days; its cloud copy goes too.',
     'Moving means moving: a photo you send from one album or folder to another now leaves the one it was in.',
     'Folders: hold a photo to start picking, tap All, see every picked photo in the strip, then Send to, Move to folder, Take out or Delete them all at once.'],

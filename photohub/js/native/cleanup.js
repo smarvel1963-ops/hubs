@@ -56,5 +56,18 @@ export async function trash(ids, reason) { return plugin().trash({ ids: ids.map(
 /** 11/29 DELETE (Scott: "not easy to delete one"): the photos YOU picked go to the phone's trash - no Clean Up rules, Android asks first,
  *  Recently cleaned brings them back for 30 days. -> { moved, count } */
 export async function trashChosen(ids) { return plugin().trash({ ids: ids.map(String), reason: 'chosen' }); }
+/** 12/05 PHONE ONLY (Delete -> "Phone only - keep it in the cloud"): checks the photos the person picked - backed up, the file read NOW
+ *  matches, the cloud asked NOW holds it at the same size (no favorite / age rule: their choice). -> [{ id, ok, why, size }] */
+export async function verifyPhoneOnly(ids, onProgress = () => {}) {
+  const out = [];
+  for (let i = 0; i < ids.length; i += CHECK_BATCH) {
+    const r = await plugin().verify({ ids: ids.slice(i, i + CHECK_BATCH).map(String), mode: 'phoneonly', cloudUrl: cloudBase() });
+    out.push(...(r.verdicts || []));
+    onProgress(Math.min(ids.length, i + CHECK_BATCH), ids.length);
+  }
+  return out;
+}
+/** 12/05 PHONE ONLY: only ids that passed verifyPhoneOnly in the last hour and are still the same file; Android asks first. -> { moved, count } */
+export async function trashPhoneOnly(ids) { return plugin().trash({ ids: ids.map(String), reason: 'phoneonly' }); }
 export async function restore(ids) { return plugin().restore({ ids: ids.map(String) }); }
 export async function listTrashed() { return plugin().listTrashed(); }
