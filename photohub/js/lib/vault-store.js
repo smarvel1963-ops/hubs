@@ -7,33 +7,21 @@
 // it with the same code. The functions below marked "for the cloud copy" hand it the scrambled pieces as they are - nothing is opened.
 // The key lives in memory only while the vault is open; lock() forgets it.
 // 11/26 ONCE A SESSION (Scott's Day Hub list 11/25: "You shouldn't have to enter the vault password over and over during the same session"):
-// once the code is typed the vault stays open for this run of Photo Hub - leaving the vault or switching apps no longer locks it. It locks
-// when you tap Lock, when Photo Hub is closed (the key was only ever in memory), or after IDLE_MINUTES without a tap anywhere in Photo Hub
-// (time spent in the background counts, so a phone left with Photo Hub open behind other apps locks too).
+// once the code is typed the vault stays open for this run of Photo Hub - leaving the vault or switching apps no longer locks it.
+// 12/06 OPEN UNTIL PHOTO HUB CLOSES (Scott: "AND STAYS OPEN TILL APP CLOSES THEN RELOCKS"): the 15-minute lock is gone. It locks when you
+// tap Lock or when Photo Hub is closed (the key was only ever in memory, so a closed app - or one Android shut - opens locked).
+// 12/06 FINGERPRINT (lib/vault-bio.js): the phone app can open it with a fingerprint instead of the typed code - unlockKnown() below.
 
 const DB = 'photohub-vault', VER = 1, ROUNDS = 250000, CHECK = 'photohub-vault-ok';
 const LS_TRIES = 'photohub.vault.tries';
 // the cloud copy's notes on this phone (lib/vault-cloud.js): which account + lock this vault is kept under, removals still to send to it,
 // and a "Forgot your code" erase still to do in it
 export const LS_CLOUD = 'photohub.vault.cloud', LS_GONE = 'photohub.vault.cloudGone', LS_ERASE = 'photohub.vault.cloudErase';
-export const IDLE_MINUTES = 15;
-const idleMs = () => globalThis.PH_VAULT_IDLE_MS ?? IDLE_MINUTES * 60 * 1000;   // tests shorten it
-let key = null, keySalt = null, lastUse = 0, timer = null;   // keySalt = the lock the open key belongs to
+let key = null, keySalt = null;   // keySalt = the lock the open key belongs to
 const lockFns = new Set();
 
-/** Any tap / key in Photo Hub keeps an open vault open. */
-export function touch() { if (key) lastUse = Date.now(); }
-function idleCheck() { if (key && Date.now() - lastUse >= idleMs()) lock(); }
-function opened(k, salt) {
-  key = k; keySalt = salt; lastUse = Date.now();
-  clearInterval(timer); timer = setInterval(idleCheck, Math.min(30000, Math.max(250, idleMs() / 4)));
-}
-if (typeof document !== 'undefined') {
-  document.addEventListener('pointerdown', touch, true);
-  document.addEventListener('keydown', touch, true);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') idleCheck(); });
-}
-/** fn() runs each time the vault locks (Lock, the idle time, Forgot your code). Returns a function that stops it. */
+function opened(k, salt) { key = k; keySalt = salt; }
+/** fn() runs each time the vault locks (Lock, Forgot your code). Returns a function that stops it. */
 export function onLock(fn) { lockFns.add(fn); return () => lockFns.delete(fn); }
 
 function db() {
@@ -106,10 +94,10 @@ async function seal(k, data) {
 const open = (k, box) => crypto.subtle.decrypt({ name: 'AES-GCM', iv: box.iv }, k, box.data);
 
 export async function hasCode() { return !!(await tx('meta', 'readonly', (s) => req(s.get('lock')))); }
-export function isOpen() { idleCheck(); return !!key; }
+export function isOpen() { return !!key; }
 export function lock() {
   const was = !!key;
-  key = null; keySalt = null; clearInterval(timer); timer = null;
+  key = null; keySalt = null;
   if (was) lockFns.forEach((fn) => { try { fn(); } catch (e) { /* a screen that is gone */ } });
 }
 
@@ -144,6 +132,17 @@ export async function unlock(code) {
     const ok = new TextDecoder().decode(await open(k, m.check)) === CHECK;
     if (!ok) throw new Error('no');
   } catch (e) { wrong(); return false; }
+  try { localStorage.removeItem(LS_TRIES); } catch (e) { /* ignore */ }
+  opened(k, m.salt);
+  return true;
+}
+
+/** 12/06 the code the phone kept behind the fingerprint (lib/vault-bio.js): opens the vault like a typed code, but the fingerprint was
+ *  the check, so a code that no longer opens it (the vault took another code) is not counted as a wrong try. true = open. */
+export async function unlockKnown(code) {
+  const m = await tx('meta', 'readonly', (s) => req(s.get('lock')));
+  const k = await keyFor(code, m);
+  if (!k) return false;
   try { localStorage.removeItem(LS_TRIES); } catch (e) { /* ignore */ }
   opened(k, m.salt);
   return true;
@@ -207,6 +206,7 @@ export async function eraseAll(local = false) {
   let bound = null; try { bound = JSON.parse(lsGet(LS_CLOUD) || 'null'); } catch (e) { bound = null; }
   if (bound && bound.uid && !local) lsSet(LS_ERASE, bound.uid);
   lsSet(LS_CLOUD, null); lsSet(LS_GONE, null);
+  import('./vault-bio.js').then((b) => b.forgetAll()).catch(() => { /* web version / older app */ });   // 12/06 the fingerprint's kept code goes too
   await new Promise((resolve) => { const r = indexedDB.deleteDatabase(DB); r.onsuccess = r.onerror = r.onblocked = () => resolve(); });
 }
 

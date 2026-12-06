@@ -7,8 +7,11 @@
 // "Forgot your code" erases the cloud copy too. A vault made apart with a different code can be moved into the cloud's one ("Move these
 // into it", then that vault's code).
 // 11/26 ONCE A SESSION (Scott: "You shouldn't have to enter the vault password over and over during the same session"): once the code is
-// typed it stays open for this run of Photo Hub - leave the vault, come back, no code. It locks when you tap Lock, when Photo Hub is closed,
-// or after 15 minutes without a tap in Photo Hub (lib/vault-store.js). It used to lock on leaving, on the background and after 2 minutes.
+// typed it stays open for this run of Photo Hub - leave the vault, come back, no code. 12/06 (Scott: "AND STAYS OPEN TILL APP CLOSES THEN
+// RELOCKS"): it locks only when you tap Lock or when Photo Hub is closed - the 15-minute lock is gone (lib/vault-store.js).
+// 12/06 FINGERPRINT (Scott: "Vault fingerprint first"; phone app, lib/vault-bio.js): after the code is typed it asks once "Open with your
+// fingerprint?"; from then on the locked vault asks for the fingerprint by itself (Use code = the keypad), and the open vault has Turn on /
+// Turn off. While this screen shows, the recent-apps picture is blank and screenshots are refused (Android FLAG_SECURE).
 // Photos can be put in the vault from Photos ("Put in Vault" on one, or Select -> Send to -> Private Vault on many, 11/26 Scott: "doesn't
 // give you drop downs to send them all to a particular place like the vault"): pending.items holds them until the vault is open.
 
@@ -16,6 +19,7 @@ import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
 import * as vs from '../lib/vault-store.js';
 import * as vc from '../lib/vault-cloud.js';
+import * as bio from '../lib/vault-bio.js';
 import * as account from '../lib/account.js';
 import { isWebVersion, fileForVault } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
@@ -25,10 +29,26 @@ import { attachSwipe } from '../lib/swipe.js';
 // photos waiting to go in (from the Photos viewer, the select bar's Send to, Send all) + how many of the picked ones could not go
 export const pending = { items: [], skipped: 0 };
 
+// 12/06 review: the recent-apps blanking belongs to the NEWEST vault screen - a slow one left behind (Back, then straight in again) must
+// not switch it off under the new one when it finishes (the router runs a stale screen's cleanup late)
+let secureOwner = 0;
+
+function toast(text) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
 export async function render(root, params, ctx) {
   let alive = true, urls = [];
+  // 12/06 fingerprint: the locked vault asks by itself once per visit - not right after Lock was tapped here
+  let skipAuto = false, autoDone = false;
+  const me = ++secureOwner;
+  bio.secure(true);   // 12/06 the recent-apps picture of this screen stays blank
   const forget = () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls = []; };
-  const lockNow = () => vs.lock();   // the store tells every open screen (onLock below)
+  const lockNow = () => { skipAuto = true; vs.lock(); };   // the store tells every open screen (onLock below)
   const stopLock = vs.onLock(() => { forget(); document.querySelectorAll('.viewer').forEach((n) => n.remove()); if (alive) draw(); });
   // 12/05 the cloud copy's line in the open vault; items that came from / left on another phone redraw the grid
   const stopCloud = vc.onStatus((s) => {
@@ -87,17 +107,79 @@ export async function render(root, params, ctx) {
     }
   }
 
+  // ---------- 12/06 fingerprint ----------
+  // after a code was typed and checked: "Open with your fingerprint?" once (waits for any other note on the screen to close first)
+  function offer(code) {
+    const later = (n = 0) => setTimeout(async () => {
+      if (!alive || !vs.isOpen()) return;
+      if (document.querySelector('.sheet-backdrop')) return n < 240 ? later(n + 1) : undefined;   // never on top of another note
+      let s = null;
+      try { if (!(await bio.shouldOffer())) return; s = await bio.state(); } catch (e) { return; }
+      if (!alive || !vs.isOpen()) return;
+      openSheet({
+        icon: 'fingerprint', title: s.was ? 'Turn your fingerprint on again?' : 'Open with your fingerprint?',
+        body: s.was ? 'Your vault code or this phone\'s fingerprints changed, so the fingerprint was turned off. Turn it on again and your fingerprint opens the vault - your code still works too.'
+          : 'Next time, your fingerprint opens the vault - no code to type. Your code still works too.',
+        actions: [{ label: 'Turn on', primary: true, onClick: async () => turnedOn(await bio.turnOn(code)) },
+          { label: 'Not now', onClick: () => bio.notNow() }],
+      });
+    }, 400);
+    later();
+  }
+  function turnedOn(r) {
+    if (r === 'ok') toast('Fingerprint is on - it opens your vault from now on.');
+    else if (r === 'none') toast('Set up a fingerprint in your phone\'s Settings first.');
+    else if (r === 'error') toast('Fingerprint could not be turned on on this phone.');
+    paintBio();
+  }
+  // the locked vault: the phone asks for the fingerprint; Use code (or a miss) leaves the keypad
+  async function tryFinger() {
+    const fb = root.querySelector('#vfinger');
+    if (fb) fb.disabled = true;
+    const r = await bio.open();
+    if (!alive) return;
+    if (r.ok) { vc.afterCode(r.code); return draw(); }
+    const btn = root.querySelector('#vfinger'), m = root.querySelector('#msg');
+    if (btn) btn.disabled = false;
+    const say = {
+      changed: 'The fingerprints on this phone changed, so the fingerprint was turned off. Type your code - you can turn it on again.',
+      code_changed: 'Your vault code changed. Type the new one - you can turn the fingerprint on again.',
+      none: 'The fingerprint is off. Type your code - you can turn it on again.',
+      lockout: 'Too many tries with the fingerprint. Type your code.',
+      error: 'The fingerprint did not work this time. Type your code.',
+    }[r.why];
+    if (say && m) m.textContent = say;
+    if (btn && (r.why === 'changed' || r.why === 'code_changed' || r.why === 'none' || r.why === 'off')) btn.remove();   // it turned itself off
+  }
+  // the open vault's line: Turn on / Turn off
+  async function paintBio() {
+    const line = root.querySelector('#vbio');
+    if (!line) return;
+    let s = null; try { s = await bio.state(); } catch (e) { s = null; }
+    if (!alive || !root.contains(line)) return;
+    if (!s || s.phone === 'app' || s.phone === 'nohw' || s.phone === 'unavailable') { line.hidden = true; return; }
+    line.hidden = false;
+    if (s.phone === 'none') { line.textContent = 'Want to open it with your fingerprint? Set one up in your phone\'s Settings first.'; return; }
+    line.innerHTML = s.on ? 'Opens with your fingerprint. <button class="link-btn" id="vbiooff">Turn off</button>'
+      : 'Open it with your fingerprint: <button class="link-btn" id="vbioon">Turn on</button>';
+    const on = line.querySelector('#vbioon'), off = line.querySelector('#vbiooff');
+    if (on) on.addEventListener('click', () => keypad('bio'));
+    if (off) off.addEventListener('click', async () => { await bio.turnOff(); toast('Fingerprint is off - your code opens the vault.'); paintBio(); });
+  }
+
   // ---------- the keypad: set a code (twice) or open ----------
   function keypad(mode, first = '', cv = null) {
     let code = '';
     const n = cv ? cv.count : 0;
     const title = mode === 'set' ? (first ? 'Type your code again' : 'Set your vault code')
-      : mode === 'cloud' ? 'Your vault is in your cloud' : mode === 'join' ? 'Code of the vault in your cloud' : 'Enter your code';
+      : mode === 'cloud' ? 'Your vault is in your cloud' : mode === 'join' ? 'Code of the vault in your cloud'
+        : mode === 'bio' ? 'Type your code' : 'Enter your code';
     const sub = mode === 'set'
       ? (first ? 'The same 4 to 8 numbers.' : 'Pick 4 to 8 numbers. Photos in the vault open only with this code - and if you forget it, the vault can only be erased.')
       : mode === 'cloud' ? `Enter your vault code to bring its ${n} ${n === 1 ? 'item' : 'items'} to this phone.`
         : mode === 'join' ? 'Everything in this vault moves into the one in your cloud and opens with its code from now on.'
-          : 'Your Private Vault is locked.';
+          : mode === 'bio' ? 'Then touch the sensor to turn on your fingerprint for the vault.'
+            : 'Your Private Vault is locked.';
     root.innerHTML = `<div class="screen vault">
       <div class="subbar"><button class="icon-btn" data-go="#home" aria-label="Back">${icons.back}</button><h1>Private Vault</h1></div>
       <div class="vault-lock">
@@ -107,8 +189,9 @@ export async function render(root, params, ctx) {
         <p class="vault-msg" id="msg"></p>
         <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}
           <button data-k="del" aria-label="Delete">⌫</button><button data-k="0">0</button><button data-k="ok" class="ok" aria-label="Done">${icons.check}</button></div>
+        ${mode === 'open' ? `<button class="ghost-btn fp-btn" id="vfinger" hidden>${icons.fingerprint} Use fingerprint</button>` : ''}
         ${mode === 'open' || mode === 'cloud' ? '<button class="ghost-btn" id="forgot">Forgot your code?</button>' : ''}
-        ${mode === 'join' ? '<button class="ghost-btn" id="vcancel">Cancel</button>' : ''}
+        ${mode === 'join' || mode === 'bio' ? '<button class="ghost-btn" id="vcancel">Cancel</button>' : ''}
       </div></div>`;
     const dots = root.querySelector('#dots'), msg = root.querySelector('#msg');
     const show = () => { dots.innerHTML = Array.from({ length: Math.max(4, code.length) }, (_, i) => `<i class="${i < code.length ? 'on' : ''}"></i>`).join(''); };
@@ -133,25 +216,47 @@ export async function render(root, params, ctx) {
       if (mode === 'set') {
         if (code !== first) { keypad('set'); root.querySelector('#msg').textContent = "Those didn't match - start again."; return; }
         msg.textContent = 'Locking your vault...';
-        await vs.setCode(code); vc.afterCode(code); return draw();
+        await vs.setCode(code); vc.afterCode(code); await draw(); return offer(code);
       }
       msg.textContent = 'Checking...';
       if (mode === 'cloud') {   // a new phone: the code opens the vault kept in the cloud and its items come down
         let ok = false;
         try { ok = await vc.openFromCloud(code); } catch (e) { return offline(); }
-        return ok ? draw() : refused();
+        if (!ok) return refused();
+        await draw(); return offer(code);
       }
       if (mode === 'join') {   // this vault moves into the different one kept in the cloud
         let r = '';
+        const before = await bio.lockId();
         try { r = await vc.joinWith(code); } catch (e) { return offline(); }
-        return r === 'wrong' || r === 'wait' ? refused() : draw();
+        if (r === 'wrong' || r === 'wait') return refused();
+        if (r !== 'ok') return draw();   // nothing moved (too big / could not reach the cloud...) - the line says why
+        // it now opens with the cloud vault's DIFFERENT code: a fingerprint kept for the old code goes off and asks again
+        if ((await bio.lockId()) !== before && (await bio.state()).on) await bio.turnOff(true);
+        await draw(); return offer(code);
       }
-      if (await vs.unlock(code)) { vc.afterCode(code); return draw(); }
+      if (mode === 'bio') {   // 12/06 the open vault's Turn on: the code first (a wrong one counts), then the fingerprint
+        if (!vs.isOpen()) return draw();
+        const k = await vs.tryKey(code, await vs.lockMeta());
+        if (!k) return refused();
+        const r = await bio.turnOn(code);
+        await draw(); return turnedOn(r);
+      }
+      if (await vs.unlock(code)) { vc.afterCode(code); await draw(); return offer(code); }
       refused();
     });
     root.querySelector('[data-go]').addEventListener('click', () => ctx.go('#home'));
     const cancel = root.querySelector('#vcancel');
     if (cancel) cancel.addEventListener('click', () => draw());
+    if (mode === 'open') {   // 12/06 fingerprint on: the button, and the phone asks by itself once per visit (not right after Lock)
+      bio.state().then((s) => {
+        const fb = root.querySelector('#vfinger');
+        if (!alive || !fb || !s.on) return;
+        fb.hidden = false;
+        fb.addEventListener('click', () => tryFinger());
+        if (!skipAuto && !autoDone) { autoDone = true; tryFinger(); }
+      }).catch(() => { /* no fingerprint - the code as before */ });
+    }
     const forgot = root.querySelector('#forgot');
     let inCloud = false; try { inCloud = !!localStorage.getItem(vs.LS_CLOUD); } catch (e) { inCloud = false; }
     if (forgot) forgot.addEventListener('click', () => openSheet({
@@ -184,7 +289,7 @@ export async function render(root, params, ctx) {
         try {
           const t = await web.makeThumbBlob(f); await vs.add(f, t.blob, { date: it.date, durationMs: t.durationMs });
         } catch (e) { failed++; continue; }
-        vs.touch(); n++;
+        n++;
         if (it.web) web.removeItem(it.id); else copies++;
       }
       if (pending.items.length) return draw();
@@ -211,7 +316,8 @@ export async function render(root, params, ctx) {
         <button class="pill-btn" id="lock">${icons.lock} Lock</button></div>
       <p class="vault-note">${list.length} ${list.length === 1 ? 'item' : 'items'} · ${formatBytes(bytes)} · scrambled with your code</p>
       <p class="vault-note" id="vcloud">${cloudLine(vc.lastStatus())}</p>
-      <p class="vault-note" id="vopen">Stays open until you tap Lock, close Photo Hub or leave it ${vs.IDLE_MINUTES} minutes without a tap.</p>
+      <p class="vault-note" id="vopen">Stays open until you tap Lock or close Photo Hub.</p>
+      <p class="vault-note" id="vbio" hidden></p>
       <button class="primary-btn" id="add">${icons.image} Add photos</button>
       ${list.length ? `<div class="grid vault-grid">${list.map((i) => `<button class="cell" data-v="${esc(i.id)}">${i.thumbUrl ? `<img class="ready" alt="" src="${esc(i.thumbUrl)}">` : `<span class="ph">${icons[i.type === 'video' ? 'play' : 'image']}</span>`}${i.type === 'video' ? `<span class="dur">${icons.play}${esc(formatDuration(i.durationMs))}</span>` : ''}</button>`).join('')}</div>`
         : `<div class="empty"><div class="ico">${icons.lock}</div><b>Your vault is empty</b>Add photos and videos you want to keep private. ${isWebVersion() ? 'You can also open a photo in Photos and tap "Put in Vault".' : ''}</div>`}
@@ -221,6 +327,7 @@ export async function render(root, params, ctx) {
     root.querySelector('#lock').addEventListener('click', lockNow);
     root.querySelector('#add').addEventListener('click', () => addPhotos());
     root.querySelectorAll('[data-v]').forEach((c) => c.addEventListener('click', () => viewer(byId.get(c.dataset.v), list)));
+    paintBio();   // 12/06 fingerprint Turn on / Turn off (phone app)
     vc.sync();   // anything new from another phone (at most every 20 seconds unless something changed here)
   }
 
@@ -240,7 +347,6 @@ export async function render(root, params, ctx) {
           let date = f.lastModified;
           if (/jpe?g/i.test(f.type)) { const d = await web.exifDate(f).catch(() => null); if (d) date = d; }
           await vs.add(f, t.blob, { date, durationMs: t.durationMs });
-          vs.touch();
         } catch (e) { failed++; }
       }
       await draw();
@@ -270,8 +376,6 @@ export async function render(root, params, ctx) {
         <div class="stage">${!url ? '<p class="vault-note">This one can\'t be opened with your code. Remove it if you like.</p>' : it.type === 'video' ? `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>` : `<img alt="" draggable="false" src="${esc(url)}">`}</div>
         <div class="info"><b>${esc(formatDayLabel(it.date))}</b> &middot; In your Private Vault${all.length > 1 ? `<span class="vpos">${all.indexOf(it) + 1} of ${all.length}</span>` : ''}<br>${esc(it.name)}<br>${esc(formatBytes(it.size))}</div>`;
       body.querySelector('#vx').addEventListener('click', close);
-      const vid = body.querySelector('video');
-      if (vid) vid.addEventListener('timeupdate', () => vs.touch());   // a long vault video playing is not "no tap"
       body.querySelector('#vdel').addEventListener('click', () => openSheet({
         icon: 'lock', title: 'Remove from the vault?', body: 'It is deleted from the vault for good - on every phone, and from its cloud copy. Save a copy first if you want to keep it.',
         actions: [{ label: 'Remove', primary: true, onClick: async () => { await vs.remove(it.id); close(); await draw(); vc.sync(true); } }, { label: 'Cancel' }],
@@ -293,7 +397,8 @@ export async function render(root, params, ctx) {
   await draw();
   return () => {
     alive = false;
-    stopLock(); stopCloud(); root.removeEventListener('click', onRootClick);   // 11/26: leaving the vault no longer locks it (once a session); the store still locks on Lock / closing / idle
+    if (secureOwner === me) bio.secure(false);   // 12/06 other screens show in recent apps again (unless a newer vault screen is up)
+    stopLock(); stopCloud(); root.removeEventListener('click', onRootClick);   // 11/26: leaving the vault no longer locks it (once a session); the store locks on Lock / closing
     forget();
     document.querySelectorAll('.viewer').forEach((n) => n.remove());
   };

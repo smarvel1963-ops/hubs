@@ -328,6 +328,10 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .vault-lock .dots.shake { animation: vshake 0.35s; }
 @keyframes vshake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
 .vault-lock .vault-msg { min-height: 20px; color: var(--warn); font-weight: 600; }
+/* 12/06 Private Vault fingerprint (phone app) */
+.vault-lock .fp-btn { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--accent); font-weight: 700; }
+.vault-lock .fp-btn[hidden] { display: none; }
+.vault-lock .fp-btn svg { width: 22px; height: 22px; }
 .keypad { display: grid; grid-template-columns: repeat(3, 70px); gap: 16px 22px; justify-content: center; margin: 10px auto 8px; }
 .keypad button { width: 70px; height: 70px; border-radius: 50%; display: grid; place-items: center; padding: 0; font-size: 26px; font-weight: 700; background: var(--panel); border: 1px solid var(--line); }
 .keypad button.ok { background: linear-gradient(135deg, #3b6ff5, #7c4df0); }

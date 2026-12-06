@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.12.3': ['Phone app: open your Private Vault with your fingerprint. After you type your code, tap Turn on - your code still works too.',
+    'Your Private Vault now stays open until you tap Lock or close Photo Hub - it no longer locks after 15 minutes.',
+    'Phone app: the vault screen is hidden in your recent apps, and screenshots are blocked there.'],
   '0.12.2': ['Storage & Plan now shows your Private Vault: how many photos it holds and how much space they take in your cloud - they count in your space like any photo.'],
   '0.12.1': ['Your Private Vault is now kept in your cloud too when you are signed in - still scrambled with your code, so only your code opens it.',
     'On a new phone, open Private Vault and enter your same code: your vault comes back. Removing a photo on one phone removes it everywhere, and "Forgot your code" erases the cloud copy too.'],
