@@ -1,0 +1,147 @@
+// person.js - C:\MarvelApps\photohub\www\js\screens\person.js
+// ONE PERSON (#person?id=) in People - 12/06 (Scott: "SFace + consent"). Their faces, newest photo first (tap one to open the photo), and:
+//   Name        - give or change the name (then the Gallery search finds them by it)
+//   All photos  - the timeline of their photos (#photos?person=) - select many, swipe, send work there
+//   Same person - put two groups of the same person together (the phone found them as two)
+//   Not them    - pick faces that are someone else: they leave this person for good and go to whoever they look like, or on their own
+//   Hide        - off the People page (Hidden people shows them again)
+// Phone app, People on (screens/people.js has the consent screen).
+
+import { icons } from '../icons.js';
+import { esc, askText, openSheet, el } from '../ui.js';
+import * as faces from '../native/faces.js';
+import { formatCount } from '../lib/timeline.js';
+import { openViewer } from './photos.js';
+
+export async function render(root, params, ctx) {
+  let alive = true;
+  const id = String(params.id || '');
+  const back = () => (history.length > 1 ? history.back() : ctx.go('#people'));
+  root.innerHTML = `<div class="screen person"><div class="subbar"><button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
+    <h1 id="pname">People</h1><span class="count" id="pcount"></span></div><div id="pbody"><div class="loading">Loading...</div></div></div>`;
+  root.querySelector('#back').addEventListener('click', back);
+  const body = root.querySelector('#pbody');
+  const stop = () => { alive = false; };
+  /** A change the phone could not save says so (12/06 review: it used to vanish without a word). true = saved. */
+  const tryEdit = async (job) => {
+    try { await job; return true; }
+    catch (e) { openSheet({ icon: 'info', title: 'That did not save', body: 'People could not make that change just now. Please try again in a moment.' }); return false; }
+  };
+
+  const s = await faces.status();
+  if (!alive) return stop;
+  if (!faces.available() || !s.on) { ctx.go('#people'); return stop; }
+  const everyone = await faces.people({ all: true }).catch(() => []);
+  const me = everyone.find((p) => p.id === id);
+  if (!alive) return stop;
+  if (!me) { body.innerHTML = `<div class="empty"><div class="ico">${icons.people}</div><b>This person is not here any more</b>They may have been put together with someone else.</div>`; return stop; }
+  const name = me.name || '';
+  const label = name || 'This person';
+  root.querySelector('#pname').textContent = name || 'Add a name';
+  root.querySelector('#pcount').textContent = `${formatCount(me.photos)} ${me.photos === 1 ? 'photo' : 'photos'}`;
+
+  body.innerHTML = `<div class="chips person-acts">
+      <button class="chip" id="nameBtn">${icons.tag}${name ? 'Change name' : 'Add a name'}</button>
+      <button class="chip" id="allBtn">${icons.image}All photos</button>
+      <button class="chip" id="sameBtn">${icons.people}Same person as...</button>
+      <button class="chip" id="notBtn">${icons.close}Not ${esc(label)}...</button>
+      <button class="chip" id="hideBtn">${me.hidden ? 'Show on People' : 'Hide'}</button>
+    </div>
+    <div class="note" id="selNote" hidden>Tap the faces that are NOT ${esc(label)}, then tap the button below.</div>
+    <div class="face-grid" id="fgrid"></div>
+    <div class="selbar" id="selbar" hidden><button class="icon-btn" id="selX" aria-label="Stop picking">${icons.close}</button>
+      <b id="selN">Tap faces to pick them</b><span style="flex:1"></span><button class="primary-btn" id="selGo" disabled>Not ${esc(label)}</button></div>`;
+  const grid = body.querySelector('#fgrid');
+
+  const list = await faces.faces(id).catch(() => []);
+  const items = await faces.items(id).catch(() => []);
+  if (!alive) return stop;
+  const byId = new Map(items.map((it) => [String(it.id), it]));
+  const shownFaces = list.filter((f) => byId.has(f.photo));   // a photo deleted since it was read is left out
+  grid.innerHTML = shownFaces.map((f) => `<button class="face-cell" data-fid="${esc(f.fid)}" data-photo="${esc(f.photo)}"><span class="face">${icons.people}</span><span class="tick">${icons.check}</span></button>`).join('')
+    || `<div class="empty" style="grid-column:1/-1"><b>No photos of ${esc(label)} on this phone right now</b></div>`;
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((ents) => {
+    for (const e of ents) if (e.isIntersecting) { io.unobserve(e.target); paint(e.target); }
+  }, { rootMargin: '300px' }) : null;
+  const paint = (cell) => faces.faceUrl(cell.dataset.fid).then((url) => { if (alive && url) cell.querySelector('.face').innerHTML = `<img alt="" src="${esc(url)}">`; }).catch(() => {});
+  grid.querySelectorAll('.face-cell').forEach((c) => (io ? io.observe(c) : paint(c)));
+
+  // picking faces for "Not this person"
+  let picking = false;
+  const picked = new Set();
+  const selbar = body.querySelector('#selbar'), selN = body.querySelector('#selN'), selGo = body.querySelector('#selGo');
+  const setPicking = (on) => {
+    picking = on; picked.clear();
+    grid.classList.toggle('picking', on);
+    grid.querySelectorAll('.face-cell.on').forEach((c) => c.classList.remove('on'));
+    selbar.hidden = !on; body.querySelector('#selNote').hidden = !on;
+    selN.textContent = 'Tap faces to pick them'; selGo.disabled = true;
+  };
+  grid.addEventListener('click', (e) => {
+    const c = e.target.closest('.face-cell');
+    if (!c) return;
+    if (picking) {
+      const f = c.dataset.fid;
+      if (picked.has(f)) picked.delete(f); else picked.add(f);
+      c.classList.toggle('on', picked.has(f));
+      selN.textContent = picked.size ? `${picked.size} picked` : 'Tap faces to pick them';
+      selGo.disabled = !picked.size;
+      return;
+    }
+    const it = byId.get(c.dataset.photo);
+    if (it) openViewer(it, { items: () => shownFaces.map((f) => byId.get(f.photo)).filter((x, i, a) => x && a.indexOf(x) === i), hasMore: () => false, more: async () => {} });
+  });
+  body.querySelector('#selX').addEventListener('click', () => setPicking(false));
+  selGo.addEventListener('click', async () => {
+    if (!picked.size) return;
+    selGo.disabled = true;
+    const ok = await tryEdit(faces.notThem(id, [...picked]));
+    if (!alive) return;
+    if (ok) ctx.rerender(); else selGo.disabled = false;
+  });
+  body.querySelector('#notBtn').addEventListener('click', () => setPicking(!picking));
+
+  body.querySelector('#nameBtn').addEventListener('click', async () => {
+    const n = await askText({
+      title: name ? 'Change name' : 'Add a name',
+      label: `The name shows on People and the Gallery search finds their photos by it. It stays on this phone.${name ? ' Leave it empty to remove the name.' : ''}`,
+      value: name, ok: 'Save', allowEmpty: !!name, maxLength: 60,
+    });
+    if (n === null || n === name) return;
+    if (await tryEdit(faces.rename(id, n)) && alive) ctx.rerender();
+  });
+  body.querySelector('#allBtn').addEventListener('click', () => ctx.go(`#photos?type=all&person=${encodeURIComponent(id)}&title=${encodeURIComponent(name || 'Photos of this person')}`));
+  body.querySelector('#hideBtn').addEventListener('click', async () => {
+    if (await tryEdit(faces.hide(id, !me.hidden)) && alive) ctx.go('#people');
+  });
+  body.querySelector('#sameBtn').addEventListener('click', () => pickSame());
+
+  /** "Same person as...": pick the other group of this person; it is put together with this one. */
+  function pickSame() {
+    const others = everyone.filter((p) => p.id !== id && !p.hidden);
+    const sheet = el(`<div class="sheet-backdrop" role="dialog" aria-modal="true"><div class="sheet"><div class="grab"></div>
+      <h2>Same person as ${esc(label)}?</h2><p>Tap the group that is the same person. Its photos join ${esc(label)}.</p>
+      <div class="people-grid small">${others.map((p) => `<button class="person-card" data-person="${esc(p.id)}"><span class="face">${icons.people}</span>
+        <b>${p.name ? esc(p.name) : '<i>No name</i>'}</b><span>${formatCount(p.photos)} ${p.photos === 1 ? 'photo' : 'photos'}</span></button>`).join('') || '<p>Nobody else yet.</p>'}</div>
+      <div class="actions"><button class="ghost-btn" data-no>Cancel</button></div></div></div>`);
+    const close = () => sheet.remove();
+    sheet.querySelector('[data-no]').addEventListener('click', close);
+    sheet.addEventListener('click', (e) => {
+      if (e.target === sheet) { close(); return; }
+      const b = e.target.closest('[data-person]');
+      if (!b) return;
+      const other = others.find((p) => p.id === b.dataset.person);
+      close();
+      if (!other) return;
+      openSheet({
+        icon: 'people', title: 'Put them together?',
+        body: `${other.name || 'That group'} (${formatCount(other.photos)} photos) joins ${label}.${name && other.name && other.name !== name ? ` The name stays "${name}".` : ''}`,
+        actions: [{ label: 'Put together', primary: true, onClick: async () => { if (await tryEdit(faces.merge(id, [other.id])) && alive) ctx.rerender(); } }, { label: 'Cancel' }],
+      });
+    });
+    document.body.appendChild(sheet);
+    for (const p of others) faces.faceUrl(p.cover).then((url) => { const c = sheet.querySelector(`[data-person="${p.id}"] .face`); if (url && c) c.innerHTML = `<img alt="" src="${esc(url)}">`; }).catch(() => {});
+  }
+
+  return () => { alive = false; if (io) io.disconnect(); };
+}

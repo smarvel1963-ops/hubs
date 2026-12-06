@@ -21,11 +21,13 @@ import { askText } from '../ui.js';
 import { paintStrip } from '../lib/select-strip.js';
 import { askDelete } from '../lib/delete.js';   // 11/29 Delete
 import * as pets from '../native/pets.js';
+import * as faces from '../native/faces.js';   // 0.14.0 People (phone app)
 import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 
 const CARDS = [
   { key: 'places', label: 'Places', icon: 'pin', go: '#places', cls: 'g-ocean' },   // 0.7.0
   { key: 'trips', label: 'Trips', icon: 'plane', go: '#trips', cls: 'g-blue' },      // 11/24 (lib/trips.js)
+  { key: 'people', label: 'People', icon: 'people', go: '#people', cls: 'g-teal', phone: 'faces' },   // 0.14.0 (native/faces.js - phone app only)
   { key: 'pets', label: 'Pets', icon: 'paw', go: '#pets', cls: 'g-gold', phone: true },   // 11/25 (native/pets.js - phone app only)
   { key: 'calendar', label: 'Calendar', icon: 'calendar', go: 'dates', cls: 'g-orange' },
   { key: 'recent', label: 'Recently Added', icon: 'image', go: '#photos?type=all&title=Recently%20Added', cls: 'g-violet' },
@@ -48,7 +50,7 @@ export async function render(root, params, ctx) {
       ${[['all', 'All', 'grid'], ['image', 'Photos', 'image'], ['video', 'Videos', 'play'], ['fav', 'Favorites', 'heart'], ['dates', 'Dates', 'calendar'], ['places', 'Places', 'pin'], ['tags', 'Tags', 'tag']]
         .map(([k, l, ic]) => `<button class="chip ichip ${mode === k ? 'on' : ''}" data-f="${k}">${icons[ic]}${l}</button>`).join('')}
     </div>
-    <div class="gcards">${CARDS.filter((c) => !c.phone || pets.available()).map((c) => `<button class="gcard ${c.cls}" data-card="${c.key}" data-cgo="${esc(c.go)}">
+    <div class="gcards">${CARDS.filter((c) => !c.phone || (c.phone === 'faces' ? faces.available() : pets.available())).map((c) => `<button class="gcard ${c.cls}" data-card="${c.key}" data-cgo="${esc(c.go)}">
         <span class="gpic"></span><span class="glbl">${icons[c.icon]}${esc(c.label)}</span>${icons.chevron}</button>`).join('')}</div>
     <div class="tl-head">${icons.clock}<h2 id="tlTitle">Timeline</h2></div>
     <div id="tl">${readable ? '<div class="loading">Loading photos...</div>' : `<div class="empty"><div class="ico">${icons.image}</div><b>Your photos show up here</b>
@@ -180,6 +182,11 @@ export async function render(root, params, ctx) {
   const imgs = all.filter((i) => i.type === 'image');
   setCard('recent', imgs[0]); setCard('calendar', imgs[imgs.length - 1]);
   if (pets.available()) pets.items('all').then((l) => setCard('pets', l[0])).catch(() => {});
+  // 0.14.0 People's card: the face of the person in the most photos (only when People is on - never reads anything before)
+  if (faces.available()) faces.status().then((st) => (st.on ? faces.people() : [])).then((l) => (l[0] ? faces.faceUrl(l[0].cover) : '')).then((url) => {
+    const pic = root.querySelector('[data-card="people"] .gpic');
+    if (alive && url && pic) pic.style.backgroundImage = `url("${url}")`;
+  }).catch(() => {});
 
   const inMode = (it) => mode === 'all' || mode === 'dates' || mode === 'tags' || (mode === 'fav' ? it.favorite : it.type === mode);
   let drawN = 0;   // 12/06 only the newest search paints (an older, slower answer is dropped)

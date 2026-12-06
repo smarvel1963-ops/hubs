@@ -267,3 +267,36 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .rs-failed { margin-top: 10px; font-size: 13px; }
 .rs-failed > div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid rgba(255, 255, 255, 0.07); }
 .rs-failed small { opacity: 0.7; text-align: right; }
+
+/* 0.14.0 PEOPLE (screens/people.js, person.js) - faces grouped on the phone, after the consent screen */
+.people-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+.people-grid.small { grid-template-columns: repeat(4, 1fr); max-height: 52vh; overflow-y: auto; margin: 10px 0; }
+.person-card { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); padding: 4px 2px; cursor: pointer; text-align: center; }
+.person-card .face { width: 86px; height: 86px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--panel-solid); border: 2px solid var(--line); }
+.people-grid.small .person-card .face { width: 62px; height: 62px; }
+.person-card .face img { width: 100%; height: 100%; object-fit: cover; }
+.person-card .face svg { width: 38px; height: 38px; color: var(--dim); }
+.person-card b { font-size: 13.5px; line-height: 1.2; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.person-card b i { font-weight: 500; color: var(--accent); font-style: normal; }
+.person-card span:last-child { font-size: 11.5px; color: var(--muted); }
+.person-acts { flex-wrap: wrap; }
+.person-acts .chip svg { width: 15px; height: 15px; margin-right: 4px; vertical-align: -2px; }
+.face-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.face-cell { position: relative; aspect-ratio: 1; border-radius: 12px; overflow: hidden; border: 0; padding: 0; background: var(--panel-solid); cursor: pointer; }
+.face-cell .face { position: absolute; inset: 0; display: grid; place-items: center; }
+.face-cell .face img { width: 100%; height: 100%; object-fit: cover; }
+.face-cell .face svg { width: 30px; height: 30px; color: var(--dim); }
+.face-cell .tick { display: none; position: absolute; top: 5px; right: 5px; width: 24px; height: 24px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); border: 2px solid #fff; }
+.face-grid.picking .face-cell .tick { display: grid; place-items: center; }
+.face-cell .tick svg { width: 14px; height: 14px; color: #fff; opacity: 0; }
+.face-cell.on { outline: 3px solid var(--accent); outline-offset: -3px; }
+.face-cell.on .tick { background: var(--accent); border-color: var(--accent); }
+.face-cell.on .tick svg { opacity: 1; }
+.consent { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px 16px; display: flex; flex-direction: column; gap: 10px; }
+.consent .consent-ico { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: linear-gradient(140deg, #0f8f95, #1fb6a6); }
+.consent .consent-ico svg { width: 30px; height: 30px; color: #fff; }
+.consent h2 { margin: 2px 0 0; font-size: 20px; }
+.consent p { margin: 0; color: var(--muted); line-height: 1.45; }
+.consent ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
+.consent ul b { color: var(--text); }
+.consent .small-note { font-size: 12.5px; }

@@ -25,6 +25,8 @@ import * as cleanupScreen from './screens/cleanup.js';
 import * as copiesScreen from './screens/copies.js';
 import * as eventsScreen from './screens/events.js';
 import * as petsScreen from './screens/pets.js';
+import * as peopleScreen from './screens/people.js';   // 0.14.0 People (phone app, consent first)
+import * as personScreen from './screens/person.js';
 import * as sortScreen from './screens/sort.js';
 import * as inboxScreen from './screens/inbox.js';
 import * as foldersScreen from './screens/folders.js';   // 11/28 Folders - the same as the PC's D: drive, both ways
@@ -34,7 +36,7 @@ import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.13.0';
+export const APP_VERSION = '0.14.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -55,6 +57,8 @@ const ROUTES = {
   plan: { mod: planScreen, tab: 'cloud' },        // 11/27 Storage & Plan    // 11/25 Duplicate Cleanup (phone app)
   events: { mod: eventsScreen, tab: 'albums' },   // 11/25 Events - your big days
   pets: { mod: petsScreen, tab: 'albums' },       // 11/25 Pets - dogs, cats, other pets (phone app)
+  people: { mod: peopleScreen, tab: 'albums' },   // 0.14.0 People - faces grouped on the phone, after the consent screen
+  person: { mod: personScreen, tab: 'albums' },   // 0.14.0 one person: name, all photos, same person, not them, hide
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place
   inbox: { mod: inboxScreen, tab: 'home' },       // 11/25 Photo Inbox - new photos (camera, texts, downloads) until you sort them
   folders: { mod: foldersScreen, tab: 'albums' },  // 11/28 Folders (Scott: "phone and d drive")

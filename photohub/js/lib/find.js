@@ -2,11 +2,13 @@
 // PHOTO SEARCH (12/06, Scott: "Photo search first") - the one search the Gallery box and its "See all" page share. A photo matches when
 // EVERY word you typed is found in it, each word either way:
 //   - what the app already knew (as before): the photo's name, month, year, "photo"/"video", "favorite", its folder and your tags;
-//   - what the phone app read IN the photo (native/search.js): the things in it ("dog", "beach") and the words written in it.
+//   - what the phone app read IN the photo (native/search.js): the things in it ("dog", "beach") and the words written in it;
+//   - 0.14.0: the names you gave people in People (native/faces.js, phone app, only when People is on).
 // In what the phone read, a word matches the start of a word ("rec" finds "receipt") and a plural finds the single ("dogs" -> "dog");
 // "$12.99" finds a receipt that says 12.99. Newest first.
 
 import * as search from '../native/search.js';
+import * as faces from '../native/faces.js';   // 0.14.0 People: names you gave (phone app)
 import { tagsOf } from './tags.js';
 import { getItems } from '../native/media-library.js';
 
@@ -44,8 +46,9 @@ export async function findItems(all, text, { keep = () => true } = {}) {
   const tokens = tokensOf(text);
   if (!tokens.length) return { list: all.filter(keep), read: false };
   const parts = [...new Set(tokens.flatMap((t) => t.parts))];
-  const each = parts.length ? await search.findEach(parts).catch(() => null) : null;
-  const hits = each ? new Map(parts.map((p, i) => [p, each[i] || new Set()])) : null;
+  // 0.14.0: a word also finds the photos of a person you named in People ("mom", "ann" -> Mary Ann) - phone app, People on
+  const [each, named] = parts.length ? await Promise.all([search.findEach(parts).catch(() => null), faces.findEach(parts).catch(() => null)]) : [null, null];
+  const hits = each || named ? new Map(parts.map((p, i) => [p, new Set([...((each && each[i]) || []), ...((named && named[i]) || [])])])) : null;
   const list = all.filter((it) => keep(it) && matchesAll(it, tokens, hits));
   if (!hits) return { list, read: false };
   // older photos: the ones the reader found for EVERY word it found anything for (12/06 review: was any one word - slow and could miss),

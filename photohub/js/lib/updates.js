@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.14.0': ['Phone app: People - Photo Hub can put the photos of each person together. It is off until you turn it on, and it shows you exactly what it does first.',
+    'Faces are read on your phone, mostly while it charges, and never leave it - not to the cloud, not to anyone. Turning People off erases it all.',
+    'Give a person a name and the Gallery search finds their photos by it. "Same person as..." puts two groups together; "Not this person" takes a wrong face out.'],
   '0.13.0': ['Phone app: search for what is IN your photos - type "dog", "beach" or "car" in the Gallery search box. Photo Hub reads your photos on your phone while it charges; nothing is sent anywhere.',
     'Phone app: search finds words written in your photos too - signs, receipts, papers, screenshots.',
     'Tap the search box on Home and you can type right away. "See all" shows every photo your search finds.',

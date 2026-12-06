@@ -59,17 +59,19 @@ export const LATER = {
   alerts: { icon: 'bell', title: 'Notifications', text: 'Backup finished, phone space tips and memories.' },
 };
 
-/** A sheet with one text box (album names). Resolves to the text, or null on Cancel. */
-export function askText({ title, label = '', value = '', ok = 'Save' }) {
+/** A sheet with one text box (album names). Resolves to the text, or null on Cancel.
+ *  allowEmpty (12/06, People names): Save with the box empty resolves '' (= remove the name); Cancel is still null. */
+export function askText({ title, label = '', value = '', ok = 'Save', allowEmpty = false, maxLength = 40 }) {
   return new Promise((resolve) => {
     const back = el(`<div class="sheet-backdrop" role="dialog" aria-modal="true"><div class="sheet"><div class="grab"></div>
-      <h2>${esc(title)}</h2>${label ? `<p>${esc(label)}</p>` : ''}<input class="text-in" maxlength="40" value="${esc(value)}" aria-label="${esc(title)}">
+      <h2>${esc(title)}</h2>${label ? `<p>${esc(label)}</p>` : ''}<input class="text-in" maxlength="${Number(maxLength) || 40}" value="${esc(value)}" aria-label="${esc(title)}">
       <div class="actions"><button class="primary-btn" data-ok>${esc(ok)}</button><button class="ghost-btn" data-no>Cancel</button></div></div></div>`);
     const input = back.querySelector('input');
     const done = (v) => { back.remove(); resolve(v); };
-    back.querySelector('[data-ok]').addEventListener('click', () => done(input.value.trim() || null));
+    const answer = () => input.value.trim() || (allowEmpty ? '' : null);
+    back.querySelector('[data-ok]').addEventListener('click', () => done(answer()));
     back.querySelector('[data-no]').addEventListener('click', () => done(null));
-    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(input.value.trim() || null); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') done(answer()); });
     back.addEventListener('click', (e) => { if (e.target === back) done(null); });
     document.body.appendChild(back);
     setTimeout(() => input.focus(), 50);
