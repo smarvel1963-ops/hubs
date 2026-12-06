@@ -20,7 +20,7 @@ import { loadSettings, saveSettings } from '../lib/settings.js';
 import { formatBytes, formatCount } from '../lib/timeline.js';
 import * as account from '../lib/account.js';
 import * as runner from '../backup/runner.js';
-import { cachedUsage, showPrices } from './plan.js';           // 11/27 Storage & Plan (no prices in the Play app)
+import { cachedUsage, showPrices, usedBytes } from './plan.js';           // 11/27 Storage & Plan (no prices in the Play app)
 import { warnLevel, GB, sizeText, priceText, bytesText } from '../lib/plans.js';
 import { cloudCall } from '../backup/cloud-target.js';
 import * as albumSync from '../lib/album-sync.js';
@@ -201,10 +201,11 @@ export async function render(root, params, ctx) {
     }
     const pl = root.querySelector('#planLine'), plan = (s.me && s.me.plan) || (planMe && planMe.plan);
     if (pl && plan) {
-      const lvl = warnLevel(cb, plan.limitBytes || 0);
-      pl.textContent = plan.id === 'owner' ? `Owner - no limit · ${bytesText(cb)}${more} used`
-        : plan.id === 'none' ? (showPrices(false) ? 'Space used and monthly prices' : `${bytesText(cb)}${more} used in your cloud`)
-        : lvl ? (lvl >= 1 ? `${plan.name} is full - new backups pause until you move up` : `${plan.name} is ${Math.min(99, Math.floor((cb / plan.limitBytes) * 100))}% full`)
+      const used = full ? usedBytes(full) : cb;   // 12/06 the Private Vault's files take space too
+      const lvl = warnLevel(used, plan.limitBytes || 0);
+      pl.textContent = plan.id === 'owner' ? `Owner - no limit · ${bytesText(used)}${more} used`
+        : plan.id === 'none' ? (showPrices(false) ? 'Space used and monthly prices' : `${bytesText(used)}${more} used in your cloud`)
+        : lvl ? (lvl >= 1 ? `${plan.name} is full - new backups pause until you move up` : `${plan.name} is ${Math.min(99, Math.floor((used / plan.limitBytes) * 100))}% full`)
         : `${plan.name} · ${sizeText((plan.limitBytes || 0) / GB)}${showPrices(false) ? ` · ${priceText(plan.price)} a month` : ''}`;
       root.querySelector('#planCard').classList.toggle('warn', lvl >= 0.8);
     }

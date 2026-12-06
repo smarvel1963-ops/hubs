@@ -14,6 +14,7 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.12.2': ['Storage & Plan now shows your Private Vault: how many photos it holds and how much space they take in your cloud - they count in your space like any photo.'],
   '0.12.1': ['Your Private Vault is now kept in your cloud too when you are signed in - still scrambled with your code, so only your code opens it.',
     'On a new phone, open Private Vault and enter your same code: your vault comes back. Removing a photo on one phone removes it everywhere, and "Forgot your code" erases the cloud copy too.'],
   '0.12.0': ['New Backup Center (Cloud page and More): how many of your photos are backed up, and every one that is not yet - waiting for Wi-Fi, trying again, or needing a look - with the reason and a Try again button.',

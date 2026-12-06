@@ -6,6 +6,9 @@
 //   - Your plan, the plan that fits what you store, the next step up and its monthly price, and every price.
 //   - The owner (Scott) also sees what his cloud costs us at Backblaze and, per plan, what we keep after Google Play and storage.
 // Paying for a plan comes with Google Play subscriptions (Play Console products first); until then this page shows, it never charges.
+// 12/06 Scott: "show vault size on Storage & Plan" - the Private Vault's files in the cloud are counted too (/v1/usage?part=vault) and
+//   shown on their own line; they take space like any photo, so Space used, the meter and the plan that fits include them. A vault kept
+//   only on this phone shows as that.
 
 import { icons } from '../icons.js';
 import { esc } from '../ui.js';
@@ -28,18 +31,51 @@ export function cachedUsage(uid) {
 }
 function saveUsage(u) { try { localStorage.setItem(KEY, JSON.stringify(u)); } catch (e) { /* storage full - counted again next time */ } }
 
-/** Counts every photo and video in the cloud, a chunk at a time. onStep({ count, bytes }) after each chunk. */
+/** Counts every photo and video in the cloud, a chunk at a time, then the Private Vault's files. onStep({ count, bytes }) after each
+ *  photo chunk. Answers { uid, count, bytes (photos + videos), vault: { count, bytes } | null, at }. */
 export async function countUsage(onStep) {
+  const uid = (account.current() || {}).uid;   // review 12/06: one account for the whole count
   let count = 0, bytes = 0, next = '';
   for (let i = 0; i < 400; i++) {
     const r = await cloudCall(account, '/v1/usage' + (next ? '?cursor=' + encodeURIComponent(next) : ''));
     count += r.count || 0; bytes += r.bytes || 0; next = r.next || '';
-    if (onStep) onStep({ count, bytes, done: !next });
+    if (onStep) onStep({ count, bytes, done: false });   // the vault is counted next, so the total is not final yet
     if (!next) break;
   }
-  const u = { uid: (account.current() || {}).uid, count, bytes, at: Date.now() };
+  const u = { uid, count, bytes, vault: await countVault(), at: Date.now() };
+  if ((account.current() || {}).uid !== uid) throw new Error('You switched accounts while it was counting - tap Count again.');
   saveUsage(u);
   return u;
+}
+
+/** 12/06 the Private Vault's files in the cloud: { count, bytes }, or null when the cloud doesn't count them (yet) or didn't answer. */
+async function countVault() {
+  try {
+    let count = 0, bytes = 0, next = '';
+    for (let i = 0; i < 100; i++) {
+      const r = await cloudCall(account, '/v1/usage?part=vault' + (next ? '&cursor=' + encodeURIComponent(next) : ''));
+      if (r.part !== 'vault') return null;   // a cloud from before 12/06 answers with the photos again - never count those twice
+      count += r.count || 0; bytes += r.bytes || 0; next = r.next || '';
+      if (!next) return { count, bytes };
+    }
+  } catch (e) { /* the vault line waits for the next count */ }
+  return null;
+}
+
+/** Space used: the photos and videos, plus the Private Vault's files when they were counted. */
+export const usedBytes = (u) => (u ? (u.bytes || 0) + (u.vault ? u.vault.bytes || 0 : 0) : 0);
+
+/** The vault on THIS phone (no code needed - only how many and how big): { count, bytes, bound } (bound = the account whose cloud
+ *  keeps it, '' = none), or null when there is no vault here. */
+async function phoneVault() {
+  try {
+    const vs = await import('../lib/vault-store.js');
+    if (!(await vs.hasCode())) return null;
+    const s = await vs.sizes();
+    let bound = '';
+    try { bound = (JSON.parse(localStorage.getItem(vs.LS_CLOUD) || 'null') || {}).uid || ''; } catch (e) { bound = ''; }
+    return { ...s, bound };
+  } catch (e) { return null; }
 }
 
 export async function render(root, params, ctx) {
@@ -65,9 +101,11 @@ export async function render(root, params, ctx) {
   if (!alive) return () => {};
   const plans = (info && info.plans) || PLANS, extra = (info && info.extra) || EXTRA;
   const plan = (info && info.plan) || { id: 'none', name: 'No plan yet', limitBytes: 0 };
-  let u = cachedUsage(me.uid);
+  let u = cachedUsage(me.uid), local = null, busy = false;
   const paint = (counting) => {
-    const used = u ? u.bytes : (info && info.bytes) || 0, n = u ? u.count : (info && info.photos) || 0;
+    const photoBytes = u ? u.bytes : (info && info.bytes) || 0, n = u ? u.count : (info && info.photos) || 0;
+    const vault = u && u.vault ? u.vault : null;   // 12/06 the vault's files in the cloud (null = not counted)
+    const used = photoBytes + (vault ? vault.bytes : 0);
     const partial = !u && info && info.partial;
     const limit = plan.limitBytes || 0;
     const fits = planFor(used, plans, extra);
@@ -81,8 +119,11 @@ export async function render(root, params, ctx) {
         <div class="card-head">${icons.cloud}<h2>Space used</h2></div>
         <div class="pl-big"><b>${bytesText(used)}${partial ? '+' : ''}</b><span>${limit ? `of ${sizeText(limit / GB)}` : owner ? 'no limit (owner)' : 'in your cloud'}</span></div>
         ${limit ? `<div class="pl-bar ${lvl >= 1 ? 'full' : lvl >= 0.95 ? 'red' : lvl >= 0.8 ? 'amber' : ''}" role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100"><i style="width:${pct}%"></i></div><p class="pl-pct">${pct}% full</p>` : ''}
-        <p class="note">${formatCount(n)}${partial ? '+' : ''} photos and videos in your cloud.
-          ${counting ? 'Counting everything...' : u ? `Counted ${ago(u.at)}.` : ''}</p>
+        <div class="pl-split">
+          <div><span>Photos and videos</span><b>${formatCount(n)}${partial ? '+' : ''} · ${bytesText(photoBytes)}${partial ? '+' : ''}</b></div>
+          ${vaultLine(vault, local)}
+        </div>
+        <p class="note">${counting ? 'Counting everything...' : u ? `Counted ${ago(u.at)}.` : ''}</p>
         <button class="ghost-btn" id="recount" ${counting ? 'disabled' : ''}>${counting ? 'Counting...' : 'Count again'}</button>
       </section>
       ${lvl ? `<section class="card pl-warn ${lvl >= 1 ? 'full' : lvl >= 0.95 ? 'red' : 'amber'}">
@@ -102,15 +143,47 @@ export async function render(root, params, ctx) {
     if (rc) rc.addEventListener('click', () => count());
   };
   async function count() {
-    paint(true);
+    busy = true; paint(true);
     try {
       u = await countUsage((s) => { if (alive) { const nb = body.querySelector('.pl-big b'); if (nb) nb.textContent = bytesText(s.bytes) + (s.done ? '' : '...'); } });
     } catch (e) { info = { ...(info || {}), error: e.message }; }
+    busy = false;
     if (alive) paint(false);
   }
   paint(false);
-  if (!u || Date.now() - u.at > FRESH_MS) count();
+  // counted by a version before 12/06 (no vault in it), or the cloud didn't count the vault 30+ min ago: count again
+  const stale = !u || Date.now() - u.at > FRESH_MS || u.vault === undefined || (u.vault === null && Date.now() - u.at > 30 * 60 * 1000);
+  if (stale) count();
+  // the phone's own vault, read after the page shows (review 12/06: the page never waits on it). When this phone holds more than the
+  // last count saw in a vault this account's cloud keeps, only the vault is counted again (one request) - never "not in your cloud"
+  // for photos that went up since.
+  phoneVault().then(async (l) => {
+    if (!alive) return;
+    local = l;
+    if (!busy) paint(false);
+    if (!stale && !busy && u && u.vault && l && l.bound === me.uid && l.count > u.vault.count) {
+      const v = await countVault();
+      if (!alive || busy || !v || (account.current() || {}).uid !== me.uid) return;
+      u = { ...u, vault: v };
+      saveUsage(u);
+      paint(false);
+    }
+  });
   return () => { alive = false; };
+}
+
+// 12/06 the Private Vault's line: what is in the cloud (it counts in your space); else what is kept only on this phone; else empty.
+function vaultLine(vault, local) {
+  const amount = (x) => `${formatCount(x.count)} · ${bytesText(x.bytes)}`;
+  if (vault && vault.count) {
+    return `<div class="pl-vault"><span>Private Vault</span><b>${amount(vault)}</b>
+      <small>Scrambled with your code - it counts in your space like any photo.</small></div>`;
+  }
+  if (local && local.count) {
+    return `<div class="pl-vault"><span>Private Vault</span><b>${amount(local)}</b>
+      <small>${vault ? 'Kept only on this phone - not in your cloud.' : 'On this phone.'}</small></div>`;
+  }
+  return vault || local ? '<div class="pl-vault"><span>Private Vault</span><b>Empty</b></div>' : '';
 }
 
 function pricesCard(plans, extra, fits) {

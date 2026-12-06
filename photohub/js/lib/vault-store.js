@@ -215,6 +215,15 @@ export async function eraseAll(local = false) {
 export async function lockMeta() { return tx('meta', 'readonly', (s) => req(s.get('lock'))); }
 /** Every item as kept here (still scrambled). */
 export async function rawItems() { return tx('items', 'readonly', (s) => req(s.getAll())); }
+/** 12/06 Storage & Plan: how many items and how big (their own sizes), one row at a time - no code needed, nothing is opened. */
+export async function sizes() {
+  return tx('items', 'readonly', (s) => new Promise((res, rej) => {
+    let count = 0, bytes = 0;
+    const c = s.openCursor();
+    c.onsuccess = () => { const cur = c.result; if (!cur) { res({ count, bytes }); return; } count++; bytes += Number(cur.value.size) || 0; cur.continue(); };
+    c.onerror = () => rej(c.error);
+  }));
+}
 /** One item's scrambled photo / video ({ iv, data }) or undefined. */
 export async function rawBlob(id) { return tx('blobs', 'readonly', (s) => req(s.get(id))); }
 /** An item exactly as another phone scrambled it (same lock, same code) - only while this phone's lock is still `salt`. -> written? */
