@@ -1,7 +1,11 @@
 // vault.js - C:\MarvelApps\photohub\www\js\screens\vault.js
 // PRIVATE VAULT screen (Scott 11/22: "we also need private session that needs code to view for photo hub").
 // First visit: set a 4-8 number code (typed twice). After that the vault opens only with the code. Inside: add photos / videos (they
-// are scrambled with the code and kept only on this phone), tap one to see it, remove it, or save a copy back to the phone.
+// are scrambled with the code), tap one to see it, remove it, or save a copy back to the phone.
+// 12/05 CLOUD COPY (Scott: "Yes, build them" -> "Same code"): signed in, the scrambled items are kept in the cloud too (lib/vault-cloud.js)
+// and a new phone shows "Your vault is in your cloud" - the same code brings them down. A line in the open vault says where it is kept.
+// "Forgot your code" erases the cloud copy too. A vault made apart with a different code can be moved into the cloud's one ("Move these
+// into it", then that vault's code).
 // 11/26 ONCE A SESSION (Scott: "You shouldn't have to enter the vault password over and over during the same session"): once the code is
 // typed it stays open for this run of Photo Hub - leave the vault, come back, no code. It locks when you tap Lock, when Photo Hub is closed,
 // or after 15 minutes without a tap in Photo Hub (lib/vault-store.js). It used to lock on leaving, on the background and after 2 minutes.
@@ -11,6 +15,8 @@
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
 import * as vs from '../lib/vault-store.js';
+import * as vc from '../lib/vault-cloud.js';
+import * as account from '../lib/account.js';
 import { isWebVersion, fileForVault } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { formatBytes, formatDayLabel, formatDuration } from '../lib/timeline.js';
@@ -24,21 +30,74 @@ export async function render(root, params, ctx) {
   const forget = () => { urls.forEach((u) => URL.revokeObjectURL(u)); urls = []; };
   const lockNow = () => vs.lock();   // the store tells every open screen (onLock below)
   const stopLock = vs.onLock(() => { forget(); document.querySelectorAll('.viewer').forEach((n) => n.remove()); if (alive) draw(); });
+  // 12/05 the cloud copy's line in the open vault; items that came from / left on another phone redraw the grid
+  const stopCloud = vc.onStatus((s) => {
+    if (!alive) return;
+    if (s.state === 'erased_elsewhere') { forget(); document.querySelectorAll('.viewer').forEach((n) => n.remove()); draw(); return; }
+    const line = root.querySelector('#vcloud');
+    if (line) line.innerHTML = cloudLine(s);
+    if (s.state === 'ok' && (s.down || s.removed) && line && vs.isOpen() && !document.querySelector('.viewer')) draw();
+  });
+  const onRootClick = (e) => { if (e.target.closest('#vjoin') && vs.isOpen()) keypad('join'); };
+  root.addEventListener('click', onRootClick);
 
   async function draw() {
     if (!alive) return;
-    if (!(await vs.hasCode())) return keypad('set');
-    if (!vs.isOpen()) return keypad('open');
+    if (!(await vs.hasCode())) {
+      await account.init().catch(() => null);   // the sign-in may still be loading
+      if (!alive) return;
+      if (account.current()) {   // a new phone: is the vault kept in the cloud?
+        root.innerHTML = `<div class="screen vault"><div class="subbar"><button class="icon-btn" data-go="#home" aria-label="Back">${icons.back}</button><h1>Private Vault</h1></div>
+          <p class="vault-note" id="vlook">Looking for your vault in your cloud...</p></div>`;
+        root.querySelector('[data-go]').addEventListener('click', () => ctx.go('#home'));
+        const cv = await vc.cloudVault();
+        if (!alive) return;
+        if (cv && !(await vs.hasCode())) return keypad('cloud', '', cv);
+        if (await vs.hasCode()) return draw();
+      }
+      return keypad('set');
+    }
+    if (!vs.isOpen()) { keypad('open'); vc.sync(); return; }   // (a vault erased on another phone is erased here too - the screen redraws)
     return inside();
   }
 
+  function cloudLine(s) {
+    if (!account.current()) return 'Kept only on this phone. Sign in on the Cloud page to keep a scrambled copy in your cloud too.';
+    switch (s.state) {
+      case 'signed_out': return 'Kept only on this phone. Sign in on the Cloud page to keep a scrambled copy in your cloud too.';
+      case 'other_account': return 'Kept on this phone. Its cloud copy is in another account - sign in with that one to keep it up to date.';
+      case 'working':
+        if (s.what === 'erase') return 'Erasing the old vault in your cloud...';
+        if (s.what === 'join') return `Moving ${s.n} into the vault in your cloud...`;
+        if (s.up && s.down) return `Saving ${s.up} to your cloud and bringing ${s.down} from it...`;
+        if (s.up) return `Saving ${s.up} to your cloud...`;
+        if (s.down) return `Bringing ${s.down} from your cloud...`;
+        return 'Checking your cloud...';
+      case 'ok': {
+        const x = ['Also kept in your cloud, scrambled - only your code opens it.'];
+        if (s.tooBig) x.push(`${s.tooBig} over 64 MB ${s.tooBig === 1 ? 'stays' : 'stay'} only on this phone.`);
+        if (s.failed) x.push(`${s.failed} will be tried again.`);
+        return x.join(' ');
+      }
+      case 'needs_code': return 'Your cloud holds another vault. Lock this one and open it again with your code to put the two together.';
+      case 'different_code': return 'Your cloud already holds a vault with a different code, so this one stays only on this phone. <button class="link-btn" id="vjoin">Move these into it</button>';
+      case 'join_too_big': return `${s.tooBig} ${s.tooBig === 1 ? 'video is' : 'videos are'} over 64 MB - too big for the cloud - so this vault stays only on this phone.`;
+      case 'error': return 'Could not reach your cloud just now - it will try again.';
+      default: return 'Checking your cloud...';
+    }
+  }
+
   // ---------- the keypad: set a code (twice) or open ----------
-  function keypad(mode, first = '') {
+  function keypad(mode, first = '', cv = null) {
     let code = '';
-    const title = mode === 'set' ? (first ? 'Type your code again' : 'Set your vault code') : 'Enter your code';
+    const n = cv ? cv.count : 0;
+    const title = mode === 'set' ? (first ? 'Type your code again' : 'Set your vault code')
+      : mode === 'cloud' ? 'Your vault is in your cloud' : mode === 'join' ? 'Code of the vault in your cloud' : 'Enter your code';
     const sub = mode === 'set'
       ? (first ? 'The same 4 to 8 numbers.' : 'Pick 4 to 8 numbers. Photos in the vault open only with this code - and if you forget it, the vault can only be erased.')
-      : 'Your Private Vault is locked.';
+      : mode === 'cloud' ? `Enter your vault code to bring its ${n} ${n === 1 ? 'item' : 'items'} to this phone.`
+        : mode === 'join' ? 'Everything in this vault moves into the one in your cloud and opens with its code from now on.'
+          : 'Your Private Vault is locked.';
     root.innerHTML = `<div class="screen vault">
       <div class="subbar"><button class="icon-btn" data-go="#home" aria-label="Back">${icons.back}</button><h1>Private Vault</h1></div>
       <div class="vault-lock">
@@ -48,13 +107,22 @@ export async function render(root, params, ctx) {
         <p class="vault-msg" id="msg"></p>
         <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}
           <button data-k="del" aria-label="Delete">⌫</button><button data-k="0">0</button><button data-k="ok" class="ok" aria-label="Done">${icons.check}</button></div>
-        ${mode === 'open' ? '<button class="ghost-btn" id="forgot">Forgot your code?</button>' : ''}
+        ${mode === 'open' || mode === 'cloud' ? '<button class="ghost-btn" id="forgot">Forgot your code?</button>' : ''}
+        ${mode === 'join' ? '<button class="ghost-btn" id="vcancel">Cancel</button>' : ''}
       </div></div>`;
     const dots = root.querySelector('#dots'), msg = root.querySelector('#msg');
     const show = () => { dots.innerHTML = Array.from({ length: Math.max(4, code.length) }, (_, i) => `<i class="${i < code.length ? 'on' : ''}"></i>`).join(''); };
     show();
     const wait = vs.waitSeconds();
-    if (mode === 'open' && wait) msg.textContent = `Too many wrong codes. Try again in ${wait} seconds.`;
+    if (mode !== 'set' && wait) msg.textContent = `Too many wrong codes. Try again in ${wait} seconds.`;
+    if (mode === 'set' && !first && vc.lastStatus().state === 'erased_elsewhere') msg.textContent = 'Your vault was erased on another phone ("Forgot your code"). Set a new code to start again.';
+    const refused = () => {
+      const w = vs.waitSeconds();
+      code = ''; show();
+      msg.textContent = w ? `Too many wrong codes. Try again in ${w} seconds.` : 'Wrong code. Try again.';
+      dots.classList.add('shake'); setTimeout(() => dots.classList.remove('shake'), 400);
+    };
+    const offline = () => { msg.textContent = 'Could not reach your cloud. Check the connection and try again.'; };
     root.querySelector('.keypad').addEventListener('click', async (e) => {
       const b = e.target.closest('button'); if (!b) return;
       const k = b.dataset.k;
@@ -65,21 +133,36 @@ export async function render(root, params, ctx) {
       if (mode === 'set') {
         if (code !== first) { keypad('set'); root.querySelector('#msg').textContent = "Those didn't match - start again."; return; }
         msg.textContent = 'Locking your vault...';
-        await vs.setCode(code); return draw();
+        await vs.setCode(code); vc.afterCode(code); return draw();
       }
       msg.textContent = 'Checking...';
-      if (await vs.unlock(code)) return draw();
-      const w = vs.waitSeconds();
-      code = ''; show();
-      msg.textContent = w ? `Too many wrong codes. Try again in ${w} seconds.` : 'Wrong code. Try again.';
-      dots.classList.add('shake'); setTimeout(() => dots.classList.remove('shake'), 400);
+      if (mode === 'cloud') {   // a new phone: the code opens the vault kept in the cloud and its items come down
+        let ok = false;
+        try { ok = await vc.openFromCloud(code); } catch (e) { return offline(); }
+        return ok ? draw() : refused();
+      }
+      if (mode === 'join') {   // this vault moves into the different one kept in the cloud
+        let r = '';
+        try { r = await vc.joinWith(code); } catch (e) { return offline(); }
+        return r === 'wrong' || r === 'wait' ? refused() : draw();
+      }
+      if (await vs.unlock(code)) { vc.afterCode(code); return draw(); }
+      refused();
     });
     root.querySelector('[data-go]').addEventListener('click', () => ctx.go('#home'));
+    const cancel = root.querySelector('#vcancel');
+    if (cancel) cancel.addEventListener('click', () => draw());
     const forgot = root.querySelector('#forgot');
+    let inCloud = false; try { inCloud = !!localStorage.getItem(vs.LS_CLOUD); } catch (e) { inCloud = false; }
     if (forgot) forgot.addEventListener('click', () => openSheet({
       icon: 'lock', title: 'Forgot your code?',
-      body: 'Nobody can open the vault without the code - not even Marvel Corp. The only way back in is to erase the vault and everything in it, then set a new code.',
-      actions: [{ label: 'Erase the vault', primary: true, onClick: async () => { await vs.eraseAll(); draw(); } }, { label: 'Keep trying' }],
+      body: mode === 'cloud'
+        ? 'Nobody can open the vault without the code. The only way back in is to erase the vault in your cloud and everything in it, then set a new code.'
+        : `Nobody can open the vault without the code. The only way back in is to erase the vault and everything in it, then set a new code.${inCloud ? ' Its copy in your cloud is erased too.' : ''}`,
+      actions: [{ label: 'Erase the vault', primary: true, onClick: async () => {
+        if (mode === 'cloud') await vc.eraseCloud(); else await vs.eraseAll();
+        draw();
+      } }, { label: 'Keep trying' }],
     }));
   }
 
@@ -116,6 +199,7 @@ export async function render(root, params, ctx) {
         const title = copies === 1 && n === 1 ? 'A copy is in your vault' : copies ? `${copies} copies are in your vault` : n ? `${n} ${n === 1 ? 'photo is' : 'photos are'} in your vault` : 'Nothing went into the vault';
         setTimeout(() => openSheet({ icon: 'lock', title, body: lines.join(' ') }), 300);
       }
+      if (n) vc.sync(true);   // the new ones go to the cloud copy
     }
     forget();
     const list = await vs.list();
@@ -125,7 +209,8 @@ export async function render(root, params, ctx) {
     root.innerHTML = `<div class="screen vault">
       <div class="subbar"><button class="icon-btn" data-go="#home" aria-label="Back">${icons.back}</button><h1>Private Vault</h1>
         <button class="pill-btn" id="lock">${icons.lock} Lock</button></div>
-      <p class="vault-note">${list.length} ${list.length === 1 ? 'item' : 'items'} · ${formatBytes(bytes)} · scrambled with your code, kept only on this phone</p>
+      <p class="vault-note">${list.length} ${list.length === 1 ? 'item' : 'items'} · ${formatBytes(bytes)} · scrambled with your code</p>
+      <p class="vault-note" id="vcloud">${cloudLine(vc.lastStatus())}</p>
       <p class="vault-note" id="vopen">Stays open until you tap Lock, close Photo Hub or leave it ${vs.IDLE_MINUTES} minutes without a tap.</p>
       <button class="primary-btn" id="add">${icons.image} Add photos</button>
       ${list.length ? `<div class="grid vault-grid">${list.map((i) => `<button class="cell" data-v="${esc(i.id)}">${i.thumbUrl ? `<img class="ready" alt="" src="${esc(i.thumbUrl)}">` : `<span class="ph">${icons[i.type === 'video' ? 'play' : 'image']}</span>`}${i.type === 'video' ? `<span class="dur">${icons.play}${esc(formatDuration(i.durationMs))}</span>` : ''}</button>`).join('')}</div>`
@@ -136,6 +221,7 @@ export async function render(root, params, ctx) {
     root.querySelector('#lock').addEventListener('click', lockNow);
     root.querySelector('#add').addEventListener('click', () => addPhotos());
     root.querySelectorAll('[data-v]').forEach((c) => c.addEventListener('click', () => viewer(byId.get(c.dataset.v), list)));
+    vc.sync();   // anything new from another phone (at most every 20 seconds unless something changed here)
   }
 
   function addPhotos() {
@@ -146,15 +232,20 @@ export async function render(root, params, ctx) {
       const picked = [...(input.files || [])]; input.remove();
       if (!picked.length || !vs.isOpen()) return;
       const note = root.querySelector('.vault-note'); if (note) note.textContent = `Locking ${picked.length} into the vault...`;
+      let failed = 0;
       for (const f of picked) {
         if (!/^(image|video)\//.test(f.type)) continue;
-        const t = await web.makeThumbBlob(f);
-        let date = f.lastModified;
-        if (/jpe?g/i.test(f.type)) { const d = await web.exifDate(f).catch(() => null); if (d) date = d; }
-        await vs.add(f, t.blob, { date, durationMs: t.durationMs });
-        vs.touch();
+        try {
+          const t = await web.makeThumbBlob(f);
+          let date = f.lastModified;
+          if (/jpe?g/i.test(f.type)) { const d = await web.exifDate(f).catch(() => null); if (d) date = d; }
+          await vs.add(f, t.blob, { date, durationMs: t.durationMs });
+          vs.touch();
+        } catch (e) { failed++; }
       }
-      draw();
+      await draw();
+      vc.sync(true);   // the new ones go to the cloud copy
+      if (failed) openSheet({ icon: 'lock', title: `${failed} did not go in`, body: 'They could not be read, or the vault changed while they were going in. Add them again.' });
     });
     document.body.appendChild(input);
     input.click();
@@ -170,20 +261,20 @@ export async function render(root, params, ctx) {
     let cur = item, url = '';
     const close = () => { if (url) URL.revokeObjectURL(url); url = ''; v.remove(); };
     async function show(it) {
-      const u = await vs.fullUrl(it);
+      const u = await vs.fullUrl(it).catch(() => '');   // 12/05: one that can't be opened still shows here, so it can be removed
       if (url) URL.revokeObjectURL(url);
       url = u; cur = it;
       body.innerHTML = `<div class="top"><button class="icon-btn" id="vx" aria-label="Close">${icons.close}</button><span style="flex:1"></span>
           <a class="pill-btn" id="vsave" href="${esc(url)}" download="${esc(it.name || 'photo')}">Save a copy</a>
           <button class="pill-btn danger" id="vdel">Remove</button></div>
-        <div class="stage">${it.type === 'video' ? `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>` : `<img alt="" draggable="false" src="${esc(url)}">`}</div>
+        <div class="stage">${!url ? '<p class="vault-note">This one can\'t be opened with your code. Remove it if you like.</p>' : it.type === 'video' ? `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>` : `<img alt="" draggable="false" src="${esc(url)}">`}</div>
         <div class="info"><b>${esc(formatDayLabel(it.date))}</b> &middot; In your Private Vault${all.length > 1 ? `<span class="vpos">${all.indexOf(it) + 1} of ${all.length}</span>` : ''}<br>${esc(it.name)}<br>${esc(formatBytes(it.size))}</div>`;
       body.querySelector('#vx').addEventListener('click', close);
       const vid = body.querySelector('video');
       if (vid) vid.addEventListener('timeupdate', () => vs.touch());   // a long vault video playing is not "no tap"
       body.querySelector('#vdel').addEventListener('click', () => openSheet({
-        icon: 'lock', title: 'Remove from the vault?', body: 'It is deleted from the vault for good. Save a copy first if you want to keep it.',
-        actions: [{ label: 'Remove', primary: true, onClick: async () => { await vs.remove(it.id); close(); draw(); } }, { label: 'Cancel' }],
+        icon: 'lock', title: 'Remove from the vault?', body: 'It is deleted from the vault for good - on every phone, and from its cloud copy. Save a copy first if you want to keep it.',
+        actions: [{ label: 'Remove', primary: true, onClick: async () => { await vs.remove(it.id); close(); await draw(); vc.sync(true); } }, { label: 'Cancel' }],
       }));
     }
     await show(item);
@@ -202,7 +293,7 @@ export async function render(root, params, ctx) {
   await draw();
   return () => {
     alive = false;
-    stopLock();   // 11/26: leaving the vault no longer locks it (once a session); the store still locks on Lock / closing / idle
+    stopLock(); stopCloud(); root.removeEventListener('click', onRootClick);   // 11/26: leaving the vault no longer locks it (once a session); the store still locks on Lock / closing / idle
     forget();
     document.querySelectorAll('.viewer').forEach((n) => n.remove());
   };
