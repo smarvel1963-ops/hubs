@@ -300,3 +300,14 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .consent ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; line-height: 1.45; }
 .consent ul b { color: var(--text); }
 .consent .small-note { font-size: 12.5px; }
+
+/* 12/06 0.15.0 CLEAN UP LISTS (screens/review.js, the Storage card): screenshots, downloaded, big videos, blurry / dark */
+.rv-card .rv-row { background: #f7f6ff; }
+.rv-card .rv-row:first-of-type { margin-top: 4px; }
+.review .grid { margin: 10px 0 12px; }
+.cell .nbk { position: absolute; left: 4px; top: 4px; padding: 1px 5px; border-radius: 6px; background: rgba(180, 83, 9, 0.92); color: #fff;
+  font-size: 9.5px; font-weight: 700; pointer-events: none; }
+.cell.sel .nbk { display: none; }
+/* 12/06 0.15.0: an icon inside a big button is text-sized (it had no size, so it filled the button - Clean Up, Duplicate Cleanup, Folders,
+   Back up now, Add photos all showed a giant icon) */
+.primary-btn svg, .ghost-btn svg { display: inline-block; width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; flex: none; }

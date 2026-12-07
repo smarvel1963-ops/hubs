@@ -69,5 +69,14 @@ export async function verifyPhoneOnly(ids, onProgress = () => {}) {
 }
 /** 12/05 PHONE ONLY: only ids that passed verifyPhoneOnly in the last hour and are still the same file; Android asks first. -> { moved, count } */
 export async function trashPhoneOnly(ids) { return plugin().trash({ ids: ids.map(String), reason: 'phoneonly' }); }
+// 12/06 0.15.0 CLEAN UP LISTS (Scott: "Clean Up lists"): screenshots, downloaded / received, big videos, blurry / dark shots. Favorites
+// and every photo you keep (hearts, albums, tags - the same set Duplicate Cleanup keeps) are left out of every list.
+export const REVIEW_KINDS = ['screens', 'downloads', 'bigvideos', 'blurry'];
+/** -> { items, count, bytes, leftOut, checked, images, trashSupported } for one list */
+export async function review(kind) { return plugin().review({ kind, keptIds: keptIds(), keptShas: keptShas() }); }
+/** -> { screens: { n, bytes }, downloads, bigvideos, blurry, checked, images, trashSupported } */
+export async function reviewCounts() { return plugin().reviewCounts({ keptIds: keptIds(), keptShas: keptShas() }); }
+/** Only ids from the last review() list, still the same file version and not a favorite; Android asks first. -> { moved, count } */
+export async function trashReviewed(ids) { return plugin().trash({ ids: ids.map(String), reason: 'review' }); }
 export async function restore(ids) { return plugin().restore({ ids: ids.map(String) }); }
 export async function listTrashed() { return plugin().listTrashed(); }

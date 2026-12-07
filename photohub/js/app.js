@@ -1,6 +1,6 @@
 // app.js - C:\MarvelApps\photohub\www\js\app.js
 // Photo Hub app shell: hash router, bottom bar (Home / Gallery / Albums / Cloud / More), shared photo-access state.
-// Routes: #home  #gallery  #memories  #albums  #videos  #more  #storage  #places  #trips  #vault  #alerts  #cleanup  #copies  #events  #backup
+// Routes: #home  #gallery  #memories  #albums  #videos  #more  #storage  #places  #trips  #vault  #alerts  #cleanup  #copies  #review  #events  #backup
 //         #folders?p=<path> (11/28 Folders - the same as the PC's D:\PhotoHub\Folders, both ways)
 //         #photos?type=all|image|video&bucket=..&fav=1&title=..
 // 11/24 (Scott: "Start with steps 1 + 2"): the old Tools page is gone - nothing linked to it and it called built things "Later".
@@ -23,6 +23,7 @@ import * as tripsScreen from './screens/trips.js';
 import * as alertsScreen from './screens/alerts.js';
 import * as cleanupScreen from './screens/cleanup.js';
 import * as copiesScreen from './screens/copies.js';
+import * as reviewScreen from './screens/review.js';   // 0.15.0 Clean Up lists
 import * as eventsScreen from './screens/events.js';
 import * as petsScreen from './screens/pets.js';
 import * as peopleScreen from './screens/people.js';   // 0.14.0 People (phone app, consent first)
@@ -36,7 +37,7 @@ import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.14.0';
+export const APP_VERSION = '0.15.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -54,6 +55,7 @@ const ROUTES = {
   alerts: { mod: alertsScreen, tab: 'home' },     // 11/25 Notifications
   cleanup: { mod: cleanupScreen, tab: 'cloud' },  // 11/25 Free Up Phone Space (phone app)
   copies: { mod: copiesScreen, tab: 'cloud' },
+  review: { mod: reviewScreen, tab: 'cloud' },     // 12/06 0.15.0 Clean Up lists: screenshots, downloaded, big videos, blurry (phone app)
   plan: { mod: planScreen, tab: 'cloud' },        // 11/27 Storage & Plan    // 11/25 Duplicate Cleanup (phone app)
   events: { mod: eventsScreen, tab: 'albums' },   // 11/25 Events - your big days
   pets: { mod: petsScreen, tab: 'albums' },       // 11/25 Pets - dogs, cats, other pets (phone app)

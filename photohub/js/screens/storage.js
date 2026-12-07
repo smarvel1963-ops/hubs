@@ -27,6 +27,7 @@ import { cloudCall } from '../backup/cloud-target.js';
 import * as albumSync from '../lib/album-sync.js';
 import { PRIVACY_URL } from './more.js';
 import * as cleanup from '../native/cleanup.js';
+import { KINDS as REVIEW } from './review.js';   // 12/06 0.15.0 Clean Up lists
 
 export async function render(root, params, ctx) {
   let alive = true;
@@ -107,8 +108,15 @@ export async function render(root, params, ctx) {
       <span class="c2-ico">${icons.copies}</span><div class="c2-txt"><b>Duplicate Cleanup</b><span>The same photo saved twice</span></div>
       <button class="pill-btn" data-go="#copies">Find ${icons.chevron}</button>
     </section>
-    <p class="note">Clean Up never touches favorites, photos you hearted or tagged, or the last 30 days (an album photo can go once it is safe
-      in the cloud - the album then shows it from there) - and Android asks you first. Removed photos sit in the phone's trash about 30 days.</p>` : ''}
+    <p class="note">Device Cleanup never touches favorites, photos you hearted or tagged, or the last 30 days (an album photo can go once it is safe
+      in the cloud - the album then shows it from there) - and Android asks you first. Removed photos sit in the phone's trash about 30 days.</p>
+    <section class="card rv-card">
+      <div class="card-head">${icons.broom}<h2>Clean Up lists</h2></div>
+      <p class="note">Look through each list and tick what goes - nothing is ticked for you. These lists can include new photos and photos
+        not backed up yet, so look before you move them. Favorites and photos you hearted, put in an album or tagged are never listed.</p>
+      ${cleanup.REVIEW_KINDS.map((k) => `<button class="row rv-row" data-go="#review?kind=${k}"><span class="ico">${icons[REVIEW[k].icon]}</span>
+        <span class="txt"><b>${esc(REVIEW[k].title)}</b><span id="rv-${k}">...</span></span>${icons.chevron}</button>`).join('')}
+    </section>` : ''}
 
     <div class="c2-two">
       <button class="card c2-fav" data-go="#photos?type=all&fav=1&title=Favorites"><span class="c2-ico rose">${icons.heart}</span><b>Favorites</b><span>Saved on your phone</span><span class="c2-pics" id="favPics"></span></button>
@@ -350,6 +358,22 @@ export async function render(root, params, ctx) {
     ctx.setAccess(a);
     if (canRead(a)) { runner.kick(); ctx.rerender(); }
   });
+
+  // 12/06 0.15.0 Clean Up lists: how many each list holds and the space it would free
+  // review 12/06: no photo access, or the count failed - each row says to open it instead of "..." forever
+  const rvOpen = () => { for (const k of cleanup.REVIEW_KINDS) { const el = root.querySelector(`#rv-${k}`); if (el) el.textContent = 'Open to look'; } };
+  if (cleanup.available() && !canRead(ctx.access)) rvOpen();
+  if (canRead(ctx.access) && cleanup.available()) cleanup.reviewCounts().then((c) => {
+    if (!alive) return;
+    for (const k of cleanup.REVIEW_KINDS) {
+      const el = root.querySelector(`#rv-${k}`);
+      if (!el) continue;
+      const o = c[k] || {};
+      const n = Number(o.n) || 0;
+      el.textContent = n ? `${formatCount(n)} · ${formatBytes(Number(o.bytes) || 0)}`
+        : k === 'blurry' && Number(c.checked) < Number(c.images) ? 'Photo Hub checks your photos, mostly while the phone charges' : 'None right now';
+    }
+  }).catch(() => { if (alive) rvOpen(); });
 
   if (canRead(ctx.access)) {
     getLibrarySummary().then((s) => {

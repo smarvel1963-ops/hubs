@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.15.0': ['Phone app: Clean Up lists on the Cloud page - Screenshots, Downloaded & received, Big videos, and Blurry & dark shots, each with how much space it frees.',
+    'Nothing is ticked for you: tap what goes, or Tick all shown. Favorites and photos you keep are never listed, and photos not backed up yet are marked.',
+    'Blurry and dark shots are found on your phone, mostly while it charges; nothing is sent anywhere. Android asks before anything moves, and its trash keeps them about 30 days.'],
   '0.14.0': ['Phone app: People - Photo Hub can put the photos of each person together. It is off until you turn it on, and it shows you exactly what it does first.',
     'Faces are read on your phone, mostly while it charges, and never leave it - not to the cloud, not to anyone. Turning People off erases it all.',
     'Give a person a name and the Gallery search finds their photos by it. "Same person as..." puts two groups together; "Not this person" takes a wrong face out.'],
