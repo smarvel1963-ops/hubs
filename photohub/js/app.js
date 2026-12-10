@@ -37,7 +37,7 @@ import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.15.0';
+export const APP_VERSION = '0.16.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -114,7 +114,7 @@ async function render() {
   // A fresh element per screen, so listeners a screen adds go away with it (no double handlers after re-renders).
   const view = document.createElement('div');
   app.appendChild(view);
-  document.querySelectorAll('.viewer, .sheet-backdrop').forEach((n) => n.remove());
+  document.querySelectorAll('.viewer, .sheet-backdrop, .fixer').forEach((n) => n.remove());   // 0.16.0: Fix's screen too
   window.scrollTo(0, 0);
   const tab = route.tab;
   renderNav(tab);

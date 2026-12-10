@@ -29,6 +29,7 @@ import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the b
 import { shaOf } from '../lib/album-sync.js';
 import * as F from '../lib/folders.js';
 import { findItems } from '../lib/find.js';   // 12/06 Photo search: every result (Gallery's "See all")
+import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
 
@@ -406,7 +407,7 @@ export function openViewer(item, nav = null) {
     // 11/22: a picked photo (web version) can go into the Private Vault; picked videos play right here.
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
     const cloud = !!it.cloud;
-    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
+    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
       <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
       ${sendRow(it, places)}
@@ -466,6 +467,10 @@ export function openViewer(item, nav = null) {
     if (sh) sh.addEventListener('click', async () => shareNote(await shareItems([it])));
     const tg = body.querySelector('#totags');
     if (tg) tg.addEventListener('click', () => tagSheet(it, paintTags));
+    // 0.16.0 FIX (AI Projects f91198ed): light, color, straighten, sharpen - worked out on the phone, saved as a NEW copy next to the
+    // original (the original never changes). "See the copy" opens it on top of this photo; closing it comes back here.
+    const fx = body.querySelector('#tofix');
+    if (fx) fx.addEventListener('click', () => openFix(it, { openCopy: (copy) => { close(); openViewer(copy); } }));
     const hb = body.querySelector('#heart');
     if (hb) hb.addEventListener('click', () => {
       const on = heart(it);

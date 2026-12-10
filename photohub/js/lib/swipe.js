@@ -181,7 +181,7 @@ export function attachSwipe(v, opts) {
 
   const onKey = (e) => {
     if (!v.isConnected) { document.removeEventListener('keydown', onKey); return; }
-    if (document.querySelector('.sheet-backdrop') || (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;
+    if (document.querySelector('.sheet-backdrop') || document.querySelector('.fixer') || (e.target && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) return;   // 0.16.0: not while Fix is open over the photo
     if (e.key === 'ArrowRight') { e.preventDefault(); page(-1); }
     else if (e.key === 'ArrowLeft') { e.preventDefault(); page(1); }
     else if (e.key === 'Escape' && opts.close) { e.preventDefault(); opts.close(); document.removeEventListener('keydown', onKey); }

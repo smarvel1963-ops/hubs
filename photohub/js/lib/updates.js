@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.16.0': ['Fix: open a photo and tap Fix. Photo Hub fixes dull light and a color cast in one tap, and straightens a crooked photo - see Before and After, turn any fix off, or use the Brightness and Turn sliders.',
+    'Save copy puts the fixed photo next to the original, and it backs up like any photo. Your original never changes.',
+    'The fix is worked out on your phone (in the browser on the web version) - nothing is uploaded to fix it. Whole-picture fixes only: faces are never changed.'],
   '0.15.0': ['Phone app: Clean Up lists on the Cloud page - Screenshots, Downloaded & received, Big videos, and Blurry & dark shots, each with how much space it frees.',
     'Nothing is ticked for you: tap what goes, or Tick all shown. Favorites and photos you keep are never listed, and photos not backed up yet are marked.',
     'Blurry and dark shots are found on your phone, mostly while it charges; nothing is sent anywhere. Android asks before anything moves, and its trash keeps them about 30 days.'],

@@ -14,6 +14,7 @@
 import * as search from '../native/search.js';
 import { getItems } from '../native/media-library.js';
 import { keptIds } from '../native/cleanup.js';
+import { isFixedCopy } from './fix.js';   // 0.16.0: a copy made with Fix is never ticked for you
 
 export const SURE = 2;
 export const SHAPE = 0.08;
@@ -43,12 +44,15 @@ export function shape(rawGroups, byId, kept = new Set(), skip = new Set()) {
     if (items.length < 2) continue;
     for (const it of items) it.kept = kept.has(String(it.id));
     const mine = (it) => (it.favorite || it.kept ? 1 : 0);
-    const keep = [...items].sort((a, b) => (mine(b) - mine(a)) || (pixels(b) - pixels(a)) || ((Number(b.size) || 0) - (Number(a.size) || 0)) || (a.date - b.date))[0];
+    const fixedCopy = (it) => (isFixedCopy(it.name) ? 1 : 0);   // 0.16.0 (review 12/09): at the same size the ORIGINAL stays, never its Fix copy
+    const keep = [...items].sort((a, b) => (mine(b) - mine(a)) || (pixels(b) - pixels(a)) || (fixedCopy(a) - fixedCopy(b)) || ((Number(b.size) || 0) - (Number(a.size) || 0)) || (a.date - b.date))[0];
     const d = Number(g.d) || 0, sure = d <= SURE;
     // 12/06 (review): only a SMALLER copy starts ticked (fewer pixels than the photo that stays - a real re-save). Screenshots of one
     // app, receipts or burst shots can look this alike at the same size and still be different photos: those start unticked
     const kp = pixels(keep);
-    const ticked = sure ? items.filter((it) => it !== keep && !it.favorite && !it.kept && kp > 0 && pixels(it) > 0 && pixels(it) < kp).map((it) => String(it.id)) : [];
+    // 12/09 (0.16.0): a copy made with Fix (IMG_1234_fixed.jpg) looks like its original and a straightened one has fewer pixels - it is
+    // the copy the person just chose to make, so it never starts ticked (it still shows in the group to pick by hand)
+    const ticked = sure ? items.filter((it) => it !== keep && !it.favorite && !it.kept && !isFixedCopy(it.name) && kp > 0 && pixels(it) > 0 && pixels(it) < kp).map((it) => String(it.id)) : [];
     out.push({ items, keep: String(keep.id), d, sure, ticked });
   }
   return out;
