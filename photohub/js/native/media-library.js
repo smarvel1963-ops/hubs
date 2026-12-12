@@ -184,9 +184,10 @@ function cacheKey(item) {
   return `${item.id}:${item.dateModified || 0}`;
 }
 
-/** Resolves to a URL the <img> can show, or '' when the phone has no thumbnail for it. */
-export function thumbnailUrl(item) {
-  if (item && item.cloud) return cloudThumbUrl(item);   // 11/22: an album photo kept only in the cloud
+/** Resolves to a URL the <img> can show, or '' when the phone has no thumbnail for it. opts.rank (0.18.0): how far from the screen the
+ *  picture is, for one that comes from the cloud (lib/cloud-images.js); null = dropped, ask again when it is back. */
+export function thumbnailUrl(item, opts) {
+  if (item && item.cloud) return cloudThumbUrl(item, opts);   // 11/22: an album photo kept only in the cloud
   if (item && item.web) return web.thumbUrl(item);
   const key = cacheKey(item);
   if (thumbCache.has(key)) return Promise.resolve(thumbCache.get(key));
@@ -194,6 +195,20 @@ export function thumbnailUrl(item) {
     pending.push({ item, key, resolve });
     if (!timer) timer = setTimeout(flush, 30);
   });
+}
+
+/** 0.18.0: the small picture that goes to the cloud next to a backed-up photo or video (a JPEG Blob: the picture only - no place, date or
+ *  camera details), made on the phone. null when this phone / browser can't make one. */
+export async function smallCopyOf(item) {
+  if (!item || item.cloud) return null;
+  if (item.web) return web.smallCopyOf(item);
+  const p = lib();
+  if (typeof p.smallCopy !== 'function') return null;
+  const r = await p.smallCopy({ id: String(item.id), type: item.type, orientation: item.orientation || 0 });
+  if (!r || !r.data) return null;
+  const bin = atob(r.data), b = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) b[i] = bin.charCodeAt(i);
+  return new Blob([b], { type: 'image/jpeg' });
 }
 
 async function flush() {

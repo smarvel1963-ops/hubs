@@ -14,6 +14,10 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.18.0': ['Cloud photos show up much faster: Photo Hub now loads a small copy for your albums and folders, and the full photo when you open it. The small ones stay on your phone, so next time they are there right away.',
+    'Photos and videos you back up from now on get their small copy on their own - videos from your cloud show a picture too.',
+    'New under More: How Photo Hub works (a short tour), Help, Send feedback, and Share this app.',
+    'Phone app: the Back button goes back one screen, and Photo Hub asks before it closes.'],
   '0.17.0': ['A new look: two cards on Home show what is on this phone and whether your cloud backup is in sync, with a button to check again.',
     'Albums: switch between On Phone and Cloud, see a phone or cloud badge on each album, sort them, and show them as pictures or as a list. Family, Personal Info and Cool Stuff always stay first.',
     'The big round + in the middle of the bottom bar adds photos. Night look: More > Look > Night - dark with glowing blue edges. Bright stays the default.'],

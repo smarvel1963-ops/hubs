@@ -10,7 +10,8 @@ import { esc, askForPhotoAccess } from '../ui.js';
 import { canRead, listMedia, thumbnailUrl, fullImageUrl, heart, myAlbums, hasFullFile, canShare, shareItems } from '../native/media-library.js';
 import { pending as vaultPending } from './vault.js';
 import { albumName, albumsWith, toggleInAlbum, createAlbum, renameAlbum, deleteAlbum, removeManyFromAlbum } from '../lib/mine.js';
-import { cloudFullUrl } from '../lib/cloud-images.js';
+import { cloudFullUrl, cloudThumbUrl } from '../lib/cloud-images.js';
+import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0 fast grids: what is on the screen loads first
 import { tagsOf, addTags, removeTag, tagMany, allTags, parseTags, taggedSnapItems } from '../lib/tags.js';
 import * as places from '../lib/places.js';
 import * as trips from '../lib/trips.js';
@@ -164,21 +165,12 @@ export async function render(root, params, ctx) {
   let lastDayCount = null;
   let lastDayN = 0;
 
-  const thumbObserver = new IntersectionObserver((entries) => {
-    for (const en of entries) {
-      if (!en.isIntersecting) continue;
-      const cell = en.target;
-      thumbObserver.unobserve(cell);
-      const item = byId.get(cell.dataset.id);
-      if (!item) continue;
-      thumbnailUrl(item).then((url) => {
-        if (!alive || !url) return;
-        const img = cell.querySelector('img');
-        img.onload = () => img.classList.add('ready');
-        img.src = url;
-      });
-    }
-  }, { rootMargin: '600px 0px' });
+  const thumbs = lazyThumbs({ ask: thumbnailUrl, paint: (cell, url) => {
+    const img = cell.querySelector('img');
+    if (!img) return;
+    img.onload = () => img.classList.add('ready');
+    img.src = url;
+  } });
 
   function cellHtml(it) {
     return `<button class="cell" data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}" aria-label="${esc(it.type)} ${esc(formatDayLabel(it.date))}">
@@ -208,7 +200,7 @@ export async function render(root, params, ctx) {
       grid.insertAdjacentHTML('beforeend', g.items.map(cellHtml).join(''));
       for (const it of g.items) {
         byId.set(it.id, it);
-        thumbObserver.observe(grid.querySelector(`[data-id="${CSS.escape(it.id)}"]`));
+        thumbs.watch(grid.querySelector(`[data-id="${CSS.escape(it.id)}"]`), it);
       }
     }
   }
@@ -376,7 +368,7 @@ export async function render(root, params, ctx) {
 
   return () => {
     alive = false;
-    thumbObserver.disconnect();
+    thumbs.stop();
     pageObserver.disconnect();
     document.querySelector('.viewer')?.remove();
   };
@@ -390,16 +382,17 @@ export function openViewer(item, nav = null) {
   v.className = 'viewer';
   v.innerHTML = '<div class="vbody"></div>';
   const body = v.firstElementChild;
-  let cur = item, cloudUrl = '';
+  let cur = item, cloudUrl = '', stopFull = null;   // 0.18.0 stopFull: the full photo still coming from the cloud (stopped when you swipe on)
   const gone = new Set();   // 11/29 moved away or deleted while the viewer is open: no longer in the swipe order
   const list = () => (nav && nav.items ? nav.items().filter((x) => x && !gone.has(x)) : [cur]);
   // 11/27 ranked: the Send to row's order is set when the photo opens and stays put while you swipe (buttons never jump under your thumb)
   const places = sendPlaces();
   const at = () => { const l = list(); const i = l.indexOf(cur); return i >= 0 ? i : l.findIndex((x) => x.id === cur.id && !!x.cloud === !!cur.cloud); };
-  const close = () => { v.remove(); if (cloudUrl) URL.revokeObjectURL(cloudUrl); cloudUrl = ''; };
+  const close = () => { v.remove(); if (stopFull) { stopFull.abort(); stopFull = null; } if (cloudUrl) URL.revokeObjectURL(cloudUrl); cloudUrl = ''; };
 
   function draw(it) {
     if (cloudUrl) { URL.revokeObjectURL(cloudUrl); cloudUrl = ''; }
+    if (stopFull) { stopFull.abort(); stopFull = null; }
     cur = it;
     const isVideo = it.type === 'video';
     const when = new Date(it.date);
@@ -420,11 +413,33 @@ export function openViewer(item, nav = null) {
       if (r && cur === it) leave(it, 0);
     });
     if (cloud) {
-      cloudFullUrl(it).then((url) => {
-        if (!v.isConnected || cur !== it) { URL.revokeObjectURL(url); return; }
+      // 0.18.0: the small copy shows right away, the full photo takes its place when it is here
+      const here = () => v.isConnected && cur === it;
+      const st = body.querySelector('.stage');
+      const stop = stopFull = new AbortController();
+      let full = false;
+      cloudThumbUrl(it, { smallOnly: true, rank: () => (here() && !full ? -1 : Infinity) }).then((url) => {
+        if (!url || !here() || full || st.querySelector('.empty')) return;
+        st.innerHTML = `<img alt="" draggable="false" class="vsmall" src="${esc(url)}"><div class="vwait">${isVideo ? 'Loading the video...' : 'Loading the full photo...'}</div>`;
+      }).catch(() => {});
+      cloudFullUrl(it, { signal: stop.signal }).then(async (url) => {
+        if (!here()) { URL.revokeObjectURL(url); return; }
         cloudUrl = url;
-        body.querySelector('.stage').innerHTML = isVideo ? `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>` : `<img alt="" draggable="false" src="${esc(url)}">`;
-      }).catch((e) => { const st = body.querySelector('.stage'); if (st && cur === it) st.innerHTML = `<div class="empty"><b>Could not load it</b>${esc(e.message || e)}</div>`; });
+        if (isVideo) { full = true; st.innerHTML = `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>`; return; }
+        const img = new Image();
+        img.alt = ''; img.draggable = false; img.src = url;
+        await img.decode().catch(() => null);   // ready to draw before it takes the small copy's place (no black flash)
+        if (!here()) return;
+        full = true;
+        const was = st.querySelector('.vsmall');
+        if (was) img.style.transform = was.style.transform;   // zoomed in or being dragged already: it stays where it is
+        st.replaceChildren(img);
+      }).catch((e) => {
+        if (!here() || stop.signal.aborted) return;
+        const w = st.querySelector('.vwait');
+        if (w) w.textContent = `This is the small copy - the full one could not load (${e.message || e})`;
+        else st.innerHTML = `<div class="empty"><b>Could not load it</b>${esc(e.message || e)}</div>`;
+      });
     }
     const tv = body.querySelector('#tovault');
     if (tv) tv.addEventListener('click', () => { vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; });

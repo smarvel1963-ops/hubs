@@ -1,0 +1,61 @@
+// back.js - C:\MarvelApps\photohub\www\js\lib\back.js
+// THE PHONE'S BACK BUTTON (0.18.0 - Testers Community 12/03: "Back on the first screen asking before it leaves"). Before, Back closed Photo
+// Hub from any screen. MainActivity hands every Back press to window.phBack():
+//   1. something on top closes first: the tour, a sheet, the Send to menu, Fix, an open photo
+//   2. picking photos: stops picking
+//   3. another screen: the one you came from; from Gallery / Albums / Cloud / More: Home
+//   4. Home: "Leave Photo Hub?" - Back again there means Stay
+
+import { openSheet } from '../ui.js';
+import { hasBackground, busy } from '../backup/runner.js';
+import { leaveApp } from '../native/shell.js';
+import * as going from './going.js';
+import * as tour from './tour.js';
+
+const ROOTS = ['#home', '#gallery', '#albums', '#storage', '#more'];
+let trail = ['#home'];   // the screens on the way here, Home first
+
+const here = () => location.hash || '#home';
+/** app.js calls this on every screen change. */
+export function moved() {
+  const h = here();
+  if (h === '#home') trail = ['#home'];
+  else if (trail[trail.length - 2] === h) trail.pop();      // went back to the one before
+  else if (trail[trail.length - 1] !== h) trail.push(h);
+  if (trail.length > 60) trail.splice(1, 20);
+}
+
+// what can be on top, and how each one closes (its own Close / a tap beside it, so it answers "nothing picked" as usual)
+const LAYERS = [
+  ['.sheet-backdrop', (n) => n.click()],
+  ['.send-back', (n) => n.click()],
+  ['.fixer', (n) => n.querySelector('[data-x]')?.click()],
+  ['.viewer', (n) => n.querySelector('#vclose, #vx')?.click()],
+];
+
+/** One Back press. Always handled here (true). */
+export function press(go) {
+  if (tour.isOpen()) { tour.back(); return true; }
+  const top = [...document.body.children].reverse().find((n) => LAYERS.some(([s]) => n.matches(s)));   // opened last = on top
+  if (top) { LAYERS.find(([s]) => top.matches(s))[1](top); return true; }
+  const picking = [...document.querySelectorAll('.selbar:not([hidden]) #selX, .selbar:not([hidden]) #fdone')][0];
+  if (picking) { picking.click(); return true; }
+  const h = here();
+  if (h !== '#home') {
+    go(ROOTS.includes(h) ? '#home' : trail[trail.length - 1] === h && trail.length > 1 ? trail[trail.length - 2] : '#home');
+    return true;
+  }
+  openSheet({
+    icon: 'home', title: 'Leave Photo Hub?',
+    body: going.words() ? going.words() : !busy() ? 'Your photos stay just as they are.'
+      : hasBackground() ? 'A backup is running. If you leave, it picks up again by itself in the background.' : 'A backup is running. It stops if you leave and goes on the next time you open Photo Hub.',
+    actions: [{ label: 'Stay', primary: true }, { label: 'Leave', onClick: () => leaveApp() }],
+  });
+  return true;
+}
+
+export function start(go) {
+  moved();
+  window.addEventListener('hashchange', moved);
+  globalThis.phBack = () => { try { return press(go); } catch (e) { return false; } };   // false: the phone does its usual (MainActivity)
+}

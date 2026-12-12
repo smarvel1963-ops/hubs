@@ -128,4 +128,7 @@ export async function token(forceRefresh = false) {
 }
 
 /** Calls cb(user|null) whenever someone signs in or out; returns a function that stops it. */
+/** 0.18.0: true when the last we knew someone was signed in here, even if Google can't be reached right now (web version offline). */
+export function mayBeSignedIn() { return !!user || (!fake() && !isNative() && wasIn()); }
+
 export function onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); }

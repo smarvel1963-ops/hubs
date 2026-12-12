@@ -14,6 +14,7 @@
 import { openSheet } from '../ui.js';
 import * as account from './account.js';
 import { cloudCall } from '../backup/cloud-target.js';
+import { forget, back as unforget } from './cloud-images.js';   // 0.18.0 the small copy kept on this phone goes too, and none is sent again
 import { shaOf } from './album-sync.js';
 import * as mine from './mine.js';
 import * as cleanup from '../native/cleanup.js';
@@ -74,7 +75,8 @@ async function run(items, phone, shas, folder) {
     }
     let cloud = 0;
     for (const s of shas) {
-      try { await cloudCall(account, '/v1/photos/' + s, { method: 'DELETE' }); cloud++; } catch (e) { /* counted below */ }
+      await forget(s).catch(() => null);   // first, so a small copy on its way up can't land after the delete
+      try { await cloudCall(account, '/v1/photos/' + s, { method: 'DELETE' }); cloud++; } catch (e) { unforget(s); /* counted below */ }
     }
     for (const a of mine.albumList()) mine.removeManyFromAlbum(a.id, items);
     if (folder && folder.id && shas.length) await F.remove(folder.id, folder.p, shas).catch(() => null);

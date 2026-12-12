@@ -384,3 +384,42 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
   .stat2 .st-refresh { width: 32px; height: 32px; margin: 10px 6px 0 0; }
   .stat2 .st-refresh svg { width: 18px; height: 18px; }
 }
+
+/* 0.18.0 Help: each question opens with a tap */
+.help-q { padding: 0; margin-bottom: 10px; }
+.help-q summary { display: flex; align-items: center; gap: 10px; padding: 15px 16px; font-size: 16px; font-weight: 700; cursor: pointer; list-style: none; }
+.help-q summary::-webkit-details-marker { display: none; }
+.help-q summary svg { width: 20px; height: 20px; flex: none; margin-left: auto; color: var(--dim); transition: transform 0.15s; }
+.help-q[open] summary svg { transform: rotate(90deg); }
+.help-q p { margin: 0; padding: 0 16px 16px; font-size: 15px; line-height: 1.5; color: var(--muted); }
+
+/* 0.18.0 the tour (lib/tour.js): the same dark card in the bright and the night look, like the other Hubs' */
+.tour { position: fixed; inset: 0; z-index: 95; display: grid; place-items: center; padding: 16px; background: rgba(4, 8, 24, 0.78); color: #fff; }
+.tour-card { width: 100%; max-width: 400px; max-height: 100%; overflow-y: auto; box-sizing: border-box; padding: 20px 22px 18px; border-radius: 26px; border: 1.5px solid #5aaeff; touch-action: pan-y;
+  background: radial-gradient(circle at 50% -10%, rgba(90, 174, 255, 0.4) 0%, transparent 60%), linear-gradient(170deg, #22307a, #0a1022 92%); box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5); }
+.tour-top { display: flex; align-items: center; justify-content: space-between; }
+.tour-top p { margin: 0; font-size: 13px; font-weight: 700; color: #c2cdf2; }
+.tour-skip { border: 0; border-radius: 999px; padding: 8px 16px; background: rgba(255, 255, 255, 0.14); color: #fff; font: inherit; font-size: 15px; font-weight: 700; }
+.tour-slide { min-height: 320px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.tour-art { width: 116px; height: 116px; margin: 14px 0 18px; border-radius: 50%; display: grid; place-items: center; flex: none; border: 2px solid #5aaeff; background: rgba(255, 255, 255, 0.08); color: #bfe0ff; }
+.tour-art svg { width: 56px; height: 56px; }
+.tour-art img { width: 84px; height: 84px; border-radius: 22px; }
+.tour-slide h2 { margin: 0 0 10px; font-size: 25px; line-height: 1.15; color: #fff; }
+.tour-slide p { margin: 0; font-size: 17px; line-height: 1.45; color: #e6ecff; max-width: 320px; }
+.tour-slide small { margin-top: 14px; font-size: 14px; font-weight: 700; color: #8fc8ff; }
+.tour-dots { display: flex; justify-content: center; gap: 4px; margin: 10px 0 12px; }
+.tour-dots button { width: 26px; height: 26px; padding: 0; border: 0; background: none; display: grid; place-items: center; }
+.tour-dots button::before { content: ""; width: 10px; height: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.32); transition: width 0.2s; }
+.tour-dots button[aria-current="step"]::before { width: 24px; background: #5aaeff; }
+.tour-nav { display: flex; gap: 10px; }
+.tour-nav button { flex: 1; margin: 0; min-height: 50px; }
+.tour-nav .ghost-btn { color: #fff; border: 1.5px solid rgba(255, 255, 255, 0.35); background: transparent; }
+.tour-nav [hidden] { display: none; }
+.tour-slide.in-r { animation: tourR 0.25s ease-out; } .tour-slide.in-l { animation: tourL 0.25s ease-out; }
+@keyframes tourR { from { opacity: 0; transform: translateX(26px); } } @keyframes tourL { from { opacity: 0; transform: translateX(-26px); } }
+@media (prefers-reduced-motion: reduce) { .tour-slide { animation: none !important; } }
+@media (max-height: 640px) { .tour-art { width: 84px; height: 84px; margin: 4px 0 10px; } .tour-slide { min-height: 260px; } }
+
+/* 0.18.0 the viewer: the small copy fills the screen while the full photo is on its way */
+.viewer .stage img.vsmall { width: 100%; height: 100%; }
+.viewer .vwait { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(10, 20, 50, 0.82); color: #fff; font-size: 13px; text-align: center; max-width: 86%; pointer-events: none; }

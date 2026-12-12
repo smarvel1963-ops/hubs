@@ -235,7 +235,19 @@ async function imageThumb(item, f) {
   return blob ? URL.createObjectURL(blob) : '';
 }
 
-function videoThumb(item, f) {
+/** 0.18.0: the small picture for the cloud of a photo / video picked this visit (a JPEG Blob), or null. */
+export async function smallCopyOf(item) {
+  const f = files.get(item.id);
+  if (!f) return null;
+  const { shrinkPicture, drawSmall } = await import('../lib/cloud-images.js');
+  if (item.type !== 'video') return shrinkPicture(f);
+  let small = null;
+  await videoThumb({}, f, async (v) => { small = await drawSmall(v, v.videoWidth, v.videoHeight); return ''; });
+  return small;
+}
+
+/** draw (0.18.0): what to do with the frame instead of a grid picture - resolves to an address. */
+function videoThumb(item, f, draw = null) {
   return new Promise((resolve) => {
     const v = document.createElement('video');
     const src = URL.createObjectURL(f);
@@ -249,6 +261,7 @@ function videoThumb(item, f) {
     });
     v.addEventListener('seeked', () => {
       try {
+        if (draw) { draw(v).then(end, () => end('')); return; }
         const k = Math.min(1, SIZE / Math.max(v.videoWidth || 1, v.videoHeight || 1));
         const c = document.createElement('canvas');
         c.width = Math.max(1, Math.round((v.videoWidth || SIZE) * k)); c.height = Math.max(1, Math.round((v.videoHeight || SIZE) * k));

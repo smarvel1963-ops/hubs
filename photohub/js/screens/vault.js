@@ -25,6 +25,7 @@ import { isWebVersion, fileForVault } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { formatBytes, formatDayLabel, formatDuration } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
+import * as going from '../lib/going.js';
 
 // photos waiting to go in (from the Photos viewer, the select bar's Send to, Send all) + how many of the picked ones could not go
 export const pending = { items: [], skipped: 0 };
@@ -280,6 +281,7 @@ export async function render(root, params, ctx) {
       root.innerHTML = `<div class="screen vault"><div class="subbar"><h1>Private Vault</h1></div>
         <p class="vault-note" id="vprog"></p></div>`;
       let n = 0, copies = 0, failed = 0;
+      going.start('vault', 'Photos are still being locked into your vault. If you leave now, the rest do not go in.');
       for (const [i, it] of its.entries()) {
         if (!vs.isOpen()) { pending.items = its.slice(i); pending.skipped = skipped; break; }   // locked mid-way: the rest wait for the code
         const p = root.querySelector('#vprog');
@@ -292,6 +294,7 @@ export async function render(root, params, ctx) {
         n++;
         if (it.web) web.removeItem(it.id); else copies++;
       }
+      going.end('vault');
       if (pending.items.length) return draw();
       const lines = [];
       if (copies) lines.push(copies === 1 ? 'It is locked with your code now. The original is still in your phone\'s gallery - delete it there if you want it gone from the phone.'

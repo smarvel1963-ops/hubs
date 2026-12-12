@@ -1,0 +1,42 @@
+// help.js - C:\MarvelApps\photohub\www\js\screens\help.js
+// HELP (0.18.0 - Testers Community 12/03: "help"): the questions people ask, in plain words, each one tap to open. Then the tour again and
+// Send feedback. Only what this copy of Photo Hub really does (the phone app and the web version differ a little).
+
+import { icons } from '../icons.js';
+import { esc } from '../ui.js';
+import { isNative } from '../native/media-library.js';
+import * as tour from '../lib/tour.js';
+import { feedback } from './more.js';
+
+const qa = () => {
+  const app = isNative();
+  return [
+    ['Where are my photos kept?', 'On your phone, where they always were. Photo Hub shows them and sorts them. Albums, tags and hearts are kept on your phone too. Nothing is uploaded until you sign in for Cloud Backup or link your own PC.'],
+    app ? ['Why does Photo Hub ask to see my photos?', 'So it can show them. Choose "Allow all" to see your whole library, or pick only some. You can change it any time in Android\'s settings: Apps, Photo Hub, Permissions.']
+      : ['Why do I have to pick my photos?', 'A web page can only see the photos you pick for it. They stay on this phone or computer. The phone app reads your whole library.'],
+    ['How do I find a photo?', app ? 'Tap the search box on Home or in Gallery. Type a date (July 2024), a town, a name or tag you gave it, or a thing like "dog" or "cake". Things are found after the phone has had time to read your photos while it charges.'
+      : 'Tap the search box on Home or in Gallery. Type a date (July 2024), a town, a file name or a tag you gave it.'],
+    ['How do I sort photos into folders?', 'Open a photo and tap a folder in the "Send to" row. To do many, tap Select, pick them, then Send to. The photo itself never moves or changes.'],
+    ['How do I turn on Cloud Backup?', 'Open Cloud and sign in with Google, then turn on Auto Backup. It is by invitation while we are testing. Each photo counts as backed up only after the cloud has checked it.'],
+    ['How do I get my photos on a new phone?', 'Sign in with the same Google account on the new phone, then More › Get My Photos Back. Take everything or one album.'],
+    app ? ['How do I free up space safely?', 'Cloud › Device Cleanup › Clean Up. It only offers photos that are in your cloud, checks each one again right then, and Android asks you before anything goes. They wait in your phone\'s trash for about 30 days.']
+      : ['Can I free up space on my phone?', 'That is in the phone app. The web version never deletes anything on this phone or computer.'],
+    ['What does the Private Vault do?', app ? 'Open a photo and tap Put in Vault. A copy is locked with your own code. The original stays in your phone\'s gallery until you delete it there. If you are signed in, a scrambled copy is kept in your cloud too, so your vault opens on a new phone with the same code.'
+      : 'Photos you add are locked with your own code. The file you picked stays where it was. If you are signed in, a scrambled copy is kept in your cloud too, so your vault opens on another phone with the same code.'],
+    ['I forgot my vault code', 'We never get your code and can not reset it. The only way back in is to erase the vault and set a new code: open the vault and tap "Forgot your code?".'],
+    ['How do I delete my account?', 'Cloud › Delete my account and backups shows the steps. Your photos on the phone stay.'],
+  ];
+};
+
+export async function render(root, params, ctx) {
+  root.innerHTML = `<div class="screen help">
+    <div class="subbar"><button class="icon-btn" id="back" aria-label="Back">${icons.back}</button><h1>Help</h1></div>
+    ${qa().map(([q, a]) => `<details class="card help-q"><summary>${esc(q)}${icons.chevron}</summary><p>${esc(a)}</p></details>`).join('')}
+    <button class="row" id="tour"><span class="ico">${icons.play}</span><span class="txt"><b>How Photo Hub works</b><span>The short tour again</span></span>${icons.chevron}</button>
+    <button class="row" id="feedback"><span class="ico">${icons.mail}</span><span class="txt"><b>Send feedback</b><span>Ask a question or tell us what to fix</span></span>${icons.chevron}</button>
+  </div>`;
+  root.querySelector('#back').addEventListener('click', () => ctx.go('#more'));
+  root.querySelector('#tour').addEventListener('click', () => tour.open());
+  root.querySelector('#feedback').addEventListener('click', () => feedback(ctx.version));
+  return null;
+}

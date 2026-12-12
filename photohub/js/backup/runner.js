@@ -27,6 +27,8 @@ import * as albumSync from '../lib/album-sync.js';
 import * as placeSync from '../lib/place-sync.js';   // 11/25 Trips from the cloud
 import * as places from '../lib/places.js';
 import { sigOf } from '../lib/mine.js';
+import * as smallBackup from './small-backup.js';   // 0.18.0 a small copy next to every new backup
+import { back as thumbBack } from '../lib/cloud-images.js';
 
 export const MAX_BYTES = 95 * 1024 * 1024;
 const EVERY_MS = 5 * 60 * 1000;
@@ -106,6 +108,14 @@ const source = {
   },
 };
 
+// 0.18.0 a small copy goes to the cloud next to every photo / video that just went up (backup/small-backup.js), so grids are quick
+function smallFor({ id, uploaded }) {
+  const r = engine && engine.record(id);
+  if (!r || !r.sha256) return;
+  thumbBack(r.sha256);
+  if (uploaded) smallBackup.added(r.sha256, byId.get(String(id)));
+}
+
 function makeEngine() {
   target = new CloudTarget(account);
   engine = new BackupEngine({
@@ -115,7 +125,7 @@ function makeEngine() {
     getSettings: () => (isPaused() ? { ...settings(), backupEnabled: false } : nowOnce ? { ...settings(), backupEnabled: true } : settings()),
     getNetwork: () => network,
     onEvent: (type, data) => {
-      if (type === 'backed_up' && data) { tellBackground(data.id); noteSha(data.id); }
+      if (type === 'backed_up' && data) { tellBackground(data.id); noteSha(data.id); smallFor(data); }
       if (type === 'backed_up' || type === 'failed') { st.summary = engine.summary(); notify(true); }
     },
   });
@@ -220,6 +230,7 @@ async function pass() {
   if (!s.backupEnabled && !nowOnce) return phase('off');
   if (isPaused()) return phase('paused');   // 12/06 Pause backup
   if (!engine) await makeEngine();
+  smallBackup.owner(account.current() && account.current().uid);
   await originalsOnce();
   if (isNative()) network = await getNetwork();
   else network = { connected: typeof navigator === 'undefined' || navigator.onLine !== false, type: 'unknown' };
@@ -240,6 +251,7 @@ async function pass() {
     }
     if (!rep.attempted) break;
   }
+  smallBackup.again((id) => byId.get(id));   // 0.18.0 small copies that did not make it earlier
   await target.ready().then((me) => { st.me = me; }).catch(() => null);
   st.lastDone = Date.now();
   phase('done');
@@ -262,7 +274,7 @@ export function kick({ now = false } = {}) {
 }
 
 /** Sign-out, or the Auto Backup switch turned off: forget this session's engine so the next sign-in starts clean. */
-export function reset() { engine = null; target = null; shaToIds = null; keyToId.clear(); st.summary = null; st.me = null; phase('idle'); }
+export function reset() { smallBackup.owner(null); engine = null; target = null; shaToIds = null; keyToId.clear(); st.summary = null; st.me = null; phase('idle'); }
 
 /** Called once by app.js. */
 export async function start() {

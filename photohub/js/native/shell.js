@@ -1,0 +1,45 @@
+// shell.js - C:\MarvelApps\photohub\www\js\native\shell.js
+// SHARE THIS APP, RATE IT, SEND FEEDBACK, LEAVE (0.18.0 - the Testers Community asks of 12/03). Phone app: AppShellPlugin.java (the phone's
+// own share menu, Google Play, the email app). Web version: the browser's share menu or the copied link, and an email link. Photo Hub sends
+// nothing itself - the person picks where it goes and presses Send.
+
+import { isNative } from './media-library.js';
+
+export const APP_URL = 'https://smarvel1963-ops.github.io/hubs/photohub/';   // opens on every phone and computer
+export const CONTACT = 'smarvel1963@gmail.com';   // the same address as on the privacy page and the store page
+const PITCH = 'I use Photo Hub by Marvel Corp to keep all my photos and videos sorted in one place. Take a look:';
+
+let plugin = null;
+function shell() {
+  const c = globalThis.Capacitor;
+  if (!isNative() || !c || (typeof c.isPluginAvailable === 'function' && !c.isPluginAvailable('AppShell'))) return null;
+  return plugin || (plugin = c.registerPlugin('AppShell'));
+}
+
+/** -> 'shared' | 'copied' | 'cancel' | 'failed' */
+export async function shareApp() {
+  const text = `${PITCH} ${APP_URL}`, p = shell();
+  if (p) { try { await p.shareText({ text, title: 'Share Photo Hub' }); return 'shared'; } catch (e) { return copy(text); } }
+  if (typeof navigator.share === 'function') {
+    try { await navigator.share({ title: 'Photo Hub', text: PITCH, url: APP_URL }); return 'shared'; } catch (e) { if (e && e.name === 'AbortError') return 'cancel'; }
+  }
+  return copy(text);
+}
+async function copy(text) { try { await navigator.clipboard.writeText(text); return 'copied'; } catch (e) { return 'failed'; } }
+
+/** Only the phone app has a Google Play page to rate. */
+export const canRate = () => !!shell();
+export async function rateApp() { const p = shell(); if (!p) return false; try { await p.openStore(); return true; } catch (e) { return false; } }
+
+/** Opens an email to Marvel Corp with the version filled in, so a problem is easy to look up. -> false when there is no email app. */
+export async function sendFeedback(version) {
+  const subject = `Photo Hub feedback (${version}${isNative() ? ', Android app' : ', web version'})`;
+  const body = 'What I like, what I would change, or what went wrong:\n\n';
+  const p = shell();
+  if (p) { try { await p.email({ to: CONTACT, subject, body }); return true; } catch (e) { return false; } }
+  location.href = `mailto:${CONTACT}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  return true;
+}
+
+/** Closes the phone app. */
+export async function leaveApp() { const p = shell(); if (p) await p.leave().catch(() => null); }

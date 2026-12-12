@@ -14,7 +14,8 @@ import { icons } from '../icons.js';
 import { esc, askText, openSheet } from '../ui.js';
 import * as account from '../lib/account.js';
 import * as F from '../lib/folders.js';
-import { cloudThumbUrl } from '../lib/cloud-images.js';
+import { cloudThumbUrl, readyThumb } from '../lib/cloud-images.js';
+import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0: pictures load where you are looking, not all 120 at once
 import { openViewer } from './photos.js';
 import { sendMenu } from './sendto.js';
 import { albumName } from '../lib/mine.js';
@@ -108,7 +109,10 @@ export async function render(root, params, ctx) {
       <span class="meta"><b>${esc(s.name)}</b><span>${[s.k ? count(s.k) : '', s.sub ? `${s.sub} ${s.sub === 1 ? 'folder' : 'folders'}` : ''].filter(Boolean).join(' · ') || 'Empty'}</span></span></button>`).join('')
       : path ? '' : `<div class="note">No folders yet. Make one here, or make one in D:\\PhotoHub\\Folders on your PC.</div>`;
   }
+  const paintCell = (c, url) => { if (!c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" class="ready" src="${esc(url)}">`); };
+  const thumbs = lazyThumbs({ ask: cloudThumbUrl, paint: paintCell });
   function drawGrid() {
+    thumbs.reset();
     $('#fcount').textContent = items.length ? count(items.length) : '';
     $('#ptitle').hidden = !items.length;
     $('#fsel').hidden = !items.length;
@@ -116,10 +120,8 @@ export async function render(root, params, ctx) {
     $('#grid').innerHTML = L.map((it) => `<button class="cell ${picked.has(it.sha256) ? 'sel' : ''}" data-sha="${it.sha256}" aria-label="${esc(it.name || 'Photo')}">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}</button>`).join('');
     $('#fmore').hidden = items.length <= shown;
     $('#fmore').textContent = `Show more (${(items.length - shown).toLocaleString()} left)`;
-    for (const it of L) cloudThumbUrl(it).then((url) => {
-      const c = alive && url && root.querySelector(`.cell[data-sha="${it.sha256}"]`);
-      if (c && !c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" class="ready" src="${esc(url)}">`);
-    });
+    const cells = $('#grid').children;
+    L.forEach((it, i) => { const url = readyThumb(it); if (url) paintCell(cells[i], url); else thumbs.watch(cells[i], it); });
   }
   function drawSel() {
     $('#selbar').hidden = !picking;
@@ -224,5 +226,5 @@ export async function render(root, params, ctx) {
     } catch (er) { toast(er.message || String(er)); }
   });
   const stopF = F.onChange(() => { if (alive && !document.querySelector('.sheet-backdrop')) refresh(); });
-  return () => { alive = false; stopF(); };
+  return () => { alive = false; thumbs.stop(); stopF(); };
 }

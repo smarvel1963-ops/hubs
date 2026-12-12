@@ -17,6 +17,7 @@ import { cloudBase, cloudCall } from '../backup/cloud-target.js';
 import { sha256Hex } from '../backup/sha256.js';
 import * as phone from '../native/restore.js';
 import * as runner from '../backup/runner.js';
+import * as going from './going.js';
 
 export const WORKER_CAP = 2000;          // photos through the service in one go when there is no storage pass
 export const ONE_BY_ONE_MAX = 50;        // a browser without folder saving downloads at most this many, one by one
@@ -114,7 +115,8 @@ export function whyOf(e) {
  */
 export function start(o) {
   const job = { stopping: false, stop() { this.stopping = true; } };
-  job.promise = run(o, job);
+  going.start('restore', 'Your photos are still coming back from the cloud. If you leave, that stops. The ones already saved stay, and you can carry on later.');
+  job.promise = run(o, job).finally(() => going.end('restore'));
   return job;
 }
 

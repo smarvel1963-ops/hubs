@@ -41,8 +41,12 @@ import * as restoreScreen from './screens/restore.js';   // 12/05 Get My Photos 
 import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
+import * as cloudImages from './lib/cloud-images.js';
+import * as back from './lib/back.js';                 // 0.18.0 the phone's Back button
+import * as tour from './lib/tour.js';
+import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.18.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -70,6 +74,7 @@ const ROUTES = {
   inbox: { mod: inboxScreen, tab: 'home' },       // 11/25 Photo Inbox - new photos (camera, texts, downloads) until you sort them
   folders: { mod: foldersScreen, tab: 'albums' },  // 11/28 Folders (Scott: "phone and d drive")
   backup: { mod: backupScreen, tab: 'cloud' },     // 12/05 Backup Center - what is backed up, what waits and why
+  help: { mod: helpScreen, tab: 'more' },          // 0.18.0
   restore: { mod: restoreScreen, tab: 'cloud' },   // 12/05 Get My Photos Back - everything or one album, onto the phone / a computer
 };
 
@@ -169,6 +174,7 @@ async function openTapped() {
 }
 
 async function start() {
+  const first = tour.firstOpen();   // 0.18.0 asked before anything is saved
   look.apply();   // 0.17.0 the saved look (index.html put it on before the first paint; this also sets the bar color)
   document.getElementById('nav').addEventListener('click', (e) => {
     if (e.target.closest('#navAdd')) { addPhotos(); return; }
@@ -176,6 +182,7 @@ async function start() {
     if (b) ctx.go(b.dataset.hash);
   });
   window.addEventListener('hashchange', render);
+  back.start((h) => ctx.go(h));
   // Coming back from Android settings (photo access may have changed): re-check and redraw.
   document.addEventListener('visibilitychange', async () => {
     if (document.visibilityState !== 'visible') return;
@@ -186,9 +193,11 @@ async function start() {
   });
   await ctx.refreshAccess();
   if (!(await openTapped())) render();
+  tour.maybe(first);
   // 11/22 cloud backup: keeps going while Photo Hub is open (Auto Backup on + signed in); picked photos on the web version too
   window.addEventListener('photohub:picked', () => runner.kick());
   runner.start().catch(() => {});
+  cloudImages.ready().catch(() => {});   // 0.18.0 small copies kept on this phone belong to whoever is signed in - signed out: wiped
 }
 
 start();

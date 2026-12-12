@@ -10,6 +10,9 @@ import { askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead, isNative } from '../native/media-library.js';
 import * as updates from '../lib/updates.js';
 import * as look from '../lib/look.js';
+import * as tour from '../lib/tour.js';
+import * as shell from '../native/shell.js';
+import { note } from './photos.js';
 
 export const PRIVACY_URL = 'https://smarvel1963-ops.github.io/hubs/photohub/privacy.html';
 
@@ -21,6 +24,12 @@ const ACCESS_TEXT = {
   unavailable: 'Only in the Android app',
   unknown: 'Checking...',
 };
+
+/** 0.18.0 Send feedback (More + Help): the email app, or the address when there is none. */
+export async function feedback(version) {
+  if (await shell.sendFeedback(version)) return;
+  openSheet({ icon: 'mail', title: 'Send feedback', body: `There is no email app on this phone. Write to ${shell.CONTACT} from any email - tell us it is about Photo Hub ${version}.` });
+}
 
 export async function render(root, params, ctx) {
   const st = ctx.access.state || 'unknown';
@@ -40,6 +49,18 @@ export async function render(root, params, ctx) {
     <div class="row look-row"><span class="ico">${icons.moon}</span>
       <span class="txt"><b>Look</b><span>Bright is the default. Night is dark with glowing blue edges.</span></span></div>
     <div class="seg look-seg" id="lookSeg" role="group" aria-label="Look">${look.LOOKS.map((l) => `<button data-look="${l.id}" class="${look.current() === l.id ? 'on' : ''}" aria-pressed="${look.current() === l.id}">${icons[l.icon]}<span>${l.label}</span></button>`).join('')}</div>
+    <div class="section-title">Help and sharing</div>
+    <button class="row" id="tour"><span class="ico">${icons.play}</span>
+      <span class="txt"><b>How Photo Hub works</b><span>A quick tour, 4 cards</span></span>${icons.chevron}</button>
+    <button class="row" data-go="#help"><span class="ico">${icons.help}</span>
+      <span class="txt"><b>Help</b><span>Short answers to common questions</span></span>${icons.chevron}</button>
+    <button class="row" id="feedback"><span class="ico">${icons.mail}</span>
+      <span class="txt"><b>Send feedback</b><span>Ask a question or tell us what to fix</span></span>${icons.chevron}</button>
+    <button class="row" id="shareapp"><span class="ico">${icons.share}</span>
+      <span class="txt"><b>Share this app</b><span>Send a friend the link</span></span>${icons.chevron}</button>
+    ${shell.canRate() ? `<button class="row" id="rate"><span class="ico">${icons.star}</span>
+      <span class="txt"><b>Rate this app</b><span>On Google Play</span></span>${icons.chevron}</button>` : ''}
+    <div class="section-title">About</div>
     <button class="row" id="privacy"><span class="ico">${icons.lock}</span>
       <span class="txt"><b>Privacy policy</b><span>What stays on your phone and what doesn't</span></span>${icons.chevron}</button>
     <button class="row" id="about"><span class="ico">${icons.info}</span>
@@ -66,6 +87,14 @@ export async function render(root, params, ctx) {
     } else if (b.id === 'updcheck') {   // 11/25 like a Hub's Settings: Check for updates / Update now (web version)
       if (updates.updateReady()) document.getElementById('updBar')?.click();
       else { await updates.checkFromMenu(); ctx.rerender(); }
+    } else if (b.id === 'tour') tour.open();
+    else if (b.id === 'feedback') feedback(ctx.version);
+    else if (b.id === 'shareapp') {
+      const r = await shell.shareApp();
+      if (r === 'copied') note('Link copied - paste it in a text or an email');
+      else if (r === 'failed') openSheet({ icon: 'share', title: 'Share Photo Hub', body: `Send your friend this link: ${shell.APP_URL}` });
+    } else if (b.id === 'rate') {
+      if (!(await shell.rateApp())) note('Could not open Google Play - try again');
     } else if (b.id === 'privacy') {
       window.open(isNative() ? PRIVACY_URL : './privacy.html', '_blank', 'noopener');
     } else if (b.id === 'about') {
