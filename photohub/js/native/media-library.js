@@ -6,6 +6,7 @@
 import * as web from './web-library.js';
 import { cloudThumbUrl } from '../lib/cloud-images.js';
 import * as mine from '../lib/mine.js';
+import { whereCounts } from '../lib/album-view.js';   // 0.17.0 the Albums page's phone / cloud badges
 
 const cap = () => globalThis.Capacitor;
 
@@ -67,6 +68,24 @@ async function albumOnPhoneOrCloud(albumId) {
   return mine.albumItems(albumId, (k) => here.has(k.slice(2)));
 }
 
+/** 0.17.0 Albums page (phone app): how many of EACH album's photos are still on the phone - the same check as opening an album, so a photo
+ *  Clean Up freed counts as cloud only. One look at the phone for every album (review 12/11). -> Map(album id -> count), or null on the
+ *  web version / with "selected photos only" access / when the phone can't say (the remembered counts stay then). */
+export async function albumPhoneCounts() {
+  if (!isNative() || typeof lib().getItems !== 'function') return null;
+  const acc = await getAccess().catch(() => null);
+  if (!acc || acc.state !== 'granted') return null;
+  const albums = mine.albumList(), ids = new Set();
+  for (const a of albums) for (const i of mine.albumItems(a.id)) if (!i.cloud) ids.add(String(i.id));
+  const list = [...ids], here = new Set();
+  try {
+    for (let i = 0; i < list.length; i += 500) for (const it of (await lib().getItems({ ids: list.slice(i, i + 500) })).items || []) here.add(String(it.id));
+  } catch (e) { return null; }
+  const out = new Map();
+  for (const a of albums) out.set(a.id, mine.albumItems(a.id, (k) => here.has(k.slice(2))).filter((i) => !i.cloud).length);
+  return out;
+}
+
 /** opts: { offset, limit, type: 'all'|'image'|'video', bucketId, favoritesOnly } */
 export async function listMedia(opts = {}) {
   if (!isNative()) return web.listMedia(opts);
@@ -110,7 +129,9 @@ export function heart(item) { return isNative() ? mine.toggleHeart(item) : web.t
 /** Your own albums with counts + a cover (both versions). */
 export function myAlbums() {
   if (!isNative()) return web.listMyAlbums();
-  return mine.albumList().map((a) => { const its = mine.albumItems(a.id); return { id: a.id, name: a.name, created: a.created, total: a.members.length, count: its.length, cover: its[0] || null }; });
+  // 0.17.0: phone = the album's remembered phone photos (the Albums page then asks the phone - albumPhoneCounts), cloud = lib/album-view.js
+  return mine.albumList().map((a) => { const its = mine.albumItems(a.id); return { id: a.id, name: a.name, created: a.created, total: a.members.length, count: its.length, cover: its[0] || null,
+    phone: its.filter((i) => !i.cloud).length, cloud: whereCounts(a).cloud }; });
 }
 /** true when the full-size photo is on hand (phone app: always; web: picked this visit). */
 /** 11/25 Pets: full items for these phone ids (phone app only; up to 500 at a time). */

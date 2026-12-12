@@ -6,9 +6,13 @@
 // and the person button opens the Cloud page, where Google sign-in lives. 11/25 (plan step 4): the bell is back - it opens Notifications
 // (#alerts) and shows a dot when there is a new note or today's memory not seen yet.
 // 12/06 (0.13.0, Scott: "we need duplication button removal"): a Remove duplicates button under the tiles (phone app) - Duplicate Cleanup.
+// 0.17.0 (Scott 12/11 "Yes, build them", from his 11/25 design): two status cards under the search box - On This Phone (photos, videos,
+// Offline Ready) and Cloud Sync (the cloud's own count, In Sync / not yet, and a refresh button that checks again). Real numbers only:
+// the library summary and the backup engine's own status (lib/sync-state.js). The refresh runs the same check Photo Hub runs by itself
+// every few minutes - with Auto Backup off it backs nothing up.
 
 import { icons, logoSvg } from '../icons.js';
-import { esc, askForPhotoAccess } from '../ui.js';
+import { esc, askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead, listMedia, getLibrarySummary, thumbnailUrl, myAlbums } from '../native/media-library.js';
 import { HOME_FOLDERS, ensureAlbum } from '../lib/mine.js';
 import * as sorting from '../lib/sort.js';
@@ -17,6 +21,18 @@ import { formatCount } from '../lib/timeline.js';
 import { onThisDay } from './memories.js';
 import { hasNew } from './alerts.js';
 import * as cleanup from '../native/cleanup.js';   // 12/06 the Remove duplicates button (phone app)
+import * as runner from '../backup/runner.js';     // 0.17.0 the Cloud Sync card
+import * as marks from '../lib/backup-marks.js';
+import { cachedUsage } from './plan.js';
+import { cloudSync, phoneLine } from '../lib/sync-state.js';
+import { cloudCall } from '../backup/cloud-target.js';
+
+// 0.17.0 review 12/11: the Cloud Sync card between screens. settled = the last answer that was not "Checking..." (a pass re-checks every
+// 5 minutes - the card keeps saying what it knew instead of flickering). me = the cloud's own count, asked at most every 10 minutes
+// when no backup pass has asked (Auto Backup off, paused, waiting for Wi-Fi). lastKick = the refresh button, at most every 20 s.
+const ME_MS = 10 * 60 * 1000, KICK_MS = 20 * 1000;
+const cloudCard = { settled: null, me: null, asking: false, lastKick: 0, painters: new Set() };   // painters: every open Home's card
+const UNAVAILABLE = 'Your photos show up in the Photo Hub app on your Android phone - or pick them on the web version.';
 
 const TILES = [
   { key: 'memories', cls: 't-sunset', icon: 'calHeart', label: 'Memories', go: '#memories' },
@@ -46,6 +62,16 @@ export async function render(root, params, ctx) {
     </header>
 
     <button class="search2" data-go="#gallery?focus=1">${icons.search}<span>Search your photos...</span></button>
+
+    <div class="stat2" id="stat2">
+      <button class="st-half" id="stPhone"><span class="st-ico">${icons.phone}</span><span class="st-txt"><b>On This Phone</b>
+        <span id="stPhoneN">${readable ? '-- photos · -- videos' : access.web ? 'Pick photos to start' : access.state === 'unavailable' ? 'In the Android app' : 'Allow photo access'}</span>
+        ${readable ? (access.web ? '<em class="off">In this browser</em>' : '<em class="ok"><i class="tick">&#10003;</i> Offline Ready</em>') : ''}</span></button>
+      <i class="st-div"></i>
+      <div class="st-cloud"><button class="st-half" id="stCloud" data-go="#storage"><span class="st-ico">${icons.cloud}</span><span class="st-txt"><b>Cloud Sync</b>
+        <span id="stCloudN">--</span><em id="stCloudS" class="wait">Checking...</em></span></button>
+        <button class="icon-btn st-refresh" id="stRefresh" aria-label="Check the cloud again">${icons.refresh}</button></div>
+    </div>
 
     ${readable ? (access.web ? `<button class="row" id="grant">
         <span class="ico">${icons.image}</span>
@@ -82,6 +108,15 @@ export async function render(root, params, ctx) {
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.id === 'stRefresh') { refreshCloud(); return; }
+    if (t.id === 'stPhone') {   // 0.17.0 On This Phone: your photos, or the same ask as "See your photos here"
+      if (readable) { ctx.go('#gallery'); return; }
+      if (access.state === 'unavailable') { openSheet({ icon: 'image', title: 'On This Phone', body: UNAVAILABLE }); return; }
+      const a = await askForPhotoAccess(ctx.access);
+      ctx.setAccess(a);
+      if (canRead(a)) ctx.rerender();
+      return;
+    }
     if (t.id === 'grant') {
       if (access.state === 'unavailable') return;
       const a = await askForPhotoAccess(ctx.access);
@@ -100,8 +135,58 @@ export async function render(root, params, ctx) {
   // how many photos are in each home folder (real counts; nothing shown for an empty one)
   for (const a of myAlbums()) { const n = root.querySelector(`[data-hfn="${CSS.escape(a.id)}"]`); if (n && a.total) n.textContent = formatCount(a.total); }
 
+  // ---------- 0.17.0 Cloud Sync card: the backup engine's own status, kept current while Home is open ----------
+  const askMe = (u, force = false) => {   // the cloud's own count when no backup pass has asked for it (a read - nothing changes)
+    const m = cloudCard.me;
+    if (cloudCard.asking || !account.available() || (!force && m && m.uid === u.uid && Date.now() - m.at < ME_MS)) return;
+    cloudCard.asking = true;
+    cloudCall(account, '/v1/me').then((j) => { cloudCard.me = { uid: u.uid, at: Date.now(), me: j }; })
+      .catch(() => { cloudCard.me = { uid: u.uid, at: Date.now(), me: null }; })
+      .finally(() => { cloudCard.asking = false; for (const p of [...cloudCard.painters]) p(); });
+  };
+  const paintCloud = (s = runner.status()) => {
+    if (!alive) return;
+    const u = account.current ? account.current() : null;
+    const full = u ? cachedUsage(u.uid) : null;
+    const kept = u && cloudCard.me && cloudCard.me.uid === u.uid ? cloudCard.me.me : null;
+    const me = s.me || kept;
+    if (u && !s.me && account.available()) askMe(u);
+    let c = cloudSync({ user: u, phase: s.phase, reason: s.reason, summary: s.summary, tooBig: s.tooBig, me, full, counting: cloudCard.asking });
+    const key = u ? u.uid : '';
+    if (c.text === 'Checking...' && cloudCard.settled && cloudCard.settled.key === key) c = { ...c, text: cloudCard.settled.text, state: cloudCard.settled.state };
+    else if (c.text !== 'Checking...') cloudCard.settled = { key, text: c.text, state: c.state };
+    const n = root.querySelector('#stCloudN'), st = root.querySelector('#stCloudS');
+    if (n) n.textContent = c.items;
+    if (st) { st.className = c.state; st.innerHTML = c.state === 'ok' ? `<i class="tick">&#10003;</i> ${esc(c.text)}` : esc(c.text); }
+  };
+  async function refreshCloud() {
+    const b = root.querySelector('#stRefresh');
+    if (!b || b.classList.contains('spin')) return;
+    b.classList.add('spin');
+    const stopSpin = () => { b.classList.remove('spin'); paintCloud(); };
+    const cap = setTimeout(stopSpin, 6000);   // a long backup keeps going - the card follows it, the spinner stops
+    // review 12/11: a pass already running is only shown (a refresh never chains one onto it - "Back up now" stays a one-off), and a
+    // tap within 20 s of the last only repaints, so a row of taps can't spend the cloud's free daily allowance of requests
+    const quiet = runner.busy() || Date.now() - cloudCard.lastKick < KICK_MS;
+    if (!quiet) cloudCard.lastKick = Date.now();
+    await Promise.all([
+      marks.refresh({ force: true }).catch(() => null),   // the phone's own backed-up list - no cloud call
+      quiet ? new Promise((r) => setTimeout(r, 600)) : runner.kick().catch(() => null),
+    ]);
+    const u = account.current ? account.current() : null;
+    if (!quiet && u && !runner.status().me) askMe(u, true);   // Auto Backup off / paused / waiting: still a fresh count
+    clearTimeout(cap); stopSpin();
+  }
+  const paintNow = () => paintCloud();
+  cloudCard.painters.add(paintNow);
+  paintCloud();
+  const offStatus = runner.onStatus(paintCloud);
+  const offAcct = account.onChange(paintNow);
+  const stop = () => { alive = false; offStatus(); offAcct(); cloudCard.painters.delete(paintNow); };
+  if (readable) getLibrarySummary().then((s) => { const n = root.querySelector('#stPhoneN'); if (alive && n) n.textContent = phoneLine(s); }).catch(() => {});
+
   const bellDot = (memToday) => hasNew(memToday).then((n) => { const d = root.querySelector('#bell .dot'); if (alive && d) d.hidden = !n; }).catch(() => {});
-  if (!readable) { bellDot(false); return () => { alive = false; }; }
+  if (!readable) { bellDot(false); return stop; }
   // 11/25 Photo Inbox: how many new photos wait, and the warning for the next ones that leave for Unsorted Photos (Scott: "should also have
   // warning if in box is going to empty to cloud on such and such date")
   sorting.inboxCount().then((c) => {
@@ -128,7 +213,7 @@ export async function render(root, params, ctx) {
 
   // newest photos: the header + the collage + the Cloud tile; an older one for Memories; hearts for Favorites
   const r = await listMedia({ type: 'image', limit: 60, offset: 0 }).catch(() => ({ items: [] }));
-  if (!alive) return null;
+  if (!alive) return stop;
   const imgs = r.items || [];
   const frames = [...root.querySelectorAll('.collage .pic')];
   for (let i = 0; i < 3 && i < imgs.length; i++) {
@@ -165,5 +250,5 @@ export async function render(root, params, ctx) {
     }
   }
 
-  return () => { alive = false; };
+  return stop;
 }

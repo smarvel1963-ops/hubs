@@ -44,6 +44,8 @@ let tooBigIds = [];   // 12/05 Backup Center: the photos left out for being over
 /** The latest backup state for the screens: { phase, reason, summary, tooBig, me, lastDone }. */
 export function status() { return { ...st, summary: st.summary ? { ...st.summary } : null }; }
 export function onStatus(cb) { listeners.add(cb); return () => listeners.delete(cb); }
+/** 0.17.0 review: true while a backup pass is running (Home's refresh then only repaints - it never chains a pass onto it). */
+export const busy = () => !!running;
 
 let notifyT = null;
 function notify(soon = false) {

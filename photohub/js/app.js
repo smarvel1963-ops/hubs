@@ -6,9 +6,14 @@
 // 11/24 (Scott: "Start with steps 1 + 2"): the old Tools page is gone - nothing linked to it and it called built things "Later".
 // 11/25 (plan steps 4-6): #alerts (Notifications, the bell), #cleanup (Free Up Phone Space), #copies (Duplicate Cleanup), #events.
 // A tapped phone notification opens the screen it names (native/alerts.js takeGo).
+// 0.17.0 NEW LOOK (Scott 12/11 "Yes, build them", from his 11/25 design): a big round + in the middle of the bottom bar opens Add photos
+// (the same ask as Home's "Pick more photos" / "See your photos here"); all five tabs stay. The Night look is picked on More (lib/look.js).
 
 import { icons } from './icons.js';
-import { getAccess } from './native/media-library.js';
+import { getAccess, canRead, isNative } from './native/media-library.js';
+import { askForPhotoAccess, askText, openSheet } from './ui.js';
+import { createAlbum } from './lib/mine.js';
+import * as look from './lib/look.js';
 import * as home from './screens/home.js';
 import * as photos from './screens/photos.js';
 import * as albums from './screens/albums.js';
@@ -37,7 +42,7 @@ import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 
-export const APP_VERSION = '0.16.0';
+export const APP_VERSION = '0.17.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -102,7 +107,38 @@ function parseHash() {
 
 function renderNav(activeTab) {
   const nav = document.getElementById('nav');
-  nav.innerHTML = TABS.map((t) => `<button data-hash="${t.hash}" class="${t.id === activeTab ? 'on' : ''}" aria-label="${t.label}">${icons[t.icon]}<span>${t.label}</span></button>`).join('');
+  const tab = (t) => `<button data-hash="${t.hash}" class="${t.id === activeTab ? 'on' : ''}" aria-label="${t.label}">${icons[t.icon]}<span>${t.label}</span></button>`;
+  // 0.17.0: the round + sits in the middle (after Gallery); it has no label under it, so the five tabs read the same as before
+  nav.innerHTML = TABS.slice(0, 2).map(tab).join('') + `<button class="nav-add" id="navAdd" aria-label="Add photos">${icons.plus}</button>` + TABS.slice(2).map(tab).join('');
+}
+
+/** 0.17.0 the bar's +: Add photos. The web version and a phone that shares only some photos (or none yet) get the same ask as Home's
+ *  "Pick more photos" / "See your photos here". A phone app that already reads the whole library has nothing to add - it says so and
+ *  offers what you can make: a New album, or the Private Vault. */
+async function addPhotos() {
+  const acc = state.access || {};
+  if (acc.state === 'unavailable') {
+    openSheet({ icon: 'image', title: 'Add photos', body: 'Your photos show up in the Photo Hub app on your Android phone - or pick them on the web version.' });
+    return;
+  }
+  if (acc.web || !isNative() || acc.state !== 'granted') {
+    const a = await askForPhotoAccess(acc);
+    ctx.setAccess(a);
+    if (a && a !== acc && canRead(a)) render();   // review 12/11: new picks / a new answer - not "Not now" (same answer, no jump to the top)
+    return;
+  }
+  openSheet({
+    icon: 'image', title: 'Add photos',
+    body: 'Every photo and video on this phone is already in Photo Hub - new ones from your camera show up by themselves.',
+    actions: [
+      { label: 'New album', primary: true, onClick: async () => {
+        const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes". Then open a photo and tap "Add to album".', ok: 'Make album' });
+        if (n) { createAlbum(n); ctx.go('#albums'); }
+      } },
+      { label: 'Private Vault', onClick: () => ctx.go('#vault') },
+      { label: 'Close' },
+    ],
+  });
 }
 
 async function render() {
@@ -133,7 +169,9 @@ async function openTapped() {
 }
 
 async function start() {
+  look.apply();   // 0.17.0 the saved look (index.html put it on before the first paint; this also sets the bar color)
   document.getElementById('nav').addEventListener('click', (e) => {
+    if (e.target.closest('#navAdd')) { addPhotos(); return; }
     const b = e.target.closest('button[data-hash]');
     if (b) ctx.go(b.dataset.hash);
   });

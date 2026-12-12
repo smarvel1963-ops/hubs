@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.17.0': ['A new look: two cards on Home show what is on this phone and whether your cloud backup is in sync, with a button to check again.',
+    'Albums: switch between On Phone and Cloud, see a phone or cloud badge on each album, sort them, and show them as pictures or as a list. Family, Personal Info and Cool Stuff always stay first.',
+    'The big round + in the middle of the bottom bar adds photos. Night look: More > Look > Night - dark with glowing blue edges. Bright stays the default.'],
   '0.16.0': ['Fix: open a photo and tap Fix. Photo Hub fixes dull light and a color cast in one tap, and straightens a crooked photo - see Before and After, turn any fix off, or use the Brightness and Turn sliders.',
     'Save copy puts the fixed photo next to the original, and it backs up like any photo. Your original never changes.',
     'The fix is worked out on your phone (in the browser on the web version) - nothing is uploaded to fix it. Whole-picture fixes only: faces are never changed.'],

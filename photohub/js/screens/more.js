@@ -2,11 +2,14 @@
 // More: photo access status (and a way to turn it on), Cloud Backup (with Google sign-in), the privacy policy, and what this build is.
 // 11/23 (Play closed test, Scott: "Yes, start closed test"): the old "Sign in - Later" row and the "uploads nothing" note were out of
 // date since Cloud Backup (0.3.0); the privacy policy is linked here and from the Cloud page.
+// 0.17.0 (Scott 12/11 "Yes, build them", from his 11/25 design): Look - Bright (the default) or Night (dark with glowing blue edges),
+// kept on this phone (lib/look.js).
 
 import { icons } from '../icons.js';
 import { askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead, isNative } from '../native/media-library.js';
 import * as updates from '../lib/updates.js';
+import * as look from '../lib/look.js';
 
 export const PRIVACY_URL = 'https://smarvel1963-ops.github.io/hubs/photohub/privacy.html';
 
@@ -34,6 +37,9 @@ export async function render(root, params, ctx) {
       <span class="txt"><b>Get My Photos Back</b><span>Everything or one album, from your cloud</span></span>${icons.chevron}</button>
     <button class="row" data-go="#plan"><span class="ico">${icons.database}</span>
       <span class="txt"><b>Storage &amp; Plan</b><span>${isNative() ? 'Space used in your cloud' : 'Space used in your cloud and monthly prices'}</span></span>${icons.chevron}</button>
+    <div class="row look-row"><span class="ico">${icons.moon}</span>
+      <span class="txt"><b>Look</b><span>Bright is the default. Night is dark with glowing blue edges.</span></span></div>
+    <div class="seg look-seg" id="lookSeg" role="group" aria-label="Look">${look.LOOKS.map((l) => `<button data-look="${l.id}" class="${look.current() === l.id ? 'on' : ''}" aria-pressed="${look.current() === l.id}">${icons[l.icon]}<span>${l.label}</span></button>`).join('')}</div>
     <button class="row" id="privacy"><span class="ico">${icons.lock}</span>
       <span class="txt"><b>Privacy policy</b><span>What stays on your phone and what doesn't</span></span>${icons.chevron}</button>
     <button class="row" id="about"><span class="ico">${icons.info}</span>
@@ -47,6 +53,11 @@ export async function render(root, params, ctx) {
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
+    if (b.dataset.look) {   // 0.17.0 Bright / Night - shows at once, no reload
+      const now = look.set(b.dataset.look);
+      for (const x of root.querySelectorAll('#lookSeg [data-look]')) { x.classList.toggle('on', x.dataset.look === now); x.setAttribute('aria-pressed', String(x.dataset.look === now)); }
+      return;
+    }
     if (b.id === 'access') {
       if (st === 'granted' || st === 'unavailable') return;
       const a = await askForPhotoAccess(ctx.access);

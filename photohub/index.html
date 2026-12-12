@@ -13,6 +13,18 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/newlook.css">
+  <!-- 0.17.0 Night look (picked on More; bright stays the default) - every rule in it needs html[data-look="night"] -->
+  <link rel="stylesheet" href="css/night.css">
+  <script>
+    // 0.17.0: the saved look goes on before the first paint (the same key and rule as js/lib/look.js), so nothing flashes bright first
+    try {
+      if (localStorage.getItem("photohub.look") === "night") {
+        document.documentElement.setAttribute("data-look", "night");
+        document.querySelector('meta[name="theme-color"]').setAttribute("content", "#0b1222");
+        document.querySelector('meta[name="color-scheme"]').setAttribute("content", "dark");
+      }
+    } catch (e) {}
+  </script>
 </head>
 <body>
   <main id="app"></main>

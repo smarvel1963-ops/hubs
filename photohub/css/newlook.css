@@ -311,3 +311,76 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 /* 12/06 0.15.0: an icon inside a big button is text-sized (it had no size, so it filled the button - Clean Up, Duplicate Cleanup, Folders,
    Back up now, Add photos all showed a giant icon) */
 .primary-btn svg, .ghost-btn svg { display: inline-block; width: 18px; height: 18px; vertical-align: -4px; margin-right: 4px; flex: none; }
+
+/* ---------- 0.17.0 NEW LOOK, the no-cost items (Scott 12/11 "Yes, build them", from his 11/25 design). css/night.css has the Night look. ---------- */
+/* the round + in the middle of the bottom bar (Add photos) - the five tabs stay */
+.nav .nav-add { flex: none; width: 58px; max-width: none; height: 58px; margin: -26px 2px 0; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  color: #fff; background: linear-gradient(145deg, #3d8bff, #5b4cf0); box-shadow: 0 6px 18px rgba(61, 90, 240, 0.45), 0 0 0 4px #fff; }
+.nav .nav-add svg { width: 30px; height: 30px; stroke-width: 2.4; }
+.nav .nav-add:active { transform: scale(0.95); }
+/* Home: On This Phone | Cloud Sync */
+.stat2 { display: grid; grid-template-columns: 1fr 1px 1fr; align-items: stretch; margin: 0 0 12px; border-radius: 18px; background: #fff;
+  box-shadow: 0 6px 22px rgba(60, 70, 160, 0.12); overflow: hidden; }
+.stat2 .st-div { background: var(--line); margin: 12px 0; }
+.stat2 .st-half { display: flex; align-items: flex-start; gap: 8px; padding: 12px 8px 12px 12px; min-width: 0; text-align: left; color: var(--text); }
+.stat2 .st-cloud { display: flex; align-items: flex-start; min-width: 0; }
+.stat2 .st-cloud .st-half { flex: 1; padding-right: 2px; }
+.stat2 .st-ico { flex: none; color: var(--accent); margin-top: 1px; }
+.stat2 .st-ico svg { width: 26px; height: 26px; }
+.stat2 .st-txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat2 .st-txt b { font-size: 14.5px; line-height: 1.2; }
+.stat2 .st-txt > span { font-size: 12px; color: var(--muted); line-height: 1.3; }
+.stat2 .st-txt em { font-style: normal; font-size: 12px; font-weight: 700; display: inline-flex; align-items: center; gap: 4px; margin-top: 2px; line-height: 1.25; }
+.stat2 .st-txt em.ok { color: #15803d; }
+.stat2 .st-txt em.wait { color: #b45309; }
+.stat2 .st-txt em.off { color: var(--muted); }
+.stat2 .tick { flex: none; width: 15px; height: 15px; border-radius: 50%; display: inline-grid; place-items: center; font-size: 9px; font-style: normal; color: #fff; background: #16a34a; }
+.stat2 .st-refresh { flex: none; width: 36px; height: 36px; margin: 10px 8px 0 0; border: 1px solid var(--line); color: var(--accent); }
+.stat2 .st-refresh svg { width: 20px; height: 20px; }
+.stat2 .st-refresh.spin svg { animation: stspin 0.9s linear infinite; }
+@keyframes stspin { to { transform: rotate(360deg); } }
+/* the On Phone / Cloud switch (Albums) and the Bright / Night pick (More) */
+.seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; margin: 6px 0; border-radius: 30px; background: #e3e7fb; }
+.seg button { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 8px; border-radius: 26px; font-weight: 700; font-size: 14px; color: #50567c; }
+.seg button svg { width: 18px; height: 18px; flex: none; }
+.seg button.on { background: linear-gradient(90deg, #3d8bff, #5b4cf0); color: #fff; box-shadow: 0 4px 12px rgba(61, 90, 240, 0.3); }
+.look-row { margin-top: 10px; }
+.look-seg { margin: 6px 0 10px; }
+/* Albums (N) with +, sort and grid / list */
+.alb-head { display: flex; align-items: center; gap: 2px; margin: 12px 2px 8px; }
+.alb-head h2 { flex: 1; font-size: 19px; font-weight: 800; }
+.alb-head .icon-btn { width: 38px; height: 38px; color: var(--accent); }
+.alb-head .icon-btn svg { width: 22px; height: 22px; }
+/* the phone / cloud badge on an album (bottom right), and an album with none on the picked side */
+.album-card .wb { position: absolute; right: 7px; bottom: 7px; z-index: 2; display: flex; gap: 4px; pointer-events: none; }
+.album-card .wb i { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; background: rgba(0, 0, 0, 0.35); }
+.album-card .wb i svg { width: 15px; height: 15px; }
+.album-card .wb i.wb-p { color: #4ade80; }
+.album-card .wb i.wb-c { color: #7cc4ff; }
+.album-card.has-wb .meta { padding-right: 34px; }   /* room for one badge */
+.album-card.wb2 .meta { padding-right: 60px; }      /* room for both */
+.album-card.away { opacity: 0.55; }
+/* Your albums as a list */
+.album-grid.as-list { grid-template-columns: 1fr; gap: 8px; }
+.album-grid.as-list .album-card { height: 66px; display: flex; align-items: center; background: #fff; color: var(--text); border: 1px solid var(--line); box-shadow: 0 3px 12px rgba(60, 70, 160, 0.08); }
+.album-grid.as-list .album-card > img, .album-grid.as-list .album-card .ph { position: relative; inset: auto; flex: none; width: 66px; height: 66px; }
+.album-grid.as-list .album-card .ph { background: linear-gradient(160deg, #6a7fd6, #8b6fe0); }
+.album-grid.as-list .album-card.new-album .ph { background: none; }
+.album-grid.as-list .album-card .ph svg { width: 30px; height: 30px; }
+.album-grid.as-list .album-card .meta { position: static; flex: 1; min-width: 0; padding: 0 12px; background: none; }
+.album-grid.as-list .album-card .meta b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-grid.as-list .album-card .meta span { color: var(--muted); }
+.album-grid.as-list .album-card.has-wb .meta, .album-grid.as-list .album-card.wb2 .meta { padding-right: 12px; }
+.album-grid.as-list .album-card .wb { position: static; margin-right: 12px; }
+.album-grid.as-list .album-card .wb i { background: #eef1ff; }
+.album-grid.as-list .album-card .wb i.wb-p { color: #16a34a; }
+.album-grid.as-list .album-card .wb i.wb-c { color: #2f7df5; }
+#where { margin-top: 16px; }   /* the switch over Your albums, clear of the Folders tile */
+/* a 360-wide phone: the Cloud Sync title stays on one line next to the refresh button */
+@media (max-width: 380px) {
+  .stat2 .st-half { gap: 6px; padding-left: 10px; }
+  .stat2 .st-ico svg { width: 20px; height: 20px; }
+  .stat2 .st-txt b { font-size: 13.5px; }
+  .stat2 .st-refresh { width: 32px; height: 32px; margin: 10px 6px 0 0; }
+  .stat2 .st-refresh svg { width: 18px; height: 18px; }
+}

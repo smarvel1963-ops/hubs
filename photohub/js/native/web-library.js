@@ -84,6 +84,7 @@ export async function forgetAll() {
 }
 // HEARTS + YOUR OWN ALBUMS (Scott 11/22) live in lib/mine.js now - shared with the phone app. Same keys on the phone as before.
 import * as mine from '../lib/mine.js';
+import { whereCounts } from '../lib/album-view.js';   // 0.17.0 the Albums page's phone / cloud badges
 const sigOf = (i) => `${i.name}|${i.size}|${i.lastModified}`;
 export function listMyAlbums() {
   const picked = new Set(items.map(sigOf));
@@ -91,7 +92,9 @@ export function listMyAlbums() {
     const m = items.filter((i) => a.members.includes(sigOf(i)));
     const c = mine.cloudItems(a.id, (k) => picked.has(k));   // 11/22: album photos kept in the cloud show from there
     const cloudOnly = Object.values(a.cloud).filter((t) => t > 0).length;
-    return { id: a.id, name: a.name, created: a.created, total: a.members.length + cloudOnly, count: m.length + c.length, cover: m[0] || c[0] || null };
+    // 0.17.0: phone = picked this visit (on this phone), cloud = backed up or put in on another phone (lib/album-view.js whereCounts)
+    return { id: a.id, name: a.name, created: a.created, total: a.members.length + cloudOnly, count: m.length + c.length, cover: m[0] || c[0] || null,
+      phone: m.length, cloud: whereCounts(a, () => false).cloud };
   });
 }
 export const createAlbum = mine.createAlbum, renameAlbum = mine.renameAlbum, deleteAlbum = mine.deleteAlbum, albumName = mine.albumName,
