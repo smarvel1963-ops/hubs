@@ -41,5 +41,17 @@ export async function sendFeedback(version) {
   return true;
 }
 
+/** 0.25.0 the screen stays on while a slideshow plays. Without a way to do it the screen dims as always. */
+let lock = null, want = false;
+export function keepOn(on) {
+  want = on;
+  try {
+    const p = shell();
+    if (isNative()) { if (p) Promise.resolve(p.keepOn({ on })).catch(() => {}); return; }
+    if (on && !lock && navigator.wakeLock) navigator.wakeLock.request('screen').then((l) => { if (want && !lock) { lock = l; l.addEventListener('release', () => { if (lock === l) lock = null; }); } else l.release().catch(() => {}); }).catch(() => {});
+    if (!on && lock) { lock.release().catch(() => {}); lock = null; }
+  } catch (e) { /* the screen may dim */ }
+}
+
 /** Closes the phone app. */
 export async function leaveApp() { const p = shell(); if (p) await p.leave().catch(() => null); }

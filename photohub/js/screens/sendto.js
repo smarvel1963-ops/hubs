@@ -17,6 +17,7 @@ import { pending as vaultPending } from './vault.js';
 import { noteSend, rank } from '../lib/send-use.js';   // 11/27 places ranked by how often you send to them (Scott)
 import { shaOf } from '../lib/album-sync.js';
 import * as account from '../lib/account.js';
+import * as pairs from '../lib/pairs.js';   // 0.25.0 before & after
 
 function toast(text) {
   const t = document.createElement('div');
@@ -53,6 +54,7 @@ export function sendMenu(items, at, opts = {}) {
       <button class="sm-row" role="menuitem" data-new>${icons.plus}<span>New album</span></button>
       ${account.available() && account.current() ? `<button class="sm-row" role="menuitem" data-folder>${icons.folder}<span>Folder...</span></button>` : ''}
       ${toVault.length ? `<button class="sm-row" role="menuitem" data-vault>${icons.lock}<span>Private Vault${toVault.length < items.length ? ` (${toVault.length} of ${items.length})` : ''}</span></button>` : ''}
+      ${items.length === 2 && !items.some((x) => x.type === 'video') ? `<button class="sm-row" role="menuitem" data-pair>${icons.copies}<span>Before &amp; after</span></button>` : ''}
       ${opts.onSelectMore ? `<button class="sm-row" role="menuitem" data-sel>${icons.check}<span>Select more</span></button>` : ''}
     </div>`;
   document.body.appendChild(back);
@@ -106,6 +108,11 @@ export function sendMenu(items, at, opts = {}) {
         toast(`${n} sent to "${to.p.split('/').pop()}"${backed.length < items.length ? ` - ${items.length - backed.length} not backed up yet` : ''}`);
         if (opts.done) opts.done(null);
       } catch (er) { toast(er.message || String(er)); }
+      return;
+    }
+    if (e.target.closest('[data-pair]')) {   // 0.25.0 these two, with a slider between them
+      done(); const p = pairs.add(items[0], items[1]);
+      if (p) location.hash = `#pairs?id=${encodeURIComponent(p.id)}`; else toast(pairs.why() === 'full' ? 'No room for another pair - take one apart first' : 'Pick two different photos');
       return;
     }
     if (e.target.closest('[data-sel]')) { done(); opts.onSelectMore(); }

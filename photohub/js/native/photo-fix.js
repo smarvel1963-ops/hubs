@@ -74,6 +74,47 @@ async function fileOf(item) {
 /** How the phone side finds the photo: its number, or its name in the cloud. */
 const which = (item) => (item.cloud ? { sha256: item.sha256, name: item.name || '', date: Number(item.date) || 0, size: Number(item.size) || 0, cloudUrl: cloudBase() } : { id: String(item.id) });
 
+/** 0.25.0 BEFORE & AFTER: can this photo go on the one picture? On the phone, or only in the cloud; a picked photo of the web version. */
+export const canPair = (item) => canFix(item);
+/** Both photos on ONE new picture (a new photo; the two stay as they are). layout = lib/pairs.js sheet. -> { saved, name, folder, item, file } */
+export async function savePair(before, after, layout) {
+  const size = (pv) => ({ w: pv.fullWidth, h: pv.fullHeight });
+  if (isNative()) {
+    const p = plugin(), inf = await info();
+    if (!p || !inf || !inf.pair) throw err('NO_PLUGIN', 'Update Photo Hub to save it as one picture');
+    try {
+    const a = await p.preview({ ...which(before), max: 256 }), b = await p.preview({ ...which(after), max: 256 });   // the upright sizes (and a cloud photo comes in)
+    const s = layout({ w: Number(a.width), h: Number(a.height) }, { w: Number(b.width), h: Number(b.height) });
+    if (!s) throw err('UNREADABLE', 'One of these photos could not be read');
+    const r = await p.pair({ a: which(before), b: which(after), width: s.width, height: s.height, label: s.label, parts: s.parts });
+    const [copy] = r && r.id ? await getItems([String(r.id)]) : [];
+    return { ...r, item: copy || null };
+    } finally { release(); }   // the small copies, and a photo that came in from the cloud
+  }
+  const imgs = [];
+  for (const it of [before, after]) {
+    const f = await fileOf(it); if (!f) throw err('NOFILE', 'Pick both photos again first');
+    const url = URL.createObjectURL(f); try { imgs.push(await loadImg(url)); } finally { URL.revokeObjectURL(url); }
+  }
+  const s = layout({ w: imgs[0].naturalWidth, h: imgs[0].naturalHeight }, { w: imgs[1].naturalWidth, h: imgs[1].naturalHeight });
+  if (!s) throw err('UNREADABLE', 'One of these photos could not be read');
+  const c = canvasOf(s.width, s.height), x = ctxOf(c);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, s.width, s.height); x.imageSmoothingQuality = 'high';
+  s.parts.forEach((p, i) => {
+    x.drawImage(imgs[i], p.x, p.y, p.w, p.h);
+    const t = i ? 'After' : 'Before', u = s.label; x.font = `700 ${u}px sans-serif`; x.textBaseline = 'middle';
+    const w = x.measureText(t).width + u * 1.2, m = Math.round(u * 0.6);
+    x.fillStyle = 'rgba(0,0,0,0.6)'; x.beginPath(); if (x.roundRect) x.roundRect(p.x + m, p.y + m, w, u * 1.7, u * 0.4); else x.rect(p.x + m, p.y + m, w, u * 1.7); x.fill();
+    x.fillStyle = '#fff'; x.fillText(t, p.x + m + u * 0.6, p.y + m + u * 0.88);
+  });
+  const blob = await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(err('FAILED', 'Could not make the picture'))), 'image/jpeg', 0.92));
+  const name = F.pairName(after.name), file = new File([blob], name, { type: 'image/jpeg', lastModified: Number(after.date) || Date.now() });
+  c.width = c.height = 1; release();
+  await web.addFiles([file]);
+  const all = (await web.listMedia({ offset: 0, limit: 100000 })).items || [];
+  return { saved: true, name, folder: '', item: all.find((i) => i.name === name && i.size === file.size && i.lastModified === file.lastModified) || null, file };
+}
+
 /** The small upright copy the fix is worked out on. -> { canvas, data (ImageData), fullWidth, fullHeight, name, modified } */
 export async function loadPreview(item) {
   let url, revoke = false, fullW = 0, fullH = 0, name = item.name || '', modified = Number(item.dateModified) || 0;

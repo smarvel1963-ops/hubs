@@ -14,6 +14,7 @@ import * as cloudList from './cloud-list.js';
 import * as marks from './backup-marks.js';
 import { isHearted, heartKeys, moveHearts } from './mine.js';
 import { taggedKeys, moveTags } from './tags.js';
+import { pairKeys, movePairs } from './pairs.js';   // 0.25.0
 import { forgottenByCloud } from './cloud-images.js';
 
 const CHECK_MS = 4000;      // looked at the phone this short ago: not asked again
@@ -112,11 +113,11 @@ function carry(have) {
   try { was = JSON.parse(localStorage.getItem(CARRIED)) || {}; } catch (e) { /* none yet */ }
   const moves = [], left = new Set(), best = new Map();
   for (const [id, sha] of Object.entries(was)) if (have.has(id)) { moves.push([`c:${sha}`, `n:${id}`]); delete was[id]; }
-  for (const k of [...heartKeys(), ...taggedKeys()]) if (k.startsWith('n:') && !have.has(k.slice(2))) left.add(k.slice(2));
+  for (const k of [...heartKeys(), ...taggedKeys(), ...pairKeys()]) if (k.startsWith('n:') && !have.has(k.slice(2))) left.add(k.slice(2));
   if (left.size) for (const [id, sec, sha] of marks.rows()) { const i = String(id); if (left.has(i) && cloudList.find(sha) && !(best.has(i) && best.get(i)[0] >= sec)) best.set(i, [sec, sha]); }
   for (const [id, [, sha]] of best) { moves.push([`n:${id}`, `c:${sha}`]); was[id] = sha; }
   if (!moves.length) return;
-  moveHearts(moves); moveTags(moves);
+  moveHearts(moves); moveTags(moves); movePairs(moves);
   try { localStorage.setItem(CARRIED, JSON.stringify(was)); } catch (e) { /* private mode */ }
 }
 /** What is in memory now (never waits): for screens that only want to know if an item is still there. */

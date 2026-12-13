@@ -221,6 +221,7 @@ h1, h2, h3 { margin: 0; }
 /* 0.6.0 select many */
 .cell { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }   /* a long press selects - no image menu */
 .cell img { -webkit-user-drag: none; pointer-events: none; }
+.selecting, .picking { padding-bottom: 190px; }   /* 0.25.0: room under the last photos, so the bar never lies over the ones you want to tap */
 .selecting .cell img, .selecting .tl-cell img { transition: transform 0.12s; }
 /* 0.9.0 (Scott 11/28 "be able to see what pics you have highlighted"): while picking, every photo shows an empty circle (tap to pick);
    a picked one gets a thick blue frame, shrinks a little and fills its circle with a check - folder grids and the Gallery alike */
@@ -263,7 +264,7 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .empty b { display: block; color: var(--text); font-size: 17px; margin-bottom: 6px; }
 /* 0.24.0: the viewer and Fix are black in both looks: their messages were dark blue on black */
 .viewer .empty, .fixer .empty, .viewer .loading, .fixer .loading { color: #cfd8f5; }
-.viewer .empty b, .fixer .empty b { color: #fff; }
+.viewer .empty b, .fixer .empty b, .slideshow .empty b { color: #fff; }
 .banner { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(245, 185, 66, 0.12); border: 1px solid rgba(245, 185, 66, 0.35); font-size: 13px; margin: 6px 0; }
 .banner button { color: var(--warn); font-weight: 700; flex: none; }
 .loading { text-align: center; color: var(--muted); padding: 18px; font-size: 13px; }
@@ -286,6 +287,21 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .viewer .vtags span { margin-right: 10px; }
 .viewer .vlike { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.08); color: #fff; font-size: 13px; font-weight: 600; }
 .viewer .vlike svg { width: 15px; height: 15px; }
+.pair-list { display: grid; gap: 8px; margin-top: 12px; }
+.pair-pics { display: flex; gap: 2px; width: 96px; height: 64px; flex: none; border-radius: 10px; overflow: hidden; background: var(--line); }
+#body a.ghost-btn { display: block; text-align: center; margin-top: 8px; }
+.pair-pics img { width: 47px; height: 64px; object-fit: cover; opacity: 0; transition: opacity 0.2s; }
+.pair-pics img.ready { opacity: 1; }
+.ba { position: relative; width: 100%; max-width: calc(64vh * var(--shape, 1)); margin: 4px auto 0; aspect-ratio: var(--shape, 1); border-radius: 16px; overflow: hidden; background: #0b1020; }
+.ba img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.ba .ba-before { clip-path: inset(0 calc(100% - var(--at)) 0 0); }
+.ba .ba-line { position: absolute; top: 0; bottom: 0; left: var(--at); width: 3px; margin-left: -1.5px; background: #fff; box-shadow: 0 0 6px rgba(0, 0, 0, 0.6); pointer-events: none; }
+.ba .ba-line::after { content: "\2194"; position: absolute; top: 50%; left: 50%; width: 40px; height: 40px; margin: -20px 0 0 -20px; border-radius: 50%; background: #fff; color: #17305e; font: 700 22px/40px sans-serif; text-align: center; }
+.ba .ba-l, .ba .ba-r { position: absolute; top: 10px; padding: 4px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 13px; font-weight: 700; pointer-events: none; }
+.ba .ba-l { left: 10px; } .ba .ba-r { right: 10px; }
+.ba input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; touch-action: pan-y; }
+.ba:focus-within { outline: 3px solid #3d8bff; }
+.ba-when { text-align: center; }
 .alike-top { display: flex; align-items: center; gap: 12px; }
 .alike-top .cell { width: 72px; height: 72px; flex: none; border-radius: 12px; overflow: hidden; }
 .alike-top .txt { display: flex; flex-direction: column; gap: 3px; }
@@ -447,6 +463,31 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .fpick .sm-row:active, .fpick .sm-row:hover { background: rgba(255, 255, 255, 0.08); }
 .fpick .sm-row svg { width: 20px; height: 20px; flex: none; }
 /* 0.16.0 FIX (AI Projects f91198ed): the photo viewer's Fix screen - above the viewer (40), below sheets (50) and toasts (60) */
+.slideshow { position: fixed; inset: 0; z-index: 46; background: #000; color: #fff; overflow: hidden; outline: none; user-select: none; -webkit-user-select: none; }
+.slideshow .sl-stage { position: absolute; inset: 0; display: grid; place-items: center; }
+.slideshow .sl-pic { position: absolute; inset: 0; opacity: 0; transition: opacity 0.9s ease; }
+.slideshow .sl-pic.in { opacity: 1; }
+.slideshow .sl-pic.still { transition: none; }
+.slideshow .sl-pic img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.slideshow .sl-pic.m0 img { animation: ssIn var(--t, 6s) linear both; }
+.slideshow .sl-pic.m1 img { animation: ssOut var(--t, 6s) linear both; }
+.slideshow .sl-pic.m2 img { animation: ssIn var(--t, 6s) linear both; transform-origin: 30% 40%; }
+.slideshow .sl-pic.m3 img { animation: ssOut var(--t, 6s) linear both; transform-origin: 70% 60%; }
+@keyframes ssIn { from { transform: scale(1); } to { transform: scale(1.07); } }
+@keyframes ssOut { from { transform: scale(1.07); } to { transform: scale(1); } }
+.slideshow .sl-top, .slideshow .sl-bar, .slideshow .sl-cap { position: absolute; left: 0; right: 0; transition: opacity 0.3s; }
+.slideshow .sl-top { top: 0; display: flex; align-items: center; gap: 10px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 14px 22px 8px; background: linear-gradient(rgba(0, 0, 0, 0.65), transparent); }
+.slideshow .sl-top b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slideshow .sl-top span { font-size: 13px; opacity: 0.85; }
+.slideshow .sl-top .icon-btn { background: rgba(255, 255, 255, 0.16); color: #fff; }
+.slideshow .sl-bar { bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 26px 10px calc(env(safe-area-inset-bottom, 0px) + 14px); background: linear-gradient(transparent, rgba(0, 0, 0, 0.7)); }
+.slideshow .sl-bar .pill-btn { background: rgba(255, 255, 255, 0.18); color: #fff; min-height: 44px; }
+.slideshow .sl-bar svg { width: 18px; height: 18px; }
+.slideshow .sl-flip { display: inline-grid; transform: scaleX(-1); }
+.slideshow .sl-cap { bottom: calc(env(safe-area-inset-bottom, 0px) + 84px); text-align: center; font-size: 14px; text-shadow: 0 1px 4px #000; pointer-events: none; }
+.slideshow.bare .sl-top, .slideshow.bare .sl-bar { opacity: 0; pointer-events: none; }
+.slideshow.bare .sl-cap { bottom: calc(env(safe-area-inset-bottom, 0px) + 18px); }
+.slideshow .empty, .slideshow .loading { color: #fff; }
 .fixer { position: fixed; inset: 0; z-index: 45; background: #000; display: flex; flex-direction: column; color: #fff; }
 .fixer .fx-top { display: flex; align-items: center; gap: 8px; padding: calc(env(safe-area-inset-top, 0px) + 8px) 10px 8px; }
 .fixer .fx-top h2 { display: flex; align-items: center; gap: 6px; font-size: 18px; margin: 0; }

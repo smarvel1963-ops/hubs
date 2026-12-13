@@ -178,6 +178,9 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .c2-amt { color: var(--muted); font-size: 13px; font-weight: 600; }
 .c2-bar { height: 12px; border-radius: 8px; background: #e3e7f7; overflow: hidden; }
 .c2-bar i { display: block; height: 100%; border-radius: 8px; background: linear-gradient(90deg, #2f7df5, #5b4cf0); }
+.sp-big { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.sp-big span { font-size: 13px; color: var(--muted); }
+.sp-big b { font-size: 26px; font-weight: 800; }
 .c2-clean { display: flex; align-items: center; gap: 12px; background: linear-gradient(120deg, #f2efff, #ffffff); }
 .c2-clean .c2-txt b { font-size: 17px; }
 .c2-clean .c2-txt span { color: var(--muted); font-size: 13px; }

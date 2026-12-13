@@ -45,10 +45,13 @@ import * as groups from '../lib/groups.js';   // 0.20.0 groups that fill themsel
 import * as fill from '../lib/fill.js';       // 0.20.0 albums that fill themselves
 import { canFixVideo, openFixVideo } from './fix-video.js';   // 0.22.0 Fix for a video: light, color, turn - a new copy
 import * as looks from '../native/looks.js';   // 0.24.0 photos like this one
+import * as pairs from '../lib/pairs.js';   // 0.25.0 before & after
+import { openSlideshow } from './slideshow.js';   // 0.25.0
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
 const BLOCK = 48;           // cells in one block (12 rows of 4)
+const SHOW_MAX = 2000;      // 0.25.0 photos in one slideshow
 const KEEP_PX = 2500;       // a block this far from the screen is emptied (its height stays)
 
 export async function render(root, params, ctx) {
@@ -73,6 +76,7 @@ export async function render(root, params, ctx) {
     root.innerHTML = `<div class="empty"><div class="ico">${icons.cake}</div><b>This day is not here any more</b>The birthday may have been taken off.<button class="primary-btn" data-go="#events">Events</button></div>`;
     return () => {};
   }
+  const pairing = params.pair === '1';   // 0.25.0 picking the two photos of a before & after pair
   const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !dayIs && !group && !findText;   // 0.19.0 the one library
   const title = (into && `Pick photos for ${albumName(into)}`) || (group && group.name) || (albumId && albumName(albumId)) || (dayIs && special.titleOf(dayIs)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
   const access = ctx.access;
@@ -80,10 +84,10 @@ export async function render(root, params, ctx) {
   root.innerHTML = `<div class="screen">
     <div class="subbar">
       <button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
-      <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}${dayIs && dayIs.startsWith('b:') ? '<button class="pill-btn" id="bdayEdit">Edit</button>' : ''}
+      <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="icon-btn" id="show" aria-label="Slideshow" hidden>${icons.play}</button><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}${dayIs && dayIs.startsWith('b:') ? '<button class="pill-btn" id="bdayEdit">Edit</button>' : ''}
     </div>
     ${into ? `<input class="text-in" id="intoFind" type="text" enterkeyhint="search" autocomplete="off" placeholder="Narrow them - a place, a day, a thing" value="${esc(findText ? findText.split('\n').join(' ') : '')}">` : ''}
-    ${dayIs ? '<div class="chips" id="years"></div>' : ''}${bucketId || albumId || placeKey || tagKey || tripId || dayIs || findText || month || group || into ? '' : `<div class="chips">
+    ${dayIs ? '<div class="chips" id="years"></div>' : ''}${bucketId || albumId || placeKey || tagKey || tripId || dayIs || findText || month || group || into || pairing ? '' : `<div class="chips">
       <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
       <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
       <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
@@ -96,7 +100,7 @@ export async function render(root, params, ctx) {
     <div id="status"></div>
     <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
       <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
-      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : group ? '<button class="pill-btn" id="selNot">Does not belong</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">${into ? 'Add' : 'Send to'}</button></div>
+      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : group ? '<button class="pill-btn" id="selNot">Does not belong</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">${pairing ? 'Make the pair' : into ? 'Add' : 'Send to'}</button></div>
   </div>`;
 
   const list = root.querySelector('#list');
@@ -316,15 +320,26 @@ export async function render(root, params, ctx) {
     return loadMore();
   }
 
+  const pageAt = (off) => (placeKey ? placePage(off) : tripId ? tripPage(off) : eventId ? eventPage(off) : petKind ? petPage(off) : personId ? personPage(off) : dayIs ? dayPage(off) : group ? groupPage(off) : tagKey ? tagPage(off) : findText ? findPage(off) : whole ? libPage(off) : listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset: off, limit: PAGE }));
+  // 0.25.0 SLIDESHOW: this list's photos, up to SHOW_MAX of them (the newest, shown oldest first)
+  async function everyItem() {
+    const out = order.slice();
+    for (let off = offset, more = hasMore; more && out.length < SHOW_MAX && alive;) { const r = await pageAt(off).catch(() => null); if (!r) break; out.push(...r.items); off = r.offset + r.items.length; more = r.hasMore && r.items.length > 0; }
+    return out.slice(0, SHOW_MAX);
+  }
+  root.querySelector('#show').addEventListener('click', () => { setSelecting(false); openSlideshow(everyItem(), { title: `${root.querySelector('.subbar h1').textContent}${howMany > SHOW_MAX ? ` - the newest ${formatCount(SHOW_MAX)}` : ''}` }); });
+  let howMany = 0;
+
   async function loadMore() {
     if (loading || !hasMore || !alive) return;
     loading = true;
     status.innerHTML = '<div class="loading">Loading photos...</div>';
     try {
-      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : dayIs ? await dayPage(offset) : group ? await groupPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : whole ? await libPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
+      const r = await pageAt(offset);
       if (!alive) return;
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;
+      howMany = r.total;
       root.querySelector('#count').textContent = `${formatCount(r.total)} ${r.total === 1 ? 'item' : 'items'}`;
       if (findText && offset === 0 && !r.items.length) {
         list.innerHTML = '';   // 0.19.0 the bar above says which part had no match
@@ -332,6 +347,7 @@ export async function render(root, params, ctx) {
         list.innerHTML = `<div class="empty"><div class="ico">${icons.image}</div><b>Nothing here yet</b>${group ? 'Photo Hub has not found any yet.' : tagKey ? 'Open any photo and tap Tags to add this tag.' : albumId ? 'Hold any photo and send it here - or open it and tap "Add to album".' : fav ? (access.web ? 'Open a photo and tap the heart - it stays on your phone.' : 'Heart a photo in your phone\'s gallery and it shows up here.') : 'No photos or videos on this phone match.'}</div>`;
       } else {
         appendItems(r.items);
+        if (!into && !pairing && type !== 'video') root.querySelector('#show').hidden = order.filter((x) => x.type !== 'video').length < 2;
       }
       status.innerHTML = '';
     } catch (e) {
@@ -359,7 +375,7 @@ export async function render(root, params, ctx) {
   const selbar = root.querySelector('#selbar');
   function paintSel() {
     root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
-    root.querySelector('#selSend').disabled = !picked.size;
+    root.querySelector('#selSend').disabled = pairing ? picked.size !== 2 : !picked.size;
     for (const id of ['#selNot', '#selOut', '#selTag', '#selUntag', '#selShare', '#selDel']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
     // 0.9.0 (Scott 11/28 "be able to see what pics you have highlighted"): every picked photo in a strip above the bar; tap one to take it out
     paintStrip(root.querySelector('#selStrip'), selecting ? [...picked].map((id) => byId.get(id)) : [], (id) => {
@@ -379,6 +395,7 @@ export async function render(root, params, ctx) {
   function toggleCell(cell) {
     const id = cell.dataset.id;
     if (picked.has(id)) picked.delete(id); else picked.add(id);
+    if (pairing && picked.size > 2) { const [first] = picked; picked.delete(first); list.querySelector(`.cell[data-id="${CSS.escape(first)}"]`)?.classList.remove('sel'); }   // a third takes the first one's place
     cell.classList.toggle('sel', picked.has(id));
     paintSel();
   }
@@ -421,7 +438,8 @@ export async function render(root, params, ctx) {
       from: albumId ? { album: albumId } : null, drop: (it) => dropCell(it) });
   });
   root.querySelector('#selBtn').addEventListener('click', () => setSelecting(!selecting));
-  root.querySelector('#selX').addEventListener('click', () => { if (into) { ctx.go(`#photos?type=all&album=${encodeURIComponent(into)}`); return; } setSelecting(false); });
+  if (pairing) { setSelecting(true); for (const id of ['#selShare', '#selTag', '#selDel', '#selAll', '#selBtn']) root.querySelector(id).hidden = true; }
+  root.querySelector('#selX').addEventListener('click', () => { if (pairing) { history.back(); return; } if (into) { ctx.go(`#photos?type=all&album=${encodeURIComponent(into)}`); return; } setSelecting(false); });
   root.querySelector('#selAll').addEventListener('click', () => {
     for (const it of order) picked.add(String(it.id));   // every photo loaded so far (as before 0.19.0), also the ones far from the screen
     list.querySelectorAll('.cell').forEach((c) => c.classList.add('sel'));
@@ -449,6 +467,7 @@ export async function render(root, params, ctx) {
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
   // It took the place of "Add to album" (its albums are all in this menu).
   root.querySelector('#selSend').addEventListener('click', (e) => {
+    if (pairing) { const [a, b] = pickedItems(), p = a && b ? pairs.add(a, b) : null; if (p) { history.replaceState(null, '', `#pairs?id=${encodeURIComponent(p.id)}`); ctx.rerender(); } else note(pairs.why() === 'full' ? 'No room for another pair - take one apart first' : 'Pick two photos'); return; }
     if (into) {   // 0.20.0 into the album being filled; stay here, so more can be found and added
       const n = addManyToAlbum(into, pickedItems());
       if (lastAddFull()) { note(NO_ROOM); return; }
@@ -526,7 +545,7 @@ export async function render(root, params, ctx) {
       const more = now.length - lib.length, el = root.querySelector('#libNew') || document.createElement('div');
       el.id = 'libNew'; el.className = 'banner';
       el.innerHTML = `<span style="flex:1">${more > 0 ? `${formatCount(more)} more ${more === 1 ? 'photo is' : 'photos are'} here from your cloud.` : 'Your photos changed.'}</span><button>Show</button>`;
-      el.querySelector('button').addEventListener('click', () => { el.remove(); setSelecting(false); window.scrollTo(0, 0); startOver(); });
+      el.querySelector('button').addEventListener('click', () => { el.remove(); setSelecting(false); if (pairing) setSelecting(true); window.scrollTo(0, 0); startOver(); });
       root.querySelector('#banner').appendChild(el);
     }, 300);
   }) : null;

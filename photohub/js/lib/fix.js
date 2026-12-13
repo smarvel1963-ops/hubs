@@ -397,6 +397,8 @@ export function fixedName(name) {
   base = base.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_').trim().slice(0, 80).trim();
   return (base || 'photo') + '_fixed.jpg';
 }
+/** 0.25.0 the one picture of a before & after pair: "IMG_1234.jpg" -> "IMG_1234_before_after.jpg" (= FixCore.pairName). */
+export const pairName = (name) => fixedName(name).replace(/_fixed\.jpg$/, '_before_after.jpg');
 /** A copy Photo Hub fixed (IMG_1234_fixed.jpg, or Android's IMG_1234_fixed (1).jpg) - Duplicate Cleanup never ticks one for you. */
 export function isFixedCopy(name) { return /_fixed(?: \(\d+\))?\.jpe?g$/i.test(String(name || '')); }
 

@@ -102,7 +102,8 @@ export async function render(root, params, ctx) {
       <p class="note" id="pcMsg"></p>
     </section>
 
-    ${cleanup.available() ? `<section class="card c2-clean">
+    ${cleanup.available() ? `<section class="card sp-card" id="spaceCard" hidden></section>
+    <section class="card c2-clean">
       <span class="c2-ico">${icons.broom}</span><div class="c2-txt"><b>Device Cleanup</b><span>Free up phone space - only photos checked in your cloud</span></div>
       <button class="pill-btn" data-go="#cleanup">Clean Up ${icons.chevron}</button>
     </section>
@@ -342,7 +343,7 @@ export async function render(root, params, ctx) {
     const line = root.querySelector('#remLine'), btn = root.querySelector('#forget');
     if (!alive || !line) return;
     line.textContent = r.count ? `Remembered on this phone: ${formatCount(r.count)} small ${r.count === 1 ? 'copy' : 'copies'} · ${formatBytes(r.bytes)}. Full size comes back when you pick a photo again.` : 'Photos you pick are remembered here as small copies, so they are waiting next time.';
-    if (r.count) { btn.hidden = false; btn.onclick = async () => { if (!confirm('Forget the photos Photo Hub remembers on this phone? Your hearts, albums, vault and cloud backups stay.')) return; await forgetAll(); await viewed.forget(); ctx.setAccess(await ctx.refreshAccess()); ctx.rerender(); }; }
+    if (r.count) { btn.hidden = false; btn.onclick = async () => { if (!confirm('Forget the photos Photo Hub remembers on this phone? Your hearts, albums, before & after pairs, vault and cloud backups stay.')) return; await forgetAll(); await viewed.forget(); ctx.setAccess(await ctx.refreshAccess()); ctx.rerender(); }; }
   }).catch(() => {});
   vs.hasCode().then((h) => { const n = root.querySelector('#vaultLine'); if (alive && n) n.textContent = !h ? 'Set your code' : vs.isOpen() ? 'Open now - Lock is inside' : 'Locked & private'; }).catch(() => {});   // 11/26 once a session
   if (canRead(ctx.access)) listMedia({ type: 'all', favoritesOnly: true, limit: 3, offset: 0 }).then(async (f) => {
@@ -399,6 +400,18 @@ export async function render(root, params, ctx) {
         : k === 'blurry' && Number(c.checked) < Number(c.images) ? 'Photo Hub checks your photos, mostly while the phone charges' : 'None right now';
     }
   }).catch(() => { if (alive) rvOpen(); });
+  // 0.25.0 ONE NUMBER (Scott 12/12): all the space that can come back, every photo counted once. No card when there is nothing, or no way to move it
+  if (canRead(ctx.access) && cleanup.available()) cleanup.spaceBack().then((s) => {
+    const box = root.querySelector('#spaceCard');
+    if (!alive || !box || !s || !s.trashSupported || !(Number(s.n) > 0)) return;
+    const part = (k, go, title) => { const o = s[k] || {}, n = Number(o.n) || 0; return n ? `<button class="row sp-row" ${go}><span class="txt"><b>${title}</b><span>${formatCount(n)} · ${esc(formatBytes(Number(o.bytes) || 0))}</span></span>${icons.chevron}</button>` : ''; };
+    box.innerHTML = `<div class="sp-big"><span>Space you can get back</span><b>about ${esc(formatBytes(Number(s.bytes) || 0))}</b></div>
+      ${part('safe', 'data-go="#cleanup"', 'Backed up - checked again before anything goes')}${part('copies', 'data-go="#copies"', 'The same photo saved twice')}${part('look', 'data-look', 'Worth a look: the lists below')}
+      <p class="note">Each photo is counted once. Some of these may not be backed up yet - the lists say which. Nothing goes until you pick it, and Android asks first. What you move sits in the phone's trash for about 30 days, and the space is really free when that empties.${s.needsLocation ? ' Open Device Cleanup once, and the photos that are safe in your cloud are counted too.' : ''}</p>`;
+    box.hidden = false;
+    const look = box.querySelector('[data-look]');
+    if (look) look.addEventListener('click', () => { const c = root.querySelector('.rv-card'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  }).catch(() => {});
 
   if (canRead(ctx.access)) {
     getLibrarySummary().then((s) => {

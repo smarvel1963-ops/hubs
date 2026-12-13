@@ -27,6 +27,7 @@ import * as trips from './trips.js';
 import * as special from './special-days.js';
 import * as viewed from './viewed.js';
 import * as library from './library.js';
+import * as pairs from './pairs.js';
 import * as account from './account.js';
 
 const { norm } = search;
@@ -132,7 +133,7 @@ async function one(part, k, all) {
     case 'fav': return { test: (it) => library.isFav(it) || it.favorite === true };
     case 'where': return { test: (it) => (part.id === 'cloud') === !!it.cloud };
     case 'color': return { soft: true, test: () => true, note: `Photo Hub can't search by color yet, so "${part.label}" was left out.` };
-    case 'pair': return { soft: true, test: () => true, note: 'Photo Hub can\'t match "before" and "after" photos with each other yet. These are the photos for the rest of what you typed.' };
+    case 'pair': return { soft: true, test: () => true, note: `${pairs.list().length ? 'Your before & after pairs are in Albums, under Before & after.' : 'To put a before and an after photo side by side, open Albums, then Before & after.'} These are the photos for the rest of what you typed.` };
     case 'unseen': {
       const at = await viewed.reader(), since = viewed.since(), cut = Date.now() - part.days * DAY;
       const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });

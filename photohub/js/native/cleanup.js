@@ -7,6 +7,7 @@ import { isNative } from './media-library.js';
 import { cloudBase } from '../backup/cloud-target.js';
 import * as mine from '../lib/mine.js';
 import * as tags from '../lib/tags.js';
+import { pairKeys } from '../lib/pairs.js';   // 0.25.0 a photo in a before & after pair is one you keep
 
 const cap = () => globalThis.Capacitor;
 function plugin() {
@@ -24,9 +25,9 @@ export const available = () => !!plugin();
 const keys = (list, pre) => { const out = new Set(); for (const k of list) if (String(k).startsWith(pre)) out.add(String(k).slice(pre.length)); return [...out]; };
 
 /** Phone ids you keep on purpose: hearts, album photos, tagged photos (Duplicate Cleanup: which copy stays). */
-export function keptIds() { return keys([...mine.keptKeys(), ...tags.taggedKeys()], 'n:'); }
+export function keptIds() { return keys([...mine.keptKeys(), ...tags.taggedKeys(), ...pairKeys()], 'n:'); }
 /** Cloud photos you hearted, tagged or put in an album (their SHA-256, e.g. added on another phone): a phone photo with that backup stays. */
-export function keptShas() { return keys([...mine.keptKeys(), ...tags.taggedKeys()], 'c:'); }
+export function keptShas() { return keys([...mine.keptKeys(), ...tags.taggedKeys(), ...pairKeys()], 'c:'); }
 /** Free Up Phone Space: only hearted ("Keep on phone") and tagged photos stay - and an album photo whose cloud copy the album doesn't know yet. */
 export function keepOnPhoneIds() { return keys([...mine.heartKeys(), ...tags.taggedKeys(), ...mine.albumKeysWithoutCloud()], 'n:'); }
 export function keepOnPhoneShas() { return keys([...mine.heartKeys(), ...tags.taggedKeys()], 'c:'); }
@@ -76,6 +77,9 @@ export const REVIEW_KINDS = ['screens', 'downloads', 'bigvideos', 'blurry'];
 export async function review(kind) { return plugin().review({ kind, keptIds: keptIds(), keptShas: keptShas() }); }
 /** -> { screens: { n, bytes }, downloads, bigvideos, blurry, checked, images, trashSupported } */
 export async function reviewCounts() { return plugin().reviewCounts({ keptIds: keptIds(), keptShas: keptShas() }); }
+/** 0.25.0 ONE NUMBER (Scott 12/12): all the space that can come back, each photo counted once -> { n, bytes, safe: { n, bytes }, copies, look,
+ *  needsLocation, trashSupported }. safe = Device Cleanup would offer it, copies = saved twice, look = the lists you look through yourself. */
+export async function spaceBack() { return plugin().spaceBack({ keepDays: KEEP_DAYS, phoneIds: keepOnPhoneIds(), phoneShas: keepOnPhoneShas(), keptIds: keptIds(), keptShas: keptShas() }); }
 /** Only ids from the last review() list, still the same file version and not a favorite; Android asks first. -> { moved, count } */
 export async function trashReviewed(ids) { return plugin().trash({ ids: ids.map(String), reason: 'review' }); }
 export async function restore(ids) { return plugin().restore({ ids: ids.map(String) }); }

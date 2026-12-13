@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.25.0': ['Before and after: pick two photos of the same thing - the yard, a car, a room you painted - and slide between them. You can also save both on one new picture to send. Your two photos stay as they are. It is on the Albums page.',
+    'Slideshow: tap Slideshow on an album, a place, a trip or any other set of photos. Oldest first, as slow or as fast as you like. The screen stays on.',
+    'Phone app: one number for the space you can get back, on the Cloud page. Every photo is counted once, and nothing goes until you pick it.'],
   '0.24.0': ['Places has a map now. A dot for every town, bigger where you took more photos. Drag it, zoom in, and tap a dot to see those photos. Photos that are only in your cloud are on it too.',
     'Phone app: Photos like this one. Open a photo and tap it, and the ones that look most like it show, best first.',
     'Phone app: name it once. Found your car, your boat or your house that way? Tap the photos that show it and give it a name. Search knows the name, an album can fill itself with it, and the Organizer asks about other photos that look like it.',

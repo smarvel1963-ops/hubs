@@ -254,6 +254,15 @@ export async function smallCopyOf(item) {
   return new Blob([b], { type: 'image/jpeg' });
 }
 
+/** 0.25.0 One phone photo as a 1,024 px picture made by the phone ('' = it can't): for kinds of photos the app can't open itself, and for very big ones. */
+export async function bigThumbUrl(item) {
+  if (!item || item.cloud || item.web) return '';
+  try {
+    const map = (await lib().getThumbnails({ items: [{ id: item.id, type: item.type, dateModified: item.dateModified || 0, orientation: item.orientation || 0 }], size: 1024 })).thumbnails || {};
+    return map[item.id] ? cap().convertFileSrc(map[item.id]) : '';
+  } catch (e) { return ''; }
+}
+
 async function flush() {
   timer = null;
   const batch = pending.splice(0, BATCH);
