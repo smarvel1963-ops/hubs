@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.21.0': ['Phone app: Papers & Files, in the Organizer. Pick the folder where your papers are. Photo Hub reads them on your phone and suggests a folder for each one - receipts, bills, medical, car, home, manuals - and says why.',
+    'Nothing moves until you tap OK, and Undo puts it back. Photo Hub sees only the folder you pick, reads it on your phone and deletes nothing.',
+    'Looking for one? While papers are still to sort, find one by a word that is in it.'],
   '0.20.0': ['New: the Organizer, on Home. It says how many photos are not organized yet and suggests a place for them, with the reason. Say OK to one group or to all the ticked ones. Nothing moves until you do, and Undo puts it back.',
     'Albums that fill themselves: hold the round + and type what you want in there - a vacation, a car, a person, a holiday. The photos that fit show as you type. Untick any, then save.',
     'Keep adding new ones: later photos that fit go into that album by themselves when Photo Hub is sure. The others wait for your OK. One you take out never comes back by itself.',

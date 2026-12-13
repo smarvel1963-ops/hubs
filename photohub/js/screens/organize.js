@@ -10,6 +10,7 @@ import { thumbnailUrl } from '../native/media-library.js';
 import { formatCount } from '../lib/timeline.js';
 import * as sorting from '../lib/sort.js';
 import { suggestAll } from '../lib/suggest.js';
+import * as papers from '../native/papers.js';
 import * as groups from '../lib/groups.js';
 import * as fill from '../lib/fill.js';
 import * as library from '../lib/library.js';
@@ -32,7 +33,7 @@ export async function render(root, params, ctx) {
     <div class="subbar"><button class="icon-btn" id="back" aria-label="Back">${icons.back}</button><h1>Organizer</h1></div>
     <div id="undoBar"></div>
     <section class="card org-top"><b id="orgN">Counting...</b><span id="orgSub">Nothing moves until you tap OK, and you can undo it.</span>
-      <div class="org-links"><button class="pill-btn" data-go="#inbox">${icons.inbox}<span>Photo Inbox</span> <i id="inN"></i></button><button class="pill-btn" data-go="#sort">${icons.inbox}<span>Unsorted Photos</span> <i id="unN"></i></button></div></section>
+      <div class="org-links"><button class="pill-btn" data-go="#inbox">${icons.inbox}<span>Photo Inbox</span> <i id="inN"></i></button><button class="pill-btn" data-go="#sort">${icons.inbox}<span>Unsorted Photos</span> <i id="unN"></i></button>${papers.available() ? `<button class="pill-btn" data-go="#papers">${icons.doc}<span>Papers &amp; Files</span></button>` : ''}</div></section>
     <div id="sugg"><div class="loading">Looking for places...</div></div>
     <div id="asks"></div>
   </div>`;
