@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.26.0': ['Life Story: a chapter for every year you have photos from, the oldest first, with its best photos, big days, trips and people. Add a title and a few words of your own, or tap Play my story. It is on the Albums page.',
+    'Old prints you scanned: tell Photo Hub about when they were taken - "1985", "June 1985" or "1980s" - and they go to the right year. When an album or a folder name says the year, Photo Hub asks you about the whole group. The photo files stay as they are.',
+    'Give a big day a name, like "Jake\'s graduation". Search finds it by that name.'],
   '0.25.0': ['Before and after: pick two photos of the same thing - the yard, a car, a room you painted - and slide between them. You can also save both on one new picture to send. Your two photos stay as they are. It is on the Albums page.',
     'Slideshow: tap Slideshow on an album, a place, a trip or any other set of photos. Oldest first, as slow or as fast as you like. The screen stays on.',
     'Phone app: one number for the space you can get back, on the Cloud page. Every photo is counted once, and nothing goes until you pick it.'],

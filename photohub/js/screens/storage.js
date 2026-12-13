@@ -343,7 +343,7 @@ export async function render(root, params, ctx) {
     const line = root.querySelector('#remLine'), btn = root.querySelector('#forget');
     if (!alive || !line) return;
     line.textContent = r.count ? `Remembered on this phone: ${formatCount(r.count)} small ${r.count === 1 ? 'copy' : 'copies'} · ${formatBytes(r.bytes)}. Full size comes back when you pick a photo again.` : 'Photos you pick are remembered here as small copies, so they are waiting next time.';
-    if (r.count) { btn.hidden = false; btn.onclick = async () => { if (!confirm('Forget the photos Photo Hub remembers on this phone? Your hearts, albums, before & after pairs, vault and cloud backups stay.')) return; await forgetAll(); await viewed.forget(); ctx.setAccess(await ctx.refreshAccess()); ctx.rerender(); }; }
+    if (r.count) { btn.hidden = false; btn.onclick = async () => { if (!confirm('Forget the photos Photo Hub remembers on this phone? Your hearts, albums, tags, before & after pairs, the dates and words you typed, your vault and cloud backups stay.')) return; await forgetAll(); await viewed.forget(); ctx.setAccess(await ctx.refreshAccess()); ctx.rerender(); }; }
   }).catch(() => {});
   vs.hasCode().then((h) => { const n = root.querySelector('#vaultLine'); if (alive && n) n.textContent = !h ? 'Set your code' : vs.isOpen() ? 'Open now - Lock is inside' : 'Locked & private'; }).catch(() => {});   // 11/26 once a session
   if (canRead(ctx.access)) listMedia({ type: 'all', favoritesOnly: true, limit: 3, offset: 0 }).then(async (f) => {

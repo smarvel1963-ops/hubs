@@ -78,6 +78,7 @@ export async function render(root, params, ctx) {
     <div class="section-title">Smart albums</div>
     <div class="album-grid">${card({ key: 'places', name: 'Places', icon: 'pin', sub: 'By town', hash: '#places' })}
       ${card({ key: 'trips', name: 'Trips', icon: 'plane', sub: 'Away from home', hash: '#trips' })}
+      ${card({ key: 'story', name: 'Life Story', icon: 'calHeart', sub: 'A chapter for every year', hash: '#story' })}
       ${card({ key: 'pairs', name: 'Before & after', icon: 'copies', sub: 'Two photos, one slider', hash: '#pairs' })}
       ${card({ key: 'events', name: 'Events', icon: 'cake', sub: 'Your big days', hash: '#events' })}
       ${faces.available() ? card({ key: 'people', name: 'People', icon: 'people', sub: 'Faces, on your phone', hash: '#people' }) : ''}

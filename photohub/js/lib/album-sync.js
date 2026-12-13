@@ -23,7 +23,7 @@ const st = { last: 0, error: '', running: false };
 /** { last (ms), error, running } for the Cloud page. */
 export function status() { return { ...st }; }
 
-const metaOf = (i) => ({ d: Number(i.date) || 0, v: i.type === 'video' ? 1 : 0, n: String(i.name || '').slice(0, 120) });
+const metaOf = (i) => ({ d: Number(i.fileDate ?? i.date) || 0, v: i.type === 'video' ? 1 : 0, n: String(i.name || '').slice(0, 120) });
 const markOf = (a, key) => (a.at[key] ? (a.members.includes(key) ? a.at[key] : -a.at[key]) : undefined);
 function setMark(a, key, t) {
   const i = a.members.indexOf(key);

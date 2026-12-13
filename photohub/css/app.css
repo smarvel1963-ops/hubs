@@ -254,6 +254,10 @@ h1, h2, h3 { margin: 0; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--nav-h) + 74px); z-index: 60; background: #1d2b5c; color: #fff;
   padding: 10px 16px; border-radius: 12px; font-size: 14px; box-shadow: 0 6px 20px rgba(0,0,0,.4); max-width: 90vw; text-align: center;
   pointer-events: none; }   /* 11/27: a toast never eats a tap (it sat on the viewer's Send to row, so the next tap there was lost) */
+/* 0.26.0 a toast with Undo: the button takes a tap, the rest still does not */
+body:has(.selbar:not([hidden])):not(:has(.viewer)) .toast { bottom: calc(var(--nav-h) + 186px); }   /* 0.26.0: above the picking bar, not over its buttons */
+.toast.undo { display: flex; align-items: center; gap: 12px; text-align: left; }
+.toast.undo .pill-btn { pointer-events: auto; flex: none; }
 /* 11/27: with a photo open, toasts show near the top of the photo - never over the Send to row a thumb is using */
 body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px) + 96px); }
 .cell .incloud { position: absolute; right: 4px; top: 2px; font-size: 15px; color: #fff; text-shadow: 0 1px 3px #000; }   /* album photo kept in the cloud */
@@ -453,7 +457,7 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 
 /* 11/28 Folders (the same as the PC's D:\PhotoHub\Folders) */
 .folders .crumbs { font-size: 13px; color: var(--muted); margin: -4px 0 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.folders .crumbs button { color: #7fb0ff; padding: 2px 0; }
+.folders .crumbs button { color: var(--accent); padding: 2px 0; }
 .folders .frow { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 12px; }
 .folders .frow .pill-btn[hidden] { display: none; }
 .fpick-sheet { max-height: 86vh; display: flex; flex-direction: column; }
@@ -613,3 +617,21 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .fill-save .primary-btn { width: 100%; margin-top: 12px; }
 .fill-line { display: flex; gap: 8px; align-items: flex-start; }
 .fill-line svg { width: 18px; height: 18px; flex: none; color: #7fb4ff; }
+
+/* 0.26.0 Life Story, rough dates */
+.linkish { background: none; border: 0; padding: 4px 6px; margin: -4px 0; color: inherit; font: inherit; text-decoration: underline; text-underline-offset: 3px; opacity: 0.85; cursor: pointer; }
+.story .row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.story .row-btns svg { width: 16px; height: 16px; vertical-align: -3px; }
+.story .pill-btn { min-height: 44px; }
+.story .pill-btn.strong { background: #2f7df5; color: #fff; font-weight: 700; }
+.st-head h2 { margin: 4px 0 2px; font-size: 22px; overflow-wrap: anywhere; }
+.st-words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0 4px; line-height: 1.5; }
+.st-chips { flex-wrap: wrap; }
+.st-chips .chip { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; max-width: 100%; white-space: normal; text-align: left; }
+.st-chips .chip svg { width: 16px; height: 16px; flex: none; }
+.st-near { display: flex; justify-content: space-between; margin: 18px 0 4px; }
+.story button.banner { width: 100%; text-align: left; color: inherit; font: inherit; margin: 0 0 14px; }
+.story button.banner svg { width: 18px; height: 18px; flex: none; }
+.og-grid { grid-template-columns: repeat(4, 1fr); }
+.og-done { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.og-done span { overflow-wrap: anywhere; }

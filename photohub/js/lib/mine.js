@@ -32,13 +32,13 @@ function fixAlbum(a) {
 }
 
 export const sigOf = (i) => (i.cloud ? `c:${i.sha256}` : i.web ? `${i.name}|${i.size}|${i.lastModified}` : `n:${i.id}`);
-const snapOf = (i) => ({ id: i.id, type: i.type, mime: i.mime, name: i.name, size: i.size, date: i.date, dateModified: i.dateModified, orientation: i.orientation,
+const snapOf = (i) => ({ id: i.id, type: i.type, mime: i.mime, name: i.name, size: i.size, date: i.fileDate ?? i.date, dateModified: i.dateModified, orientation: i.orientation,
   bucketId: i.bucketId, bucketName: i.bucketName, durationMs: i.durationMs, width: i.width, height: i.height, uri: i.uri });
 function keepSnap(i) { if (!i.web && !i.cloud) { snaps[sigOf(i)] = snapOf(i); save(SNAPS, snaps); } }
 /** album-sync: a phone photo found for a cloud album photo - keep its snapshot so the album can list it. */
 export function keepSnapFor(i) { if (i && !i.web && !i.cloud && !snaps[sigOf(i)]) keepSnap(i); }
 const snapItems = (sigs) => sigs.filter((s) => s.startsWith('n:')).map((s) => snaps[s]).filter(Boolean).map((x) => ({ ...x, favorite: hearts.has(`n:${x.id}`) }));
-const metaOf = (i) => ({ d: Number(i.date) || 0, v: i.type === 'video' ? 1 : 0, n: String(i.name || '').slice(0, 120) });
+const metaOf = (i) => ({ d: Number(i.fileDate ?? i.date) || 0, v: i.type === 'video' ? 1 : 0, n: String(i.name || '').slice(0, 120) });
 
 // ---------- change listeners (album-sync sends a change to the cloud a moment after it is made) ----------
 const edited = new Set();

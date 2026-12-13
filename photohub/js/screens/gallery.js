@@ -15,6 +15,7 @@ import { icons } from '../icons.js';
 import * as search from '../native/search.js';
 import { ask } from '../lib/ask.js';
 import { chipsHtml, notesHtml, noneHtml, paintFaces, listen as listenAsk } from './askbar.js';
+import * as rough from '../lib/rough.js';   // 0.26.0
 import * as library from '../lib/library.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -153,7 +154,7 @@ export async function render(root, params, ctx) {
     if (b.dataset.tag) { ctx.go(`#photos?tag=${encodeURIComponent(b.dataset.tag)}&title=${encodeURIComponent('#' + b.dataset.tag)}`); return; }
     if (b.dataset.month) { ctx.go(`#photos?month=${encodeURIComponent(b.dataset.month)}&title=${encodeURIComponent(b.dataset.mname)}`); return; }   // 0.19.0 by month (was the phone's folders)
     const cell = b.closest('.tl-cell');
-    if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => shown.flat(), drop: (x) => { tl.querySelectorAll('.tl-cell').forEach((c) => { if (itemOf(c) === x) c.style.display = 'none'; }); } }); }   // 11/25 swipe through what is on screen
+    if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => shown.flat(), closed: () => { if (alive && rough.version() !== roughN) readLib().then(() => { if (alive) draw(); }); }, drop: (x) => { tl.querySelectorAll('.tl-cell').forEach((c) => { if (itemOf(c) === x) c.style.display = 'none'; }); } }); }   // 11/25 swipe through what is on screen
   });
   const q = root.querySelector('#q');
   // 12/06 the phone app's reader: a short wait after each key (it asks the phone), the reading line + "Try" chips while the box is in use
@@ -204,7 +205,8 @@ export async function render(root, params, ctx) {
   await readLib();
   if (!alive) return null;
   haveLib = true;
-  const stopLib = library.onChange(() => { clearTimeout(typeT2); typeT2 = setTimeout(async () => { const was = all.length; await readLib(); if (alive && all.length !== was && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) draw(); }, 400); });   // 0.19.0 the cloud's list came in
+  let roughN = rough.version();   // 0.26.0 the rough dates this page was drawn with
+  const stopLib = library.onChange(() => { clearTimeout(typeT2); typeT2 = setTimeout(async () => { const was = all.length; await readLib(); if (alive && (all.length !== was || rough.version() !== roughN) && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) draw(); }, 400); });   // 0.19.0 the cloud's list came in
   // card pictures: Calendar = an older photo, Recently Added = the newest
   const setCard = async (key, item) => { if (!item) return; const url = await thumbnailUrl(item); const el = root.querySelector(`[data-card="${key}"] .gpic`); if (alive && url && el) el.style.backgroundImage = `url("${url}")`; };
   const imgs = all.filter((i) => i.type === 'image');
@@ -219,7 +221,7 @@ export async function render(root, params, ctx) {
   async function draw() {
     const text = whole();
     if (!haveLib && !text) return;
-    const n = ++drawN;
+    const n = ++drawN; roughN = rough.version();
     root.classList.toggle('asking', !!text);   // the results come right under the chips (the tiles and the reading line step aside)
     q.placeholder = before.length ? 'Search inside these photos...' : 'Search your photos...';
     if (!text) { answer = null; askEl.innerHTML = ''; keepPlace(''); }
@@ -272,7 +274,7 @@ export async function render(root, params, ctx) {
   // 0.19.0 every month of the whole library (the phone app used to show the phone's folders here)
   function drawMonths() {
     root.querySelector('#tlTitle').textContent = 'By month';
-    const ms = library.months(all), name = (k) => (k === 'none' ? 'No date' : new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
+    const ms = library.months(all), name = (k) => (k === 'none' ? 'No date' : /^\d{4}s$/.test(k) ? `The ${k}` : /^\d{4}$/.test(k) ? `About ${k}` : new Date(Number(k.slice(0, 4)), Number(k.slice(5)) - 1, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' }));
     thumbs.reset(); shown = [];
     if (!ms.length) { tl.innerHTML = '<div class="empty"><b>No dates yet</b></div>'; return; }
     tl.innerHTML = `<div class="album-grid">${ms.map((m) => `<button class="album-card" data-month="${esc(m.key)}" data-mname="${esc(name(m.key))}"><span class="ph">${icons.calendar}</span><span class="meta"><b>${esc(name(m.key))}</b><span>${formatCount(m.count)} ${m.count === 1 ? 'item' : 'items'}</span></span></button>`).join('')}</div>`;

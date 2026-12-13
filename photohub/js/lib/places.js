@@ -115,7 +115,7 @@ export function status() { return { ...st }; }
 export function onChange(cb) { listeners.add(cb); return () => listeners.delete(cb); }
 function notify() { for (const cb of listeners) { try { cb(status()); } catch (e) { /* a screen must never break the scan */ } } }
 
-const snapOf = (i) => ({ id: i.id, type: i.type, mime: i.mime, name: i.name, size: i.size, date: i.date, dateModified: i.dateModified,
+const snapOf = (i) => ({ id: i.id, type: i.type, mime: i.mime, name: i.name, size: i.size, date: i.fileDate ?? i.date, dateModified: i.dateModified,
   orientation: i.orientation, width: i.width, height: i.height, uri: i.uri, bucketId: i.bucketId, bucketName: i.bucketName, durationMs: i.durationMs });
 const keyOf = (i) => (i.web ? `${i.name}|${i.size}|${i.lastModified}` : String(i.id));
 

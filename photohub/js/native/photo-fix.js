@@ -72,7 +72,7 @@ async function fileOf(item) {
   return cloudFile.file;
 }
 /** How the phone side finds the photo: its number, or its name in the cloud. */
-const which = (item) => (item.cloud ? { sha256: item.sha256, name: item.name || '', date: Number(item.date) || 0, size: Number(item.size) || 0, cloudUrl: cloudBase() } : { id: String(item.id) });
+const which = (item) => (item.cloud ? { sha256: item.sha256, name: item.name || '', date: Number(item.fileDate ?? item.date) || 0, size: Number(item.size) || 0, cloudUrl: cloudBase() } : { id: String(item.id) });
 
 /** 0.25.0 BEFORE & AFTER: can this photo go on the one picture? On the phone, or only in the cloud; a picked photo of the web version. */
 export const canPair = (item) => canFix(item);
@@ -108,7 +108,7 @@ export async function savePair(before, after, layout) {
     x.fillStyle = '#fff'; x.fillText(t, p.x + m + u * 0.6, p.y + m + u * 0.88);
   });
   const blob = await new Promise((resolve, reject) => c.toBlob((b) => (b ? resolve(b) : reject(err('FAILED', 'Could not make the picture'))), 'image/jpeg', 0.92));
-  const name = F.pairName(after.name), file = new File([blob], name, { type: 'image/jpeg', lastModified: Number(after.date) || Date.now() });
+  const name = F.pairName(after.name), file = new File([blob], name, { type: 'image/jpeg', lastModified: Number(after.fileDate ?? after.date) || Date.now() });
   c.width = c.height = 1; release();
   await web.addFiles([file]);
   const all = (await web.listMedia({ offset: 0, limit: 100000 })).items || [];
@@ -209,7 +209,7 @@ async function saveWeb(item, s, pv) {
   const bytes = F.withExif(new Uint8Array(await blob.arrayBuffer()), head);
   const name = F.fixedName(item.name);
   // no EXIF date in the copy (a PNG, a screenshot): the file's own time puts it on the original's day
-  const file = new File([bytes], name, { type: 'image/jpeg', lastModified: Number(item.date) || Date.now() });
+  const file = new File([bytes], name, { type: 'image/jpeg', lastModified: Number(item.fileDate ?? item.date) || Date.now() });
   const width = out.width, height = out.height;
   out.width = out.height = 1;
   await web.addFiles([file]);

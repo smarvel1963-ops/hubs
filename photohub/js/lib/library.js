@@ -16,6 +16,8 @@ import { isHearted, heartKeys, moveHearts } from './mine.js';
 import { taggedKeys, moveTags } from './tags.js';
 import { pairKeys, movePairs } from './pairs.js';   // 0.25.0
 import { forgottenByCloud } from './cloud-images.js';
+import { chapterOf } from './story.js';
+import * as rough from './rough.js';   // 0.26.0 the year you gave an old photo
 
 const CHECK_MS = 4000;      // looked at the phone this short ago: not asked again
 const NONE = { list: [], byId: new Map(), phone: 0, cloud: 0 };
@@ -35,6 +37,7 @@ function tellScreens() {
 cloudList.onChange((what) => { if (what === 'busy') return; cloudV++; checkedAt = 0; tellScreens(); });
 forgottenByCloud((shas, back) => (back ? cloudList.back(shas) : cloudList.removed(shas)));   // deleted here, or the cloud said it is not there any more
 marks.onChange(() => { const n = marks.known(); if (n !== marksN) { marksN = n; checkedAt = 0; } });
+rough.onChange(() => { checkedAt = 0; tellScreens(); });
 /** Something on this phone just changed (a delete, new picks): look again on the next load. */
 export function changed() { checkedAt = 0; keptKey = ''; phoneStamp = ''; }
 
@@ -52,7 +55,7 @@ async function phonePhotos() {
   return all;
 }
 
-const newest = (a, b) => b.date - a.date;
+export const newest = rough.newest;
 /** The two lists put together. rows: what the backup knows - [phone id, version (seconds), sha256]. (Plain function, tested in Node.) */
 export function merge(phone, cloud, rows = []) {
   if (!cloud.length) return phone.slice().sort(newest);
@@ -68,7 +71,7 @@ export function merge(phone, cloud, rows = []) {
   for (const it of phone) if (it.size > 0 && it.name) byFile.set(`${it.size}|${it.name}`, it);
   const only = cloud.filter((c) => !same.has(c.sha256) && !(c.size > 0 && byFile.has(`${c.size}|${c.name}`))).sort(newest);
   const p = phone.slice().sort(newest), out = new Array(p.length + only.length);
-  for (let i = 0, j = 0, k = 0; k < out.length; k++) out[k] = j >= only.length || (i < p.length && p[i].date >= only[j].date) ? p[i++] : only[j++];
+  for (let i = 0, j = 0, k = 0; k < out.length; k++) out[k] = j >= only.length || (i < p.length && newest(p[i], only[j]) <= 0) ? p[i++] : only[j++];
   return out;
 }
 
@@ -80,7 +83,7 @@ export async function load({ fresh = false } = {}) {
     const acc = await getAccess().catch(() => null);
     const may = canRead(acc), v0 = cloudV;   // the cloud part changed while this was worked out: the next load looks again
     const [stamp, cloud] = await Promise.all([may ? libraryStamp() : 'off', cloudList.get().catch(() => [])]);
-    const key = stamp ? `${stamp}|${cloudV}|${marksN}|${cloud.length}` : '';
+    const key = stamp ? `${stamp}|${cloudV}|${marksN}|${cloud.length}|${rough.version()}` : '';
     if (!fresh && kept && key && key === keptKey) { checkedAt = Date.now(); return kept; }
     const same = !fresh && may && stamp && stamp === phoneStamp && phoneList;
     const phone = !may ? [] : same ? phoneList : await phonePhotos();
@@ -92,14 +95,15 @@ export async function load({ fresh = false } = {}) {
       for (const it of kept.list) if (!it.cloud && !here.has(String(it.id))) left.set(String(it.id), it);
       if (left.size) {
         const safe = [];
-        for (const [id, sec, sha] of marks.rows()) { const it = left.get(String(id)); if (it && Math.round((Number(it.dateModified) || 0) / 1000) === sec) safe.push({ sha256: sha, date: it.date, name: it.name, type: it.mime || (it.type === 'video' ? 'video/mp4' : 'image/jpeg'), size: it.size }); }
+        for (const [id, sec, sha] of marks.rows()) { const it = left.get(String(id)); if (it && Math.round((Number(it.dateModified) || 0) / 1000) === sec) safe.push({ sha256: sha, date: rough.fileDate(it), name: it.name, type: it.mime || (it.type === 'video' ? 'video/mp4' : 'image/jpeg'), size: it.size }); }
         cloudList.added(safe);
       }
     }
     const now = cloudList.ready() ? await cloudList.get().catch(() => cloud) : cloud, v = cloudV, n = marksN;
-    const list = merge(phone, now, marks.rows());
+    const rv = rough.version(), list = merge(rough.apply(phone), rough.apply(now), marks.rows());
+    for (const it of list) it.favorite = it.androidFav === true || isHearted(it);   // 0.26.0 a heart set on a copy that stood in its rough year is not on the next copy
     kept = { list, byId: new Map(list.map((it) => [String(it.id), it])), phone: phone.length, cloud: list.length - phone.length };
-    keptKey = stamp ? `${stamp}|${v}|${n}|${now.length}` : ''; checkedAt = v0 === cloudV ? Date.now() : 0;
+    keptKey = stamp ? `${stamp}|${v}|${n}|${now.length}|${rv}` : ''; checkedAt = v0 === cloudV ? Date.now() : 0;
     if (isNative() && acc.state === 'granted' && marks.ready() && cloudList.ready()) carry(kept.byId);
     return kept;
   })().catch((e) => { if (kept) return kept; throw e; }).finally(() => { loading = null; });
@@ -113,11 +117,18 @@ function carry(have) {
   try { was = JSON.parse(localStorage.getItem(CARRIED)) || {}; } catch (e) { /* none yet */ }
   const moves = [], left = new Set(), best = new Map();
   for (const [id, sha] of Object.entries(was)) if (have.has(id)) { moves.push([`c:${sha}`, `n:${id}`]); delete was[id]; }
-  for (const k of [...heartKeys(), ...taggedKeys(), ...pairKeys()]) if (k.startsWith('n:') && !have.has(k.slice(2))) left.add(k.slice(2));
+  for (const k of [...heartKeys(), ...taggedKeys(), ...pairKeys(), ...rough.roughKeys()]) if (k.startsWith('n:') && !have.has(k.slice(2))) left.add(k.slice(2));
+  // 0.26.0 review: a photo that was only in the cloud and came to this phone (Get My Photos Back) has a phone id now
+  const inCloud = new Set([...heartKeys(), ...taggedKeys(), ...pairKeys(), ...rough.roughKeys()].filter((k) => k.startsWith('c:')));
+  if (inCloud.size) for (const [id, sec, sha] of marks.rows()) {
+    const k = `c:${sha}`, it = inCloud.has(k) && have.get(String(id)); if (!it || it.cloud || Math.round((Number(it.dateModified) || 0) / 1000) !== sec) continue;
+    if (!moves.some(([a]) => a === k)) moves.push([k, `n:${id}`]);
+    inCloud.delete(k);
+  }
   if (left.size) for (const [id, sec, sha] of marks.rows()) { const i = String(id); if (left.has(i) && cloudList.find(sha) && !(best.has(i) && best.get(i)[0] >= sec)) best.set(i, [sec, sha]); }
   for (const [id, [, sha]] of best) { moves.push([`n:${id}`, `c:${sha}`]); was[id] = sha; }
   if (!moves.length) return;
-  moveHearts(moves); moveTags(moves); movePairs(moves);
+  moveHearts(moves); moveTags(moves); movePairs(moves); rough.moveRough(moves);
   try { localStorage.setItem(CARRIED, JSON.stringify(was)); } catch (e) { /* private mode */ }
 }
 /** What is in memory now (never waits): for screens that only want to know if an item is still there. */
@@ -127,16 +138,18 @@ const p2 = (n) => String(n).padStart(2, '0');
 export const monthOf = (ms) => { if (!(ms > 0)) return ''; const d = new Date(ms); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}`; };
 export const isFav = (it) => it.androidFav === true || isHearted(it) || (it.web === true && it.favorite === true);
 
-/** A part of the list: type 'all' | 'image' | 'video', fav, month 'YYYY-MM' ('none' = no date). */
-export function pick(list, { type = 'all', fav = false, month = '' } = {}) {
-  if (type === 'all' && !fav && !month) return list;
-  return list.filter((it) => (type === 'all' || it.type === type) && (!fav || isFav(it)) && (!month || (monthOf(it.date) || 'none') === month));
+/** The month a photo is under: 'YYYY-MM', 0.26.0 '1985' or '1980s' when only that is known, 'none'. */
+const monthKey = (it) => (it.rough ? `${it.rough.y}${it.rough.m ? `-${p2(it.rough.m)}` : it.rough.dec ? 's' : ''}` : monthOf(it.date) || 'none');
+/** A part of the list: type 'all' | 'image' | 'video', fav, month (monthKey), chapter (a year of Life Story: '1985', '1980s'). */
+export function pick(list, { type = 'all', fav = false, month = '', chapter = '' } = {}) {
+  if (type === 'all' && !fav && !month && !chapter) return list;
+  return list.filter((it) => (type === 'all' || it.type === type) && (!fav || isFav(it)) && (!month || monthKey(it) === month) && (!chapter || chapterOf(it) === chapter));
 }
 /** Every month with photos, newest first: [{ key, count, photos, videos, cover }]. */
 export function months(list) {
   const by = new Map();
   for (const it of list) {
-    const k = monthOf(it.date) || 'none';
+    const k = monthKey(it);
     let m = by.get(k);
     if (!m) { m = { key: k, count: 0, photos: 0, videos: 0, cover: null }; by.set(k, m); }
     m.count++;

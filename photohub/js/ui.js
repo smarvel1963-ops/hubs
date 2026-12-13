@@ -86,6 +86,16 @@ export function toast(text, ms = 4000) {
   setTimeout(() => t.remove(), ms);
 }
 
+/** 0.26.0 a toast with an Undo button (only the button takes a tap). */
+export function toastUndo(text, undo, ms = 8000) {
+  document.querySelectorAll('.toast.undo').forEach((n) => n.remove());
+  const t = document.createElement('div'), b = document.createElement('button');
+  t.className = 'toast undo'; t.append(text, b); b.textContent = 'Undo'; b.className = 'pill-btn';
+  b.addEventListener('click', (e) => { e.stopPropagation(); t.remove(); undo(); });
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+
 export function comingLater(key) {
   const f = LATER[key] || { icon: 'info', title: 'Coming soon', text: '' };
   openSheet({ icon: f.icon, title: f.title, phase: 'Coming in a later phase', body: f.text });

@@ -21,6 +21,7 @@ import * as F from '../lib/fix.js';
 import * as R from '../lib/repair.js';
 import * as PF from '../native/photo-fix.js';
 import { isNative } from '../native/media-library.js';
+import * as rough from '../lib/rough.js';
 
 export const canFix = PF.canFix;
 
@@ -297,6 +298,7 @@ export function openFix(item, opts = {}) {
     if (errEl) errEl.hidden = true;
     try {
       const r = await PF.save(item, s, pv);
+      rough.copyTo(item, r.item);
       if (!alive) return;
       done = true;
       saving = false;

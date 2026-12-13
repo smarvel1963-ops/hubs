@@ -14,7 +14,7 @@ const DAY = 86400000;
 
 /** -> [{ years, exact, label, items }] newest year first. Exact-day matches first; else within 3 days of today in earlier years. */
 export async function onThisDay(now = new Date()) {
-  const items = (await library.load()).list.filter((it) => it.date > 0);
+  const items = (await library.load()).list.filter((it) => it.date > 0 && !it.rough);   // 0.26.0 "about 1985" is no day
   const groups = new Map();
   for (const it of items) {
     const d = new Date(it.date);

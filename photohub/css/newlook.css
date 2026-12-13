@@ -308,6 +308,8 @@ html[data-look="night"] .tmap { --map-sea: #0c1430; --map-land: #1c2750; --map-b
 .sheet.bday label.f { display: block; text-align: left; margin-top: 10px; font-size: 13px; color: var(--muted); }
 .sheet.bday .text-in { margin-top: 4px; }
 .bday-row { display: grid; grid-template-columns: 1.3fr 0.8fr 1.2fr; gap: 8px; align-items: end; }
+.bday-row.two { grid-template-columns: 1fr 1.4fr; }
+.sheet p.warn { color: var(--warn); font-weight: 700; }
 .people-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
 .people-grid.small { grid-template-columns: repeat(4, 1fr); max-height: 52vh; overflow-y: auto; margin: 10px 0; }
 .person-card { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); padding: 4px 2px; cursor: pointer; text-align: center; }

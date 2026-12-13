@@ -68,7 +68,7 @@ export async function save(id, change) {
   throw new Error('That folder kept changing - please try again');
 }
 
-const metaOf = (it) => ({ d: Number(it.date) || 0, v: it.type === 'video' ? 1 : 0, n: String(it.name || '').slice(0, 120) });
+const metaOf = (it) => ({ d: Number(it.fileDate ?? it.date) || 0, v: it.type === 'video' ? 1 : 0, n: String(it.name || '').slice(0, 120) });
 
 /** Makes a folder (path like "Trips/Beach 2026"). -> id */
 export async function create(path) {

@@ -9,7 +9,8 @@ import { esc } from '../ui.js';
 import { fullImageUrl, hasFullFile, thumbnailUrl, bigThumbUrl } from '../native/media-library.js';
 import { keepOn } from '../native/shell.js';
 import { cloudThumbUrl } from '../lib/cloud-images.js';
-import { formatDayLabel, formatCount } from '../lib/timeline.js';
+import { formatCount } from '../lib/timeline.js';
+import { dayOf, roughOf } from '../lib/rough.js';
 
 const KEY = 'photohub.slideSeconds', TIMES = [3, 5, 8], BIG = 25e6;   // BIG = pixels
 export const order = (items) => items.filter((it) => it && it.type !== 'video').slice().sort((a, b) => (a.date || 0) - (b.date || 0));
@@ -68,7 +69,7 @@ export async function openSlideshow(items, { title = '' } = {}) {
     stage.appendChild(f); void f.offsetWidth; f.classList.add('in');
     setTimeout(() => old.forEach((n) => n.remove()), still ? 0 : 900);
     q('[data-n]').textContent = `${formatCount(at + 1)} of ${formatCount(list.length)}`;
-    q('[data-cap]').textContent = list[at].date > 0 ? formatDayLabel(list[at].date) : '';
+    q('[data-cap]').textContent = list[at].date > 0 || roughOf(list[at]) ? dayOf(list[at]) : '';
     const j = (at + 1) % list.length; next = { i: j, img: ready(j) };
     if (playing) timer = setTimeout(() => go(1), secs * 1000);
   }

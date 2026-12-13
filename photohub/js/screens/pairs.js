@@ -7,7 +7,8 @@ import { icons } from '../icons.js';
 import { esc, askText, openSheet } from '../ui.js';
 import { thumbnailUrl, fullImageUrl, hasFullFile, bigThumbUrl, canShare, shareItems } from '../native/media-library.js';
 import { cloudFullUrl, cloudThumbUrl } from '../lib/cloud-images.js';
-import { formatCount, formatDayLabel } from '../lib/timeline.js';
+import { formatCount } from '../lib/timeline.js';
+import { dayOf } from '../lib/rough.js';
 import * as library from '../lib/library.js';
 import * as pairs from '../lib/pairs.js';
 import * as marks from '../lib/backup-marks.js';
@@ -43,7 +44,7 @@ export async function render(root, params, ctx) {
   $('#body').innerHTML = `<p class="note">Two photos of the same thing, with a slider between them: the yard, a car, a room you painted.</p>
     <button class="primary-btn" id="new">${icons.plus} New pair</button>
     <div class="pair-list">${all.map((p, i) => { const it = pairs.both(p, have); return `<button class="row pair-row" data-i="${i}"><span class="pair-pics"><img alt="" data-s="a"><img alt="" data-s="b"></span>
-      <span class="txt"><b>${esc(nameOf(p, it))}</b><span>${it.a && it.b ? esc(`${formatDayLabel(it.a.date)} - ${formatDayLabel(it.b.date)}`) : 'A photo of this pair is not here'}</span></span>${icons.chevron}</button>`; }).join('')}</div>
+      <span class="txt"><b>${esc(nameOf(p, it))}</b><span>${it.a && it.b ? esc(`${dayOf(it.a)} - ${dayOf(it.b)}`) : 'A photo of this pair is not here'}</span></span>${icons.chevron}</button>`; }).join('')}</div>
     ${all.length ? '' : '<div class="empty"><b>No pairs yet</b>Tap New pair and pick two photos.</div>'}`;
   $('#new').addEventListener('click', () => ctx.go(PICK));
   for (const b of root.querySelectorAll('.pair-row')) {
@@ -61,7 +62,7 @@ export async function render(root, params, ctx) {
     const when = pairs.apart(it.a, it.b);
     $('#body').innerHTML = `<div class="ba" style="--at:50%"><img class="ba-after" alt="After"><img class="ba-before" alt="Before"><i class="ba-line"></i><span class="ba-l">Before</span><span class="ba-r">After</span>
         <input type="range" min="0" max="100" value="50" step="0.5" aria-label="Slide between before and after"></div>
-      <p class="note ba-when">${esc(`${formatDayLabel(it.a.date)} - ${formatDayLabel(it.b.date)}${when ? ` (${when})` : ''}`)}</p>
+      <p class="note ba-when">${esc(`${dayOf(it.a)} - ${dayOf(it.b)}${when ? ` (${when})` : ''}`)}</p>
       <div class="org-links"><button class="pill-btn" data-open="a">Open before</button><button class="pill-btn" data-open="b">Open after</button></div>${edit}
       ${canPair(it.a) && canPair(it.b) ? `<button class="primary-btn" data-save>Save as one picture</button><p class="note">A new photo with both on it, to send or print. Your two photos stay as they are.</p>` : ''}`;
     const box = $('.ba'), bar = box.querySelector('input');

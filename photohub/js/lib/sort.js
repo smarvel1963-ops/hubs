@@ -21,6 +21,7 @@ import { isHearted, albumsWith, inAlbums, onAlbumsEdited } from './mine.js';
 import { tagsOf } from './tags.js';
 import * as places from './places.js';
 import { formatDayLabel } from './timeline.js';
+import { fileDate } from './rough.js';
 
 export const SORT_AFTER_DAYS = 7;
 export const INBOX_DAYS = SORT_AFTER_DAYS;
@@ -31,11 +32,11 @@ const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** When the photo came to this phone - the camera, a text, a download (the phone's "date added"; the web version: the file's date).
  *  A photo texted to you today with an old "taken" date still arrives today, so it starts in the Inbox. */
-export const arrived = (i) => Number(i && i.dateAdded) || (i && i.date) || 0;
+export const arrived = (i) => Number(i && i.dateAdded) || (i && fileDate(i)) || 0;   // 0.26.0 the file's own date, not a rough one
 
 /** Not put anywhere by you (album / folder / heart / tag). */
 export function unassigned(i) {
-  if (!i || (!i.cloud && !(i.date > 0))) return false;
+  if (!i || (!i.cloud && !(fileDate(i) > 0))) return false;
   return !i.favorite && !isHearted(i) && !albumsWith(i).length && !tagsOf(i).length && !folderIndex.peek().all.has(shaOf(i) || '');
 }
 const isNew = (i, now) => !i.cloud && now - arrived(i) < INBOX_DAYS * DAY;
@@ -57,7 +58,7 @@ async function scan(inbox) {
   if (!inbox) await within(folderIndex.load(), 8000);   // which cloud photos are in a folder (kept on the phone; only changed ones are read)
   const inAlbum = inAlbums(), folders = folderIndex.peek().all, out = [];
   for (const i of list) {
-    if (isNew(i, now) !== inbox || (!i.cloud && !(i.date > 0)) || i.favorite || isHearted(i) || inAlbum(i) || tagsOf(i).length) continue;
+    if (isNew(i, now) !== inbox || (!i.cloud && !(fileDate(i) > 0)) || i.favorite || isHearted(i) || inAlbum(i) || tagsOf(i).length) continue;
     if (folders.size && folders.has(shaOf(i) || '')) continue;
     out.push(i);
   }

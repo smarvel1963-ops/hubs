@@ -39,9 +39,10 @@ export function groupByDay(items, nowMs = Date.now()) {
   const groups = new Map();
   const unknown = [];
   for (const it of items || []) {
-    if (!Number.isFinite(it.date) || it.date <= 0) { unknown.push(it); continue; }
-    const key = dayKey(it.date);
-    if (!groups.has(key)) groups.set(key, { key, label: formatDayLabel(it.date, nowMs), start: startOfDay(it.date), items: [] });
+    if (!it.rough && (!Number.isFinite(it.date) || it.date <= 0)) { unknown.push(it); continue; }   // "about 1951" is a number below 0
+    // 0.26.0 a rough date (lib/rough.js) is no day: "About 1985" is a group of its own, in the middle of its time
+    const key = it.rough ? `~${it.rough.label}` : dayKey(it.date);
+    if (!groups.has(key)) groups.set(key, { key, label: it.rough ? it.rough.label : formatDayLabel(it.date, nowMs), start: startOfDay(it.date), items: [] });
     groups.get(key).items.push(it);
   }
   const out = [...groups.values()].sort((a, b) => b.start - a.start);

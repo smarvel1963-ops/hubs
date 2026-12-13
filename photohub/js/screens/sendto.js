@@ -18,6 +18,7 @@ import { noteSend, rank } from '../lib/send-use.js';   // 11/27 places ranked by
 import { shaOf } from '../lib/album-sync.js';
 import * as account from '../lib/account.js';
 import * as pairs from '../lib/pairs.js';   // 0.25.0 before & after
+import { openRough } from './rough.js';   // 0.26.0 about when was this?
 
 function toast(text) {
   const t = document.createElement('div');
@@ -55,6 +56,7 @@ export function sendMenu(items, at, opts = {}) {
       ${account.available() && account.current() ? `<button class="sm-row" role="menuitem" data-folder>${icons.folder}<span>Folder...</span></button>` : ''}
       ${toVault.length ? `<button class="sm-row" role="menuitem" data-vault>${icons.lock}<span>Private Vault${toVault.length < items.length ? ` (${toVault.length} of ${items.length})` : ''}</span></button>` : ''}
       ${items.length === 2 && !items.some((x) => x.type === 'video') ? `<button class="sm-row" role="menuitem" data-pair>${icons.copies}<span>Before &amp; after</span></button>` : ''}
+      <button class="sm-row" role="menuitem" data-when>${icons.clock}<span>About when...</span></button>
       ${opts.onSelectMore ? `<button class="sm-row" role="menuitem" data-sel>${icons.check}<span>Select more</span></button>` : ''}
     </div>`;
   document.body.appendChild(back);
@@ -110,6 +112,7 @@ export function sendMenu(items, at, opts = {}) {
       } catch (er) { toast(er.message || String(er)); }
       return;
     }
+    if (e.target.closest('[data-when]')) { done(); openRough(items); return; }   // 0.26.0 a rough date for old prints
     if (e.target.closest('[data-pair]')) {   // 0.25.0 these two, with a slider between them
       done(); const p = pairs.add(items[0], items[1]);
       if (p) location.hash = `#pairs?id=${encodeURIComponent(p.id)}`; else toast(pairs.why() === 'full' ? 'No room for another pair - take one apart first' : 'Pick two different photos');

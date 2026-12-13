@@ -47,6 +47,9 @@ import { canFixVideo, openFixVideo } from './fix-video.js';   // 0.22.0 Fix for 
 import * as looks from '../native/looks.js';   // 0.24.0 photos like this one
 import * as pairs from '../lib/pairs.js';   // 0.25.0 before & after
 import { openSlideshow } from './slideshow.js';   // 0.25.0
+import * as rough from '../lib/rough.js';   // 0.26.0 "about 1985"
+import { openRough } from './rough.js';
+import * as dayNames from '../lib/day-names.js';
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
@@ -69,7 +72,8 @@ export async function render(root, params, ctx) {
   const personId = params.person || null; // 0.14.0: one person from People (native/faces.js, phone app)
   const dayIs = params.day && special.titleOf(params.day) ? params.day : null, dayYear = /^\d{4}$/.test(params.year || '') ? Number(params.year) : 0;   // 0.23.0 a birthday or a holiday, every year or one
   const findText = (params.find || '').trim() || null;   // 12/06: every search result (Gallery's "See all" - lib/ask.js)
-  const month = /^(\d{4}-\d\d|none)$/.test(params.month || '') ? params.month : '';   // 0.19.0 one month
+  const chapter = /^\d{4}s?$/.test(params.chapter || '') ? params.chapter : '';   // 0.26.0 a year of Life Story
+  const month = /^(\d{4}(-\d\d|s)?|none)$/.test(params.month || '') ? params.month : '';   // 0.19.0 one month
   const group = groups.groupOf(params.group);   // 0.20.0
   const into = params.into && albumName(params.into) ? params.into : null;   // 0.20.0 picking photos for this album
   if (params.day && !dayIs) {   // an old link, or the birthday was taken off
@@ -84,10 +88,10 @@ export async function render(root, params, ctx) {
   root.innerHTML = `<div class="screen">
     <div class="subbar">
       <button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
-      <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="icon-btn" id="show" aria-label="Slideshow" hidden>${icons.play}</button><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}${dayIs && dayIs.startsWith('b:') ? '<button class="pill-btn" id="bdayEdit">Edit</button>' : ''}
+      <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="icon-btn" id="show" aria-label="Slideshow" hidden>${icons.play}</button>${eventId ? '<button class="pill-btn" id="dayName">Name</button>' : ''}<button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}${dayIs && dayIs.startsWith('b:') ? '<button class="pill-btn" id="bdayEdit">Edit</button>' : ''}
     </div>
     ${into ? `<input class="text-in" id="intoFind" type="text" enterkeyhint="search" autocomplete="off" placeholder="Narrow them - a place, a day, a thing" value="${esc(findText ? findText.split('\n').join(' ') : '')}">` : ''}
-    ${dayIs ? '<div class="chips" id="years"></div>' : ''}${bucketId || albumId || placeKey || tagKey || tripId || dayIs || findText || month || group || into || pairing ? '' : `<div class="chips">
+    ${dayIs ? '<div class="chips" id="years"></div>' : ''}${bucketId || albumId || placeKey || tagKey || tripId || dayIs || findText || month || chapter || group || into || pairing ? '' : `<div class="chips">
       <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
       <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
       <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
@@ -107,7 +111,7 @@ export async function render(root, params, ctx) {
   // 0.7.0 Places: one town's photos (remembered by lib/places.js), a page at a time like every other list
   let town = null;   // 0.24.0 worked out once a visit, the ones only in the cloud too (a list that changes between two pages shows a photo twice)
   async function placePage(off) {
-    if (!town || off === 0) { const l = (await everywhere()).filter((x) => x.p === placeKey && (x.item.cloud || canRead(access))); town = l.map((x) => x.item).sort((a, b) => (b.date || 0) - (a.date || 0)); const h = root.querySelector('.subbar h1'); if (alive && l.length && l[0].l && h) h.textContent = l[0].l; }
+    if (!town || off === 0) { const l = (await everywhere()).filter((x) => x.p === placeKey && (x.item.cloud || canRead(access))); town = rough.apply(l.map((x) => x.item)).sort(library.newest); const h = root.querySelector('.subbar h1'); if (alive && l.length && l[0].l && h) h.textContent = l[0].l; }
     const all = town;
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
@@ -127,7 +131,7 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
   async function personPage(off) {
-    const all = await faces.items(personId);
+    const all = rough.inYears(await faces.items(personId));
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -139,12 +143,12 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
   async function groupPage(off) {
-    const all = await groups.items(group.id);
+    const all = rough.inYears(await groups.items(group.id));
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
   async function petPage(off) {
-    const all = await pets.items(petKind);
+    const all = rough.inYears(await pets.items(petKind));
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -167,16 +171,40 @@ export async function render(root, params, ctx) {
   // 0.19.0 the one library, worked out once per visit (and again when the cloud's list comes in - below)
   let lib = null;
   async function libPage(off) {
-    if (!lib) { lib = library.pick((await library.load()).list, { type, fav, month }); }
+    if (!lib) { lib = library.pick((await library.load()).list, { type, fav, month, chapter }); }
     const page = lib.slice(off, off + PAGE);
     return { items: page, offset: off, total: lib.length, hasMore: off + page.length < lib.length };
+  }
+  // 0.26.0 a phone folder or an album with photos under a rough year in it: the whole list in hand, so they stand in that year here too
+  let years = null;
+  async function ownPage(off) {
+    if (years === null || off === 0) {
+      years = false;
+      const has = rough.count() ? (await library.load().catch(() => ({ list: [] }))).list.some((it) => it.rough && (albumId ? inAlbum(albumId, it) : bucketId ? it.bucketId === bucketId : false)) : false;
+      if (has) {
+        const all = [];
+        for (let o = 0; alive;) { const r = await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset: o, limit: 500 }), got = r.items || []; all.push(...got); o += got.length; if (!r.hasMore || !got.length) break; }
+        years = rough.apply(all).sort(library.newest);
+      }
+    }
+    if (!years) return listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset: off, limit: PAGE });
+    const page = years.slice(off, off + PAGE);
+    return { items: page, offset: off, total: years.length, hasMore: off + page.length < years.length };
   }
   async function eventPage(off) {
     const ev = await events.find(eventId); const all = ev ? ev.items : [];
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
-  if (eventId) events.find(eventId).then((ev) => { const h = root.querySelector('.subbar h1'); if (alive && ev && h) h.textContent = ev.name; });
+  if (eventId) events.find(eventId).then((ev) => { const h = root.querySelector('.subbar h1'); if (alive && ev && h) h.textContent = ev.own || ev.special || ev.name; });
+  const dn = root.querySelector('#dayName');   // 0.26.0 a name for a big day
+  if (dn) dn.addEventListener('click', async () => {
+    const ev = await events.find(eventId), was = dayNames.nameFor(eventId);
+    const s = await askText({ title: 'Name this day', label: `${ev ? ev.name : eventId} - like "Jake's graduation". It stays on this phone. Empty = no name.`, value: was, allowEmpty: true, maxLength: 60 });
+    if (s === null || s === undefined || s === was || !alive) return;
+    if (!dayNames.setName(eventId, s)) { note('Your phone could not keep it - is its storage full?'); return; }
+    const h = root.querySelector('.subbar h1'); if (h) h.textContent = dayNames.nameFor(eventId) || (ev && (ev.special || ev.name)) || '';
+  });
   if (tripId) trips.find(tripId).then((t) => { const h = root.querySelector('.subbar h1'); if (alive && t && h) h.textContent = `${t.name} · ${t.when}`; });
   if (placeKey) places.label(placeKey).then((l) => { const h = root.querySelector('.subbar h1'); if (alive && l && h) h.textContent = l; });
   const status = root.querySelector('#status');
@@ -248,7 +276,7 @@ export async function render(root, params, ctx) {
   } });
 
   function cellHtml(it) {
-    return `<button class="cell" data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}" aria-label="${esc(it.type)} ${esc(formatDayLabel(it.date))}">
+    return `<button class="cell" data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}" aria-label="${esc(it.type)} ${esc(rough.dayOf(it))}">
       <img alt="">
       ${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}
       ${it.type === 'video' ? `<span class="dur">${icons.play}${esc(formatDuration(it.durationMs))}</span>` : ''}
@@ -320,7 +348,7 @@ export async function render(root, params, ctx) {
     return loadMore();
   }
 
-  const pageAt = (off) => (placeKey ? placePage(off) : tripId ? tripPage(off) : eventId ? eventPage(off) : petKind ? petPage(off) : personId ? personPage(off) : dayIs ? dayPage(off) : group ? groupPage(off) : tagKey ? tagPage(off) : findText ? findPage(off) : whole ? libPage(off) : listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset: off, limit: PAGE }));
+  const pageAt = (off) => (placeKey ? placePage(off) : tripId ? tripPage(off) : eventId ? eventPage(off) : petKind ? petPage(off) : personId ? personPage(off) : dayIs ? dayPage(off) : group ? groupPage(off) : tagKey ? tagPage(off) : findText ? findPage(off) : whole ? libPage(off) : ownPage(off));
   // 0.25.0 SLIDESHOW: this list's photos, up to SHOW_MAX of them (the newest, shown oldest first)
   async function everyItem() {
     const out = order.slice();
@@ -538,9 +566,9 @@ export async function render(root, params, ctx) {
   const stopLib = whole ? library.onChange(() => {
     clearTimeout(waitT);
     waitT = setTimeout(async () => {
-      const now = library.pick((await library.load().catch(() => ({ list: lib || [] }))).list, { type, fav, month });
+      const now = library.pick((await library.load().catch(() => ({ list: lib || [] }))).list, { type, fav, month, chapter });
       if (!alive || !lib) return;
-      if (now.length === lib.length && now.every((x, i) => x.id === lib[i].id)) { root.querySelector('#libNew')?.remove(); return; }
+      if (now.length === lib.length && now.every((x, i) => x.id === lib[i].id && x.date === lib[i].date && (x.rough || {}).label === (lib[i].rough || {}).label)) { root.querySelector('#libNew')?.remove(); return; }
       if (window.scrollY < 200 && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) { startOver(); return; }
       const more = now.length - lib.length, el = root.querySelector('#libNew') || document.createElement('div');
       el.id = 'libNew'; el.className = 'banner';
@@ -563,7 +591,7 @@ export async function render(root, params, ctx) {
 }
 
 /** Opens a photo full screen. nav (11/25 swipe, Scott: "pan left to right and back ... like normal galleries work"):
- *  { items(): the photos in screen order, hasMore(): more to load, more(): loads them } - drag left / right pages through them. */
+ *  { items(): the photos in screen order, hasMore(): more to load, more(): loads them, closed(): the viewer went away } - drag left / right pages through them. */
 export function openViewer(item, nav = null) {
   if (!item) return;
   const v = document.createElement('div');
@@ -576,7 +604,7 @@ export function openViewer(item, nav = null) {
   // 11/27 ranked: the Send to row's order is set when the photo opens and stays put while you swipe (buttons never jump under your thumb)
   const places = sendPlaces();
   const at = () => { const l = list(); const i = l.indexOf(cur); return i >= 0 ? i : l.findIndex((x) => x.id === cur.id && !!x.cloud === !!cur.cloud); };
-  const close = () => { v.remove(); if (stopFull) { stopFull.abort(); stopFull = null; } if (cloudUrl) URL.revokeObjectURL(cloudUrl); cloudUrl = ''; };
+  const close = () => { const was = v.isConnected; v.remove(); if (stopFull) { stopFull.abort(); stopFull = null; } if (cloudUrl) URL.revokeObjectURL(cloudUrl); cloudUrl = ''; if (was && nav && nav.closed) nav.closed(); };
 
   function draw(it) {
     if (cloudUrl) { URL.revokeObjectURL(cloudUrl); cloudUrl = ''; }
@@ -584,7 +612,7 @@ export function openViewer(item, nav = null) {
     cur = it;
     viewed.note(it);   // 0.19.0 "photos I haven't looked at" (kept on this phone)
     const isVideo = it.type === 'video';
-    const when = new Date(it.date);
+    const when = new Date(rough.fileDate(it));
     const dims = it.width && it.height ? `${it.width} x ${it.height}` : '';
     // 11/22: a picked photo (web version) can go into the Private Vault; picked videos play right here.
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
@@ -593,10 +621,11 @@ export function openViewer(item, nav = null) {
       <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
       ${sendRow(it, places)}
-      <div class="info"><b>${esc(formatDayLabel(it.date))}</b> &middot; ${esc(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}${it.favorite ? ' &middot; Favorite' : ''}${nav ? `<span class="vpos">${at() + 1} of ${formatCount(list().length)}${nav.hasMore && nav.hasMore() ? '+' : ''}</span>` : ''}<br>
+      <div class="info"><b>${esc(rough.dayOf(it))}</b>${rough.roughOf(it) ? '' : ` &middot; ${esc(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}`} <button class="linkish" id="aboutWhen">About when</button>${it.favorite ? ' &middot; Favorite' : ''}${nav ? `<span class="vpos">${at() + 1} of ${formatCount(list().length)}${nav.hasMore && nav.hasMore() ? '+' : ''}</span>` : ''}<br>
         ${esc(it.name || '')}<br>${esc([formatBytes(it.size), dims, it.bucketName, isVideo ? formatDuration(it.durationMs) : ''].filter(Boolean).join(' · '))}</div>
       <div class="vtags" id="vtags"></div>`;
     body.querySelector('#vclose').addEventListener('click', close);
+    body.querySelector('#aboutWhen').addEventListener('click', async () => { const again = () => { if (cur === it && v.isConnected) draw(it); }; if (await openRough([it], { undone: again })) again(); });   // 0.26.0 an old print: the year, the file stays as it is
     body.querySelector('#vdel').addEventListener('click', async () => {   // 11/29 Delete (Scott: "not easy to delete one")
       const r = await askDelete([it], { folder: nav && nav.from && nav.from.folder });
       if (r && cur === it) leave(it, 0);

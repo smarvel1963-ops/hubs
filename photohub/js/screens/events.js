@@ -47,7 +47,7 @@ export async function render(root, params, ctx) {
   root.querySelector('#ecount').textContent = list.length ? `${formatCount(list.length)} ${list.length === 1 ? 'event' : 'events'}` : '';
   line.textContent = list.length ? '' : `No events yet - a day with ${events.MIN_PHOTOS} or more photos shows up here.`;
   grid.innerHTML = list.map((e, i) => `<button class="album-card" data-i="${i}" data-ev="${esc(e.id)}">
-    <span class="ph">${icons.cake}</span><span class="meta"><b>${esc(e.special || e.name)}</b><span>${e.special ? `${esc(e.name)} · ` : ''}${formatCount(e.photos)} ${e.photos === 1 ? 'photo' : 'photos'}${e.videos ? ` · ${formatCount(e.videos)} ${e.videos === 1 ? 'video' : 'videos'}` : ''}</span></span></button>`).join('');
+    <span class="ph">${icons.cake}</span><span class="meta"><b>${esc(e.own || e.special || e.name)}</b><span>${e.own || e.special ? `${esc(e.name)} · ` : ''}${formatCount(e.photos)} ${e.photos === 1 ? 'photo' : 'photos'}${e.videos ? ` · ${formatCount(e.videos)} ${e.videos === 1 ? 'video' : 'videos'}` : ''}</span></span></button>`).join('');
   list.forEach((e, i) => thumbnailUrl(e.cover).then((url) => {
     const c = grid.querySelector(`[data-i="${i}"]`);
     if (alive && url && c && !c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" src="${esc(url)}">`);

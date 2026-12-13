@@ -64,7 +64,7 @@ async function work() {
   const by = new Map(), seen = new Map();
   const put = (k, it, y) => { if (!by.has(k)) by.set(k, []); by.get(k).push({ it, y }); };
   for (const it of all) {
-    if (!(it.date > 0)) continue;
+    if (!(it.date > 0) || it.rough) continue;   // 0.26.0 "about 1985" is no day
     const x = new Date(it.date), y = x.getFullYear(), k = y * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
     if (!seen.has(k)) seen.set(k, [...Object.keys(HOLIDAYS).filter((h) => onHoliday(h, it.date)).map((h) => [h, h === 'newyear' && x.getMonth() === 11 ? y + 1 : y]), ...birthdays().filter((b) => onBirthday(b, x)).map((b) => [`b:${b.id}`, y])]);
     for (const [h, yy] of seen.get(k)) put(h, it, yy);

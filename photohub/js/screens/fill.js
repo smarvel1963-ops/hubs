@@ -9,10 +9,11 @@ import { icons } from '../icons.js';
 import { esc } from '../ui.js';
 import { thumbnailUrl } from '../native/media-library.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';
-import { formatCount, formatDayLabel } from '../lib/timeline.js';
+import { formatCount } from '../lib/timeline.js';
 import { ask, stepsOf } from '../lib/ask.js';
 import { chipsHtml, notesHtml, noneHtml, paintFaces, listen as listenAsk } from './askbar.js';
 import * as fill from '../lib/fill.js';
+import { dayOf } from '../lib/rough.js';
 import * as library from '../lib/library.js';
 import { createAlbum, renameAlbum, albumList, albumName, addManyToAlbum, inAlbums, lastAddFull, dropNew, NO_ROOM } from '../lib/mine.js';
 import { note } from './photos.js';
@@ -56,7 +57,7 @@ export async function render(root, params, ctx) {
   const eye = new IntersectionObserver((es) => { for (const e of es) if (e.isIntersecting) { const it = parts.maybe[+e.target.dataset.i]; if (it) seen.add(String(it.id)); eye.unobserve(e.target); } }, { threshold: 0.5 });
   const room = old ? Math.max(0, fill.MAX_ALBUM - sizeOf(old)) : fill.MAX_ALBUM;
   const chosen = () => [...parts.sure.filter((it) => ticked(it, 'sure')), ...parts.maybe.filter((it) => ticked(it, 'maybe'))];
-  const cell = (it, part, i) => `<button class="cell tick ${ticked(it, part) ? 'on' : ''}" data-p="${part}" data-i="${i}" aria-pressed="${ticked(it, part)}" aria-label="${esc(formatDayLabel(it.date))}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : ''}<i class="tk">${icons.check}</i></button>`;
+  const cell = (it, part, i) => `<button class="cell tick ${ticked(it, part) ? 'on' : ''}" data-p="${part}" data-i="${i}" aria-pressed="${ticked(it, part)}" aria-label="${esc(dayOf(it))}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : ''}<i class="tk">${icons.check}</i></button>`;
   function paintCount() {
     const all = chosen().length, n = Math.min(all, room), go = $('#fillGo');
     go.disabled = false;

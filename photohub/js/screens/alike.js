@@ -6,7 +6,8 @@
 import { icons } from '../icons.js';
 import { esc, askText } from '../ui.js';
 import { thumbnailUrl } from '../native/media-library.js';
-import { formatCount, formatDayLabel } from '../lib/timeline.js';
+import { formatCount } from '../lib/timeline.js';
+import { dayOf } from '../lib/rough.js';   // 0.26.0
 import { lazyThumbs } from '../lib/lazy-thumbs.js';
 import * as library from '../lib/library.js';
 import * as search from '../native/search.js';
@@ -46,7 +47,7 @@ export async function render(root, params, ctx) {
   function paintGrid() {
     const key = `${naming}|${hits.map((h) => h.id).join()}`; if (key === drawnKey) return; drawnKey = key;
     thumbs.reset(); if ($('#refPic')) thumbs.watch($('#refPic'), ref.it);
-    $('#aGrid').innerHTML = hits.map((h, i) => `<button class="cell ${naming ? 'tick' : ''} ${ticked.has(h.id) ? 'on' : ''}" data-i="${i}" aria-label="Photo, ${esc(formatDayLabel(h.it.date))}" ${naming ? `aria-pressed="${ticked.has(h.id)}"` : ''}><img alt="">${naming ? `<i class="tk">${icons.check}</i>` : ''}</button>`).join('');
+    $('#aGrid').innerHTML = hits.map((h, i) => `<button class="cell ${naming ? 'tick' : ''} ${ticked.has(h.id) ? 'on' : ''}" data-i="${i}" aria-label="Photo, ${esc(dayOf(h.it))}" ${naming ? `aria-pressed="${ticked.has(h.id)}"` : ''}><img alt="">${naming ? `<i class="tk">${icons.check}</i>` : ''}</button>`).join('');
     $('#aGrid').querySelectorAll('.cell').forEach((b) => thumbs.watch(b, hits[+b.dataset.i].it));
   }
   async function show() {

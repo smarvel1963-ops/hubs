@@ -11,6 +11,7 @@ import { icons } from '../icons.js';
 import { esc } from '../ui.js';
 import * as F from '../lib/fix.js';
 import * as VF from '../native/video-fix.js';
+import * as rough from '../lib/rough.js';
 
 export const canFixVideo = VF.canFixVideo;
 const long = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} sec` : ''}`; };
@@ -115,7 +116,7 @@ export function openFixVideo(item, opts = {}) {
     panel.querySelector('[data-stop]').addEventListener('click', (e) => { e.currentTarget.disabled = true; e.currentTarget.textContent = 'Stopping...'; VF.stop(); });
     try {
       const r = await VF.make(item, s, seen, (p) => { const b = panel.querySelector('[data-bar]'); if (b) { b.style.width = `${p}%`; panel.querySelector('[data-pct]').textContent = `${p}% done`; } });
-      working = false; done = true; if (!alive) return;
+      rough.copyTo(item, r.item); working = false; done = true; if (!alive) return;
       saveBtn.hidden = true;
       // a phone that can't write a video as big as this one makes a smaller copy: say so
       const tall = (s.turn % 180 !== 0) !== (seen.height > seen.width), sz = (a, b) => `${tall ? Math.min(a, b) : Math.max(a, b)} x ${tall ? Math.max(a, b) : Math.min(a, b)}`;

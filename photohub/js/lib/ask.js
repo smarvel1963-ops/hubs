@@ -29,6 +29,8 @@ import * as viewed from './viewed.js';
 import * as library from './library.js';
 import * as pairs from './pairs.js';
 import * as account from './account.js';
+import * as rough from './rough.js';         // 0.26.0 "about 1985"
+import * as dayNames from './day-names.js';   // 0.26.0 "Jake's graduation"
 
 const { norm } = search;
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -77,6 +79,14 @@ function wordTest(ws) {
   const re = plain.length ? new RegExp(`(?:^|[^a-z0-9])(?:${plain.map(esc).join('|')})(?![a-z0-9])`) : null;
   return (t) => { const l = String(t || '').toLowerCase(); if (ASCII.test(l)) return !!re && re.test(l); const c = cleanText(l); return all.some((w) => c.includes(` ${w} `)); };
 }
+const onDays = (days) => (it) => { if (!(it.date > 0) || it.rough) return false; const x = new Date(it.date); return days.has(`${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`); };
+/** 0.26.0 review: "Trip to the lake", "Class of 1985 reunion" - the name of a big day, typed as you wrote it (or two words of it and more). Those
+ *  photos are found whatever else the words could mean. -> { names, on(item) } or null */
+function dayCalled(s) {
+  const plain = (t) => cleanText(String(t).replace(/['\u2019]/g, '')), w = plain(s), one = w.trim(); if (one.length < 3) return null;
+  const l = dayNames.all().filter((d) => { const c = plain(d.name); return c === w || (one.includes(' ') && c.includes(w)); });
+  return l.length ? { names: [...new Set(l.map((d) => d.name))], on: onDays(new Set(l.map((d) => d.day))) } : null;
+}
 /** -> fn(item) = true when an album, tag, folder or (files) the file's own name has one of these words. */
 async function named(ws, k, { files = false } = {}) {
   ws = [...new Set(ws.map((w) => norm(w)).filter((w) => w.length >= 2))];
@@ -85,10 +95,12 @@ async function named(ws, k, { files = false } = {}) {
   const inA = inAlbums(albumList().filter((a) => hit(a.name)).map((a) => a.id));
   const shas = new Set();
   for (const f of k.folders) if (hit(f.p)) for (const s of f.shas) shas.add(s);
+  const days = new Set(dayNames.all().filter((d) => hit(d.name)).map((d) => d.day));   // 0.26.0 a big day you named
+  const onDay = onDays(days);
   const buckets = new Map(), tagHit = new Map();
   const memo = (m, t) => { if (!m.has(t)) m.set(t, hit(t)); return m.get(t); };
   return (it) => (it.bucketName && !it.cloud && memo(buckets, it.bucketName)) || tagsOf(it).some((t) => memo(tagHit, t)) || (files && hit(it.name))
-    || (shas.size > 0 && shas.has(shaOf(it) || '')) || inA(it);
+    || (shas.size > 0 && shas.has(shaOf(it) || '')) || inA(it) || (days.size > 0 && onDay(it));
 }
 const idsTest = (...sets) => { const l = sets.filter((s) => s && s.size); return (it) => l.some((s) => s.has(String(it.id))); };
 const setsOf = (...sets) => { const u = new Set(); for (const s of sets) for (const id of s || []) u.add(id); return u; };
@@ -123,11 +135,12 @@ const sureOf = (r, it) => !r.sure || r.sure(it);
 async function one(part, k, all) {
   switch (part.kind) {
     case 'date': {
-      if (!part.date.md) return { test: (it) => inDate(part.date, it.date) };
+      const onDate = (it) => (it.rough ? rough.inDate(part.date, it.rough) : inDate(part.date, it.date));
+      if (!part.date.md) return { test: onDate };
       const h = HOLIDAYS[part.date.md];   // the days themselves, and photos that show or say it ("Christmas" tree, card, album)
       const [seen, byName] = await Promise.all([readThing({ labels: h.labels, words: h.words }), named([...(h.names || []), ...h.words], k, { files: true })]);
       const t = idsTest(seen.ids), s = idsTest(seen.sure);
-      return { test: (it) => inDate(part.date, it.date) || t(it) || byName(it), sure: (it) => inDate(part.date, it.date) || s(it) || byName(it), ids: seen.ids };
+      return { test: (it) => onDate(it) || t(it) || byName(it), sure: (it) => onDate(it) || s(it) || byName(it), ids: seen.ids };
     }
     case 'type': return { test: (it) => it.type === part.id };
     case 'fav': return { test: (it) => library.isFav(it) || it.favorite === true };
@@ -138,7 +151,7 @@ async function one(part, k, all) {
       const at = await viewed.reader(), since = viewed.since(), cut = Date.now() - part.days * DAY;
       const day = new Date(since).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
       const known = since <= cut;
-      return { test: (it) => (part.days ? it.date > 0 && it.date < cut && at(it) < cut && (known || !at(it)) : !at(it)),
+      return { test: (it) => (part.days ? rough.hasDate(it) && it.date < cut && at(it) < cut && (known || !at(it)) : !at(it)),
         note: known ? '' : `Photo Hub started noting which photos you open on ${day}. These are ${part.days ? `photos from over ${part.num} ${part.unit}${part.num === 1 ? '' : 's'} ago` : 'the photos'} you have not opened since then - it can't know about before that.` };
     }
     case 'me': {
@@ -150,7 +163,7 @@ async function one(part, k, all) {
     case 'birthday': {   // 0.23.0 the day itself, every year (or the year they turned that old), and what says so by name (an album "Mom's birthday party", like a holiday)
       const l = special.birthdays().filter((b) => part.ids.includes(b.id)), age = part.age || 0, known = l.filter((b) => b.y), use = age && known.length ? known : l;
       const byName = age ? () => false : await named(l.flatMap((b) => [`${b.name} birthday`, `${b.name} s birthday`]), k, { files: true });
-      const onDay = (it) => { if (!(it.date > 0)) return false; const x = new Date(it.date); return use.some((b) => special.onBirthday(b, x) && (!age || !b.y || x.getFullYear() === b.y + age)); };
+      const onDay = (it) => { if (!(it.date > 0) || it.rough) return false; const x = new Date(it.date); return use.some((b) => special.onBirthday(b, x) && (!age || !b.y || x.getFullYear() === b.y + age)); };
       return { test: (it) => onDay(it) || byName(it), why: `No photos taken on ${use.map((b) => (age && b.y ? special.dayLabel({ ...b, y: b.y + age }) : `${special.dayLabel({ ...b, y: 0 })} in any year`)).join(' or ')}.`,
         note: age && !known.length ? `Photo Hub does not know the year ${l[0] ? l[0].name : 'they'} was born, so these are the birthdays of every year. Add the year on Events.` : '' };
     }
@@ -202,8 +215,8 @@ async function cruise(k, all) {
   const [seen, byName] = await Promise.all([search.findThings([{ labels: [], words: ['cruise', 'carnival cruise', 'royal caribbean', 'norwegian cruise', 'cruise line'] }]), named(['cruise', 'cruises'], k, { files: true })]);
   const ids = seen[0], t = idsTest(ids), clue = (it) => t(it) || byName(it);
   const ts = await tripList(k), clues = all.filter(clue);
-  const on = ts.filter((x) => clues.some((c) => c.date >= startOf(x.start) && c.date < endOf(x.end)));
-  const inTrips = tripTest(on, k), named1 = clues.filter(byName), sureTrips = tripTest(on.filter((x) => named1.some((c) => c.date >= startOf(x.start) && c.date < endOf(x.end))), k);
+  const on = ts.filter((x) => clues.some((c) => !c.rough && c.date >= startOf(x.start) && c.date < endOf(x.end)));
+  const inTrips = tripTest(on, k), named1 = clues.filter(byName), sureTrips = tripTest(on.filter((x) => named1.some((c) => !c.rough && c.date >= startOf(x.start) && c.date < endOf(x.end))), k);
   return { test: (it) => clue(it) || inTrips(it), sure: (it) => byName(it) || sureTrips(it), ids, why: 'Photo Hub can\'t see a cruise by itself. Put one photo of it in an album or tag named "cruise" and the whole trip is found.',
     note: 'Photo Hub can\'t see a cruise by itself: these come from albums, tags, folders and words that say "cruise", with the whole trip around them.' };
 }
@@ -212,7 +225,7 @@ const endOf = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(),
 /** Every photo and video of these trips' days, except ones known to be taken somewhere else (at home the same day). */
 function tripTest(list, k) {
   const days = list.map((t) => ({ a: startOf(t.start), b: endOf(t.end), ids: t.ids }));
-  return (it) => days.some((t) => t.ids.has(String(it.id)) || (it.date >= t.a && it.date < t.b && !k.at.has(String(it.id))));
+  return (it) => days.some((t) => t.ids.has(String(it.id)) || (!it.rough && it.date >= t.a && it.date < t.b && !k.at.has(String(it.id))));
 }
 async function trip(part, k, all) {
   let ts = await tripList(k);
@@ -223,7 +236,7 @@ async function trip(part, k, all) {
   for (const q of part.q || []) {
     if (q.kind === 'cruise') {
       const c = await cruise(k, all); notes.push(c.note); extra = c;
-      ts = ts.filter((t) => all.some((it) => it.date >= startOf(t.start) && it.date < endOf(t.end) && c.test(it)));
+      ts = ts.filter((t) => all.some((it) => !it.rough && it.date >= startOf(t.start) && it.date < endOf(t.end) && c.test(it)));
       if (!part.last && !part.first) continue;
     } else {
       const r = await resolve(q, k, all);
@@ -311,12 +324,15 @@ export async function ask(text, { off = [], keep = () => true, items = null } = 
     const sets = reader.map((x) => x.r.ids).sort((a, b) => a.size - b.size);
     const extra = [...sets[0]].filter((id) => !have.has(id) && !id.startsWith('c:') && sets.every((s) => s.has(id))).sort((a, b) => Number(b) - Number(a)).slice(0, EXTRA_MAX);
     const more = extra.length ? await itemsFor(extra) : [];
-    if (more.length) pool = all.concat(more).sort((a, b) => b.date - a.date);
+    if (more.length) pool = all.concat(rough.apply(more)).sort(library.newest);
   }
-  const fits = (skip) => pool.filter((it) => keep(it) && hard.every((x) => x === skip || x.r.test(it)));
+  const called = steps.map((s, i) => (parts.some((p) => p.step === i && p.off) ? null : dayCalled(s))), onStep = (i, it) => !!called[i] && called[i].on(it);
+  const bare = steps.map((s, i) => i).filter((i) => called[i] && !hard.some((x) => x.p.step === i));   // nothing else to go by in those words
+  const fits = (skip) => pool.filter((it) => keep(it) && hard.every((x) => x === skip || x.r.test(it) || onStep(x.p.step, it)) && bare.every((i) => onStep(i, it)));
   const list = hard.length || keep ? fits(null) : pool;
-  const notes = [...new Set(rs.map((x) => (x.r.soft || list.length ? x.r.note : '')).filter(Boolean))];
-  const out = { list, notes, sure: (it) => hard.length === rs.length && hard.every((x) => sureOf(x.r, it)), moves: movesOn(text, k, gone), parts: on.map((p) => p.part), trips: rs.flatMap((x) => x.r.trips || []), read: search.available(), plain: !parts.length, none: null, askMe: rs.some((x) => x.r.askMe) ? k.people.filter((p) => p.name) : null,
+  const named1 = called.filter((c) => c && list.some((it) => c.on(it))).flatMap((c) => c.names);
+  const notes = [...new Set([...(named1.length ? [`${named1.slice(0, 3).map((n) => `"${n}"`).join(', ')} is a name you gave a big day, so its photos are here.`] : []), ...rs.filter((x) => !bare.includes(x.p.step)).map((x) => (x.r.soft || list.length ? x.r.note : '')).filter(Boolean)])];
+  const out = { list, notes, sure: (it) => hard.length === rs.filter((x) => !bare.includes(x.p.step)).length && hard.every((x) => onStep(x.p.step, it) || (x.r.test(it) && sureOf(x.r, it))), moves: movesOn(text, k, gone), parts: on.map((p) => p.part), trips: rs.flatMap((x) => x.r.trips || []), read: search.available(), plain: !parts.length, none: null, askMe: rs.some((x) => x.r.askMe) ? k.people.filter((p) => p.name) : null,
     chips: parts.map((p) => ({ key: p.id, label: (p.part.not ? 'Not ' : '') + p.part.label, step: p.step, off: p.off, soft: rs.some((x) => x.p === p && x.r.soft) })) };
   if (!list.length && hard.length) {
     const lines = [], drop = [];

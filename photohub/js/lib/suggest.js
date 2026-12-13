@@ -39,7 +39,7 @@ function indexOf(a, index) {
 /** Rule 1: the album holding the most OTHER photos taken on one of these photos' days (at least SAME_DAY_MIN). index: a Map kept across
  *  the groups of one screen (suggestAll) so each album is counted once. */
 export function sameDay(items, albums = albumList(), index = null) {
-  const days = new Set(items.map((it) => dayKey(it.date)));
+  const days = new Set(items.map((it) => dayKey(it.fileDate ?? it.date)));   // albums know a photo by the date of its file
   let best = null;
   for (const a of albums) {
     const ix = indexOf(a, index);

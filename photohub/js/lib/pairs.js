@@ -79,6 +79,10 @@ export function sheet(a, b, { common = 2000, longest = 4000 } = {}) {
 
 /** "about 3 months apart" - the time between two photos, in plain words. */
 export function apart(a, b) {
+  if (a && b && (a.rough || b.rough)) {   // 0.26.0 "about 1985" has no day: only years, and not for a decade
+    const yr = (x) => (x.rough ? (x.rough.dec ? NaN : x.rough.y) : x.date > 0 ? new Date(x.date).getFullYear() : NaN), n = Math.abs(yr(a) - yr(b));
+    return n > 0 ? `about ${n} ${n === 1 ? 'year' : 'years'} apart` : '';
+  }
   const ms = Math.abs((Number(a && a.date) || 0) - (Number(b && b.date) || 0)); if (!(a && b && a.date > 0 && b.date > 0)) return '';
   const d = ms / 86400000, say = (n, w) => `${n} ${w}${n === 1 ? '' : 's'} apart`;
   if (d < 1) { const h = Math.round(ms / 3600000); return h < 1 ? 'a few minutes apart' : say(Math.min(h, 23), 'hour'); }

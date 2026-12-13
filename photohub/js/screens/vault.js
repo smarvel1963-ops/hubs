@@ -25,6 +25,7 @@ import { isWebVersion, fileForVault } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { formatBytes, formatDayLabel, formatDuration } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
+import { fileDate } from '../lib/rough.js';   // 0.26.0 the vault keeps the file's own date, never a rough one
 import * as going from '../lib/going.js';
 
 // photos waiting to go in (from the Photos viewer, the select bar's Send to, Send all) + how many of the picked ones could not go
@@ -289,7 +290,7 @@ export async function render(root, params, ctx) {
         const f = await fileForVault(it).catch(() => null);
         if (!f) { failed++; continue; }
         try {
-          const t = await web.makeThumbBlob(f); await vs.add(f, t.blob, { date: it.date, durationMs: t.durationMs });
+          const t = await web.makeThumbBlob(f); await vs.add(f, t.blob, { date: fileDate(it), durationMs: t.durationMs });
         } catch (e) { failed++; continue; }
         n++;
         if (it.web) web.removeItem(it.id); else copies++;
