@@ -413,9 +413,9 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .send-menu .sm-sep { height: 1px; margin: 4px 8px; background: var(--line, rgba(0, 0, 0, 0.1)); }
 /* 11/25 TO SORT (screens/sort.js): a group header = day, town, how many, Send all */
 .sort .sort-g { content-visibility: auto; contain-intrinsic-size: auto 170px; }   /* 0.19.0 groups far down are laid out when they come near */
-.sort .sort-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.sort .sort-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.sort .sort-t i { font-style: normal; font-size: 12.5px; color: var(--muted, #6b7799); display: inline-flex; align-items: center; gap: 4px; }
+.sort .sort-h, .fillp .sort-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.sort .sort-t, .fillp .sort-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sort .sort-t i, .fillp .sort-t i { font-style: normal; font-size: 12.5px; color: var(--muted, #6b7799); display: inline-flex; align-items: center; gap: 4px; }
 .sort .sort-t i svg { width: 13px; height: 13px; }
 .sort .sort-n { font-size: 12.5px; color: var(--muted, #6b7799); }
 /* 11/25 PHOTO INBOX: the "leaves your Inbox on ..." warning + each group's leaving day */
@@ -476,3 +476,48 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .fixer .fx-done b { font-size: 16px; }
 .fixer .fx-done p { margin: 6px 0 0; font-size: 13.5px; color: #dbe4ff; }
 .fixer .fx-acts { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 12px; }
+
+/* 0.20.0 the Organizer, groups and albums that fill themselves (Scott 12/12) */
+.org-top { display: flex; flex-direction: column; gap: 6px; }
+.org-top b { font-size: 20px; }
+.org-top > span { color: var(--muted); font-size: 14px; }
+.org-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.org-links .pill-btn { display: inline-flex; align-items: center; gap: 6px; }
+.org-links svg { width: 18px; height: 18px; }
+.org-links i { font-style: normal; opacity: 0.8; }
+.org-all { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.org-all .primary-btn { flex: 1; margin: 0; }
+.org-all .primary-btn[disabled] { opacity: 0.45; }
+.org-card { border: 2px solid transparent; }
+.org-card.on { border-color: #2f7df5; }
+.org-h { display: flex; align-items: center; gap: 10px; }
+.org-h .txt { display: flex; flex-direction: column; min-width: 0; }
+.org-h .txt span { color: var(--muted); font-size: 13px; }
+.org-h .ico svg { width: 24px; height: 24px; }
+.org-tick { width: 34px; height: 34px; flex: none; border-radius: 10px; border: 2px solid var(--line); background: none; color: transparent; display: grid; place-items: center; }
+.org-tick svg { width: 20px; height: 20px; }
+.org-tick[aria-pressed="true"] { background: #2f7df5; border-color: #2f7df5; color: #fff; }
+.org-pics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 10px 0; }
+.org-pics .cell { border-radius: 10px; }
+.org-pics .more { position: absolute; inset: 0; display: grid; place-items: center; background: rgba(0, 0, 0, 0.5); color: #fff; font-weight: 800; font-style: normal; }
+.org-to > span { display: block; font-size: 15px; }
+.org-to svg { display: inline-block; width: 18px; height: 18px; vertical-align: -3px; color: #7fb4ff; }
+.org-to small { display: block; color: var(--muted); font-size: 13px; margin-top: 2px; }
+.org-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.org-btns .pill-btn { min-height: 40px; }
+.org-btns [data-ok], .org-btns [data-yes] { background: #2f7df5; color: #fff; border-color: #2f7df5; }
+.org-ask .grid { margin-top: 10px; }
+.org-undo { position: sticky; top: 8px; z-index: 5; }
+/* a photo you can tick: the mark is always there, filled when it is in */
+.cell.tick .tk { position: absolute; left: 5px; top: 5px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0, 0, 0, 0.35); display: grid; place-items: center; color: transparent; }
+.cell.tick .tk svg { width: 15px; height: 15px; }
+.cell.tick.on .tk { background: #2f7df5; color: #fff; }
+.cell.tick:not(.on) img.ready { opacity: 0.55; }
+.fill-ask { display: block; margin-top: 10px; font-size: 18px; }
+.try-lbl { align-self: center; color: var(--muted); font-size: 14px; }
+.fill-name { display: block; font-size: 14px; color: var(--muted); margin-top: 14px; }
+.fill-name .text-in { margin-top: 6px; }
+.fill-save { position: relative; padding-bottom: 12px; }
+.fill-save .primary-btn { width: 100%; margin-top: 12px; }
+.fill-line { display: flex; gap: 8px; align-items: flex-start; }
+.fill-line svg { width: 18px; height: 18px; flex: none; color: #7fb4ff; }

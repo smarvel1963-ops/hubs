@@ -91,8 +91,8 @@ async function named(ws, k, { files = false } = {}) {
 const idsTest = (...sets) => { const l = sets.filter((s) => s && s.size); return (it) => l.some((s) => s.has(String(it.id))); };
 const setsOf = (...sets) => { const u = new Set(); for (const s of sets) for (const id of s || []) u.add(id); return u; };
 
-/** The reader's photos for things: what it saw (labels), and words that mean the thing. Empty without a reader. */
-const readThing = async (t) => (await search.findThings([t]))[0];
+/** The reader's photos for things: what it saw (labels), and words that mean the thing -> { ids, sure }. Empty without a reader. */
+const readThing = async (t) => (await search.findThingsSure([t]))[0];
 /** A phrase read in the photo (every word of it). */
 async function readWords(phrase) {
   const ps = norm(phrase).split(' ').filter(Boolean);
@@ -103,24 +103,29 @@ async function readWords(phrase) {
 }
 
 // ---------------------------------------------------------------- one part -> { test(item), ids (what the reader gave), soft, note }
+// 0.20.0 sure(item): of the photos that pass the test, the ones it is sure of (no sure = all of them): a date, a place, a person or a name is
+// sure; a word read in the photo, one weak label or a bit of a file name is not.
 async function resolve(part, k, all) {
   if (part.kind === 'any') {
     const rs = await Promise.all(part.any.map((p) => resolve(p, k, all)));
     const hard = rs.filter((r) => !r.soft);
-    return { test: (it) => hard.some((r) => r.test(it)), ids: setsOf(...hard.map((r) => r.ids)), soft: !hard.length, note: rs.map((r) => r.note).find(Boolean) };
+    return { test: (it) => hard.some((r) => r.test(it)), sure: (it) => hard.some((r) => r.test(it) && sureOf(r, it)), ids: setsOf(...hard.map((r) => r.ids)), soft: !hard.length, note: rs.map((r) => r.note).find(Boolean) };
   }
   const r = await one(part, k, all);
   if (!part.not || r.soft) return r;
-  return { ...r, test: (it) => !r.test(it), ids: null };
+  // "not Dad", "not a screenshot": a photo nobody looked at yet would pass too, so that is never sure. "Not 2015" or "not a video" is a fact.
+  const fact = (part.kind === 'date' && !part.date.md) || ['type', 'fav', 'where'].includes(part.kind);
+  return { ...r, test: (it) => !r.test(it), sure: fact ? null : () => false, ids: null };
 }
+const sureOf = (r, it) => !r.sure || r.sure(it);
 async function one(part, k, all) {
   switch (part.kind) {
     case 'date': {
       if (!part.date.md) return { test: (it) => inDate(part.date, it.date) };
       const h = HOLIDAYS[part.date.md];   // the days themselves, and photos that show or say it ("Christmas" tree, card, album)
       const [seen, byName] = await Promise.all([readThing({ labels: h.labels, words: h.words }), named([...(h.names || []), ...h.words], k, { files: true })]);
-      const t = idsTest(seen);
-      return { test: (it) => inDate(part.date, it.date) || t(it) || byName(it), ids: seen };
+      const t = idsTest(seen.ids), s = idsTest(seen.sure);
+      return { test: (it) => inDate(part.date, it.date) || t(it) || byName(it), sure: (it) => inDate(part.date, it.date) || s(it) || byName(it), ids: seen.ids };
     }
     case 'type': return { test: (it) => it.type === part.id };
     case 'fav': return { test: (it) => library.isFav(it) || it.favorite === true };
@@ -143,7 +148,8 @@ async function one(part, k, all) {
     case 'family': {
       const [f, words, byName] = await Promise.all([faces.findEach([part.w]).catch(() => null), readWords(part.w), named([part.w, single(part.w)], k, { files: true })]);
       const ids = setsOf(f && f[0], words), t = idsTest(ids);
-      return { test: (it) => t(it) || byName(it), ids, why: `No one is named "${part.label}" in People yet, and no album, tag or folder has that name.` };
+      const s = idsTest(f && f[0]);
+      return { test: (it) => t(it) || byName(it), sure: (it) => s(it) || byName(it), ids, why: `No one is named "${part.label}" in People yet, and no album, tag or folder has that name.` };
     }
     case 'place': {
       const at = k.at, keys = part.keys, byName = await named([part.w], k);
@@ -154,7 +160,7 @@ async function one(part, k, all) {
     case 'which': {
       const [words, byName] = await Promise.all([readWords(part.w), named([part.w], k, { files: true })]);
       const t = idsTest(words), [a, which] = ONE_OF[part.of] || ['it', 'which one'];
-      return { test: (it) => t(it) || byName(it), ids: words, swap: { label: nameOf(part.of), say: part.of },
+      return { test: (it) => t(it) || byName(it), sure: byName, ids: words, swap: { label: nameOf(part.of), say: part.of },
         why: `Photo Hub can see ${a}, but not ${which}. It looks for "${part.label}" in your albums, tags, folders and the words in a photo.`,
         note: `"${part.label}" was found by name (an album, tag, folder or words in the photo) - Photo Hub can see ${a}, but not ${which}.` };
     }
@@ -172,11 +178,12 @@ async function person(ids, names, k) {
 async function thing(part, k) {
   const t = THINGS[part.id];
   const [seen, petIds, byName] = await Promise.all([readThing(t), t.pets && pets.available() ? pets.ids(t.pets).catch(() => null) : null, named([part.w, ...t.say.slice(0, 1)], k, { files: true })]);
-  let ids = setsOf(seen, petIds), say = '';
+  let ids = setsOf(seen.ids, petIds), say = '';
+  const strong = idsTest(seen.sure, petIds);
   // nothing seen: the word written in a photo ("dog" on a sign)
   if (!ids.size) { ids = await readWords(part.w); if (ids.size) say = `"${part.label}" was found as a word in these photos - Photo Hub did not see it as a thing yet.`; }
-  const has = idsTest(ids), file = t.file;
-  return { test: (it) => has(it) || byName(it) || (!!file && !it.cloud && file.some((f) => `${it.bucketName || ''} ${it.name || ''}`.toLowerCase().includes(f))) || (!!file && !!it.cloud && file.some((f) => String(it.name || '').toLowerCase().includes(f))),
+  const has = idsTest(ids), file = t.file, byFile = (it) => !!file && file.some((f) => `${it.cloud ? '' : it.bucketName || ''} ${it.name || ''}`.toLowerCase().includes(f));
+  return { test: (it) => has(it) || byName(it) || byFile(it), sure: (it) => strong(it) || byName(it) || byFile(it),
     ids, note: say, why: search.available() ? `Photo Hub has not seen ${part.label.toLowerCase()} in your photos${(await stillReading()) ? ' so far - it is still reading them' : ''}.` : 'Finding things in photos works in the Photo Hub phone app. Here, search looks at names, dates, albums and tags.' };
 }
 async function stillReading() { const [s, c] = await Promise.all([search.status(), search.cloudStatus()]); return s.read < s.total || (!!c && !c.off && c.read < c.total); }
@@ -187,8 +194,8 @@ async function cruise(k, all) {
   const ids = seen[0], t = idsTest(ids), clue = (it) => t(it) || byName(it);
   const ts = await tripList(k), clues = all.filter(clue);
   const on = ts.filter((x) => clues.some((c) => c.date >= startOf(x.start) && c.date < endOf(x.end)));
-  const inTrips = tripTest(on, k);
-  return { test: (it) => clue(it) || inTrips(it), ids, why: 'Photo Hub can\'t see a cruise by itself. Put one photo of it in an album or tag named "cruise" and the whole trip is found.',
+  const inTrips = tripTest(on, k), named1 = clues.filter(byName), sureTrips = tripTest(on.filter((x) => named1.some((c) => c.date >= startOf(x.start) && c.date < endOf(x.end))), k);
+  return { test: (it) => clue(it) || inTrips(it), sure: (it) => byName(it) || sureTrips(it), ids, why: 'Photo Hub can\'t see a cruise by itself. Put one photo of it in an album or tag named "cruise" and the whole trip is found.',
     note: 'Photo Hub can\'t see a cruise by itself: these come from albums, tags, folders and words that say "cruise", with the whole trip around them.' };
 }
 const startOf = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime(); };
@@ -200,6 +207,7 @@ function tripTest(list, k) {
 }
 async function trip(part, k, all) {
   let ts = await tripList(k);
+  let vague = false;   // a part of the trip that could not be checked
   const notes = [], got = ts.length;
   const why = got ? 'None of your trips fits that.' : 'Photo Hub finds trips from where your photos were taken, and it has not found one yet. Open Trips once so it can look.';
   let extra = null;
@@ -211,7 +219,7 @@ async function trip(part, k, all) {
     } else {
       const r = await resolve(q, k, all);
       if (r.note) notes.push(r.note);
-      if (r.soft) continue;
+      if (r.soft) { vague = true; continue; }
       const inT = (t) => { const f = tripTest([t], k); return all.filter((it) => f(it) && r.test(it)).length; };
       const n = new Map(ts.map((t) => [t, inT(t)])), two = ts.filter((t) => n.get(t) >= 2);   // two beach photos make a beach vacation; one could be a chance, so only when no trip has two
       ts = two.length && q.kind !== 'place' && q.kind !== 'person' ? two : ts.filter((t) => n.get(t) > 0);
@@ -220,7 +228,7 @@ async function trip(part, k, all) {
   if (part.last) ts = ts.slice(0, part.last); else if (part.first) ts = ts.slice(-part.first);
   const f = tripTest(ts, k), plain = extra && !part.last && !part.first && (part.q || []).length === 1;
   if (ts.length && (part.last || part.first || ts.length <= 3)) notes.unshift(`${ts.length === 1 ? 'That trip is' : 'Those trips are'} ${ts.map((t) => `${t.name} (${t.when})`).join(', ')}.`);
-  return { test: (it) => f(it) || (!!plain && extra.test(it)), note: notes.filter(Boolean).join(' '), why: extra && !ts.length ? extra.why : why };
+  return { test: (it) => f(it) || (!!plain && extra.test(it)), sure: vague ? () => false : extra ? (it) => sureOf(extra, it) : null, trips: ts, note: notes.filter(Boolean).join(' '), why: extra && !ts.length ? extra.why : why };
 }
 
 async function word(part, k) {
@@ -239,7 +247,8 @@ async function word(part, k) {
     if (ASCII.test(l)) return !!re && re.test(l);
     const c = w ? cleanText(l) : ''; return !!c && (c.includes(w) || c.includes(st));
   };
-  return { ids, test: (it) => ids.has(String(it.id)) || inText(it.name) || (!!it.bucketName && !it.cloud && inText(it.bucketName)) || (!!tagsOf(it).length && inText(tagsOf(it).join(' ')))
+  const who = people && people.length ? new Set([...people[0]].filter((id) => people.every((s) => s.has(id)))) : new Set();
+  return { ids, sure: (it) => who.has(String(it.id)) || byName(it), test: (it) => ids.has(String(it.id)) || inText(it.name) || (!!it.bucketName && !it.cloud && inText(it.bucketName)) || (!!tagsOf(it).length && inText(tagsOf(it).join(' ')))
     || (months.length > 0 && it.date > 0 && months.includes(new Date(it.date).getMonth())) || (it.type === 'video' ? starts('videos') : starts('photos') || starts('pictures')) || (starts('favorites') && it.favorite === true)
     || inA(it) || byName(it) };
 }
@@ -248,6 +257,24 @@ async function word(part, k) {
 /** "dog\nbeach" -> the sentences typed one after another ("Search inside these"). */
 export const stepsOf = (text) => String(text || '').split('\n').map((s) => s.trim()).filter(Boolean);
 
+// The same sentence read a little over a year from now: a date that is another one then ("last July", "before Christmas", "two months ago")
+// moves; "2015", "Christmas" and "since 2018" do not.
+const dayAfter = (ms) => { const d = new Date(ms); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
+export function movesOn(text, k, gone = new Set(), now = Date.now()) {
+  const later = now + 400 * DAY, flat = (parts) => parts.flatMap((p) => (p.kind === 'any' ? flat(p.any) : p.kind === 'trip' ? [p, ...flat(p.q || [])] : [p]));
+  const read = (s, step, t) => flat(parse(s, k, t).parts.filter((p) => !gone.has(`${step}~${p.key}`))).map((p) => ({ p, end: p.date && p.date.to === dayAfter(t) }));
+  for (const [step, s] of stepsOf(text).entries()) {
+    const a = read(s, step, now), b = read(s, step, later);
+    for (let i = 0; i < a.length; i++) {
+      const { p, end } = a[i], q = b[i];
+      if (p.kind === 'unseen' || (p.kind === 'trip' && p.last > 0)) return p.label;
+      if (p.kind !== 'date' || p.date.to === undefined) continue;
+      if (!q || q.p.kind !== 'date' || q.p.date.from !== p.date.from || (q.p.date.to !== p.date.to && !(end && q.end))) return p.label;
+    }
+  }
+  return '';
+}
+
 /**
  * ask(text, { off, keep, items }) -> {
  *   list    the photos that fit, newest first
@@ -255,7 +282,9 @@ export const stepsOf = (text) => String(text || '').split('\n').map((s) => s.tri
  *   notes   what to know about this answer (how a trip was found, what it can't do)
  *   none    when nothing fits: { lines: which part had no match, drop: [{ key, label, n }] = what taking one off gives, swap: { key, label, text } }
  *   askMe   the people to choose from, when "me" was typed and Photo Hub does not know who that is yet
- *   read    true when the phone's reader helped;   plain  true when only small words were typed (all photos) }
+ *   read    true when the phone's reader helped;   plain  true when only small words were typed (all photos)
+ *   sure(it) true for the photos of the list it is sure of (0.20.0) - never when a part was left out (a color, "me" without People);
+ *   moves   the words that will mean other photos later on ("last vacation", "last summer", "five years ago"), or '';   parts = the parts still on;   trips = the trips it was about }
  */
 export async function ask(text, { off = [], keep = () => true, items = null } = {}) {
   const steps = stepsOf(text), gone = new Set(off);
@@ -278,7 +307,7 @@ export async function ask(text, { off = [], keep = () => true, items = null } = 
   const fits = (skip) => pool.filter((it) => keep(it) && hard.every((x) => x === skip || x.r.test(it)));
   const list = hard.length || keep ? fits(null) : pool;
   const notes = [...new Set(rs.map((x) => (x.r.soft || list.length ? x.r.note : '')).filter(Boolean))];
-  const out = { list, notes, read: search.available(), plain: !parts.length, none: null, askMe: rs.some((x) => x.r.askMe) ? k.people.filter((p) => p.name) : null,
+  const out = { list, notes, sure: (it) => hard.length === rs.length && hard.every((x) => sureOf(x.r, it)), moves: movesOn(text, k, gone), parts: on.map((p) => p.part), trips: rs.flatMap((x) => x.r.trips || []), read: search.available(), plain: !parts.length, none: null, askMe: rs.some((x) => x.r.askMe) ? k.people.filter((p) => p.name) : null,
     chips: parts.map((p) => ({ key: p.id, label: (p.part.not ? 'Not ' : '') + p.part.label, step: p.step, off: p.off, soft: rs.some((x) => x.p === p && x.r.soft) })) };
   if (!list.length && hard.length) {
     const lines = [], drop = [];

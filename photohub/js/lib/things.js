@@ -4,7 +4,7 @@
 //   say    = the words a person may type (the first one, in capitals, is what the chip says). Plurals are found by themselves.
 //   labels = the reader's own labels that mean it (exact), not = labels that only look like it ("hot dog" is not a dog)
 //   words  = words written IN the photo that mean it; two = at least two of these (a receipt says "total" and "tax"); many = that many words
-//   pets   = the pet finder's kind; file = the file or folder name says so
+//   pets   = the pet finder's kind; file = the file or folder name says so; vague (0.20.0) = one label alone is never sure (a cake is not always a birthday)
 // WHICH = words for one kind of a thing the reader can't tell apart (it sees a car, not a Mustang). Those are only found by name: an album,
 // folder, tag or the word itself written in the photo - and search says so.
 
@@ -74,8 +74,8 @@ export const THINGS = {
   groups: T('group photos, crowd, team', 'crowd, team, crew'),
   wedding: T('weddings, bride, groom', 'bride, groom, marriage, veil, gown, tuxedo', { words: ['wedding'] }),
   graduation: T('graduation, graduate', 'graduation, mortarboard', { words: ['graduation'] }),
-  birthday: T('birthdays, birthday party, birthday cake', 'cake, candle, balloon, icing', { words: ['birthday'] }),
-  party: T('parties, party, celebration', 'party, balloon, fireworks, sparkler, carnival, ballroom'),
+  birthday: T('birthdays, birthday party, birthday cake', 'cake, candle, balloon, icing', { words: ['birthday'], vague: true }),
+  party: T('parties, party, celebration', 'party, balloon, fireworks, sparkler, carnival, ballroom', { vague: true }),
   concert: T('concerts, band, singer', 'concert, musician, singer'),
   dancing: T('dancing, dance, ballet', 'dance, ballroom'),
   fireworks: T('fireworks, sparkler', 'fireworks, sparkler'),
@@ -94,7 +94,7 @@ export const THINGS = {
   bathroom: T('bathrooms', 'bathroom'),
   bedroom: T('bedrooms', 'bedroom, bunk bed, pillow'),
   livingroom: T('living room, couch, sofa, den', 'couch, loveseat, cushion, armrest'),
-  house: T('house, home, inside, furniture, room', 'room, kitchen, bathroom, bedroom, couch, loveseat, countertop, cabinetry, stairs, chair, desk, curtain, roof'),
+  house: T('house, home, inside, furniture, room', 'room, kitchen, bathroom, bedroom, couch, loveseat, countertop, cabinetry, stairs, chair, desk, curtain, roof', { vague: true }),
   construction: T('construction, remodel, remodeling, renovation, building project', 'construction, brick, tile, wheelbarrow'),
   // places to see
   city: T('city, downtown, skyline, skyscraper', 'skyline, skyscraper, building, tower'),

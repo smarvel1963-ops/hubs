@@ -20,7 +20,7 @@ import * as account from '../lib/account.js';
 import { openViewer, note } from './photos.js';
 import { sendMenu, holdToSend } from './sendto.js';
 import { suggestAll } from '../lib/suggest.js';
-import { ensureAlbum, addManyToAlbum, isHomeFolder, albumName } from '../lib/mine.js';
+import { ensureAlbum, addManyToAlbum, isHomeFolder, albumName, lastAddFull, NO_ROOM } from '../lib/mine.js';
 import { noteSend } from '../lib/send-use.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.19.0 only the pictures near the screen are asked for
 import * as library from '../lib/library.js';
@@ -104,6 +104,7 @@ export function screen(mode) {
         if (isHomeFolder(s.id)) ensureAlbum(s.id);
         const n = addManyToAlbum(s.id, g.items);
         if (n) noteSend(s.id);
+        if (lastAddFull()) { note(NO_ROOM); return; }
         note(n ? `${n} sent to ${albumName(s.id) || s.name}` : `Already in ${albumName(s.id) || s.name}`);
         after();
         return;

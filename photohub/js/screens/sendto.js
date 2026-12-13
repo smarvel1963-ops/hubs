@@ -12,7 +12,7 @@
 import { icons } from '../icons.js';
 import { esc, askText } from '../ui.js';
 import { myAlbums, hasFullFile } from '../native/media-library.js';
-import { HOME_FOLDERS, ensureAlbum, addManyToAlbum, albumName, createAlbum, isHomeFolder, albumsWith } from '../lib/mine.js';
+import { HOME_FOLDERS, ensureAlbum, addManyToAlbum, albumName, createAlbum, isHomeFolder, albumsWith, lastAddFull, NO_ROOM, dropNew } from '../lib/mine.js';
 import { pending as vaultPending } from './vault.js';
 import { noteSend, rank } from '../lib/send-use.js';   // 11/27 places ranked by how often you send to them (Scott)
 import { shaOf } from '../lib/album-sync.js';
@@ -71,6 +71,7 @@ export function sendMenu(items, at, opts = {}) {
     const n = addManyToAlbum(id, items);
     if (n) noteSend(id);
     done();
+    if (lastAddFull()) { toast(NO_ROOM); return; }   // nothing was saved: the photos stay where they are
     toast(n ? (one ? `Sent to ${albumName(id)}` : `${n} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`);
     if (opts.done) opts.done(id);
   };
@@ -81,7 +82,7 @@ export function sendMenu(items, at, opts = {}) {
     if (e.target.closest('[data-new]')) {
       done();
       const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' });
-      if (n) { const id = createAlbum(n); const k = addManyToAlbum(id, items); if (k) noteSend(id); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id); }
+      if (n) { const id = createAlbum(n); const k = addManyToAlbum(id, items); if (lastAddFull()) { dropNew(id); toast(NO_ROOM); return; } if (k) noteSend(id); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id); }
       return;
     }
     if (e.target.closest('[data-vault]')) {

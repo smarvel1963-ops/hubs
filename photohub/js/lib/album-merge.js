@@ -15,7 +15,7 @@
 // Deleting an album never deletes a photo. A deleted album stays deleted (album ids are random, so a new album is a new id).
 
 export const LIMITS = Object.freeze({ albums: 1000, members: 50000, name: 40, fileName: 120, bytes: 4 * 1024 * 1024 });
-const ID = /^a[0-9a-z]{3,24}$/;
+const ID = /^(a[0-9a-z]{3,24}|hf-(family|personal|cool))$/;   // 0.20.0: Family, Personal Info and Cool Stuff (lib/mine.js HOME_FOLDERS) too - before, they never left the phone
 const SHA = /^[0-9a-f]{64}$/;
 const DAY = 86400000;
 export const KEEP_TOMBSTONES_MS = 180 * DAY;   // "taken out" / "deleted" marks are forgotten after 180 days

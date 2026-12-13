@@ -5,6 +5,7 @@
 // 11/24 TAGS (plan step 3): the viewer's Tags button, Tag / Remove tag on many at once, and a list per tag (lib/tags.js).
 // 12/06 find=<words>: every photo a search finds (Gallery's "See all"). 0.19.0: a plain sentence (lib/ask.js), one line per "Search inside
 //   these"; off=<chips taken off>.
+// 0.20.0 group=<id>: a group that fills itself (lib/groups.js); into=<album>: pick photos for that album, find= narrows them.
 // 0.19.0 ONE LIBRARY (Scott 12/12): All Photos, Videos and Favorites show the phone's photos and the ones only in your cloud together,
 //   each photo once (lib/library.js); month=YYYY-MM = one month of it. Only the part of the list near the screen is kept as pictures -
 //   the rest is an empty space of the same height - so 100,000 photos scroll like 1,000.
@@ -13,7 +14,7 @@ import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
 import { canRead, listMedia, thumbnailUrl, fullImageUrl, heart, myAlbums, hasFullFile, canShare, shareItems } from '../native/media-library.js';
 import { pending as vaultPending } from './vault.js';
-import { albumName, albumsWith, toggleInAlbum, createAlbum, renameAlbum, deleteAlbum, removeManyFromAlbum } from '../lib/mine.js';
+import { albumName, albumsWith, toggleInAlbum, createAlbum, renameAlbum, deleteAlbum, removeManyFromAlbum, addManyToAlbum, lastAddFull, NO_ROOM } from '../lib/mine.js';
 import { cloudFullUrl, cloudThumbUrl } from '../lib/cloud-images.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0 fast grids: what is on the screen loads first
 import * as library from '../lib/library.js';   // 0.19.0 the phone's photos and the cloud's, each once
@@ -37,6 +38,8 @@ import * as F from '../lib/folders.js';
 import { ask, stepsOf } from '../lib/ask.js';   // 12/06 Photo search: every result (Gallery's "See all"); 0.19.0 plain sentences
 import { chipsHtml, notesHtml, noneHtml, paintFaces, listen as listenAsk } from './askbar.js';
 import * as viewed from '../lib/viewed.js';
+import * as groups from '../lib/groups.js';   // 0.20.0 groups that fill themselves
+import * as fill from '../lib/fill.js';       // 0.20.0 albums that fill themselves
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
@@ -58,8 +61,10 @@ export async function render(root, params, ctx) {
   const personId = params.person || null; // 0.14.0: one person from People (native/faces.js, phone app)
   const findText = (params.find || '').trim() || null;   // 12/06: every search result (Gallery's "See all" - lib/ask.js)
   const month = /^(\d{4}-\d\d|none)$/.test(params.month || '') ? params.month : '';   // 0.19.0 one month
-  const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !findText;   // 0.19.0 the one library
-  const title = (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
+  const group = groups.groupOf(params.group);   // 0.20.0
+  const into = params.into && albumName(params.into) ? params.into : null;   // 0.20.0 picking photos for this album
+  const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !group && !findText;   // 0.19.0 the one library
+  const title = (into && `Pick photos for ${albumName(into)}`) || (group && group.name) || (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
   const access = ctx.access;
 
   root.innerHTML = `<div class="screen">
@@ -67,7 +72,8 @@ export async function render(root, params, ctx) {
       <button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
       <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}
     </div>
-    ${bucketId || albumId || placeKey || tagKey || tripId || findText || month ? '' : `<div class="chips">
+    ${into ? `<input class="text-in" id="intoFind" type="text" enterkeyhint="search" autocomplete="off" placeholder="Narrow them - a place, a day, a thing" value="${esc(findText ? findText.split('\n').join(' ') : '')}">` : ''}
+    ${bucketId || albumId || placeKey || tagKey || tripId || findText || month || group || into ? '' : `<div class="chips">
       <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
       <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
       <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
@@ -80,7 +86,7 @@ export async function render(root, params, ctx) {
     <div id="status"></div>
     <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
       <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
-      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">Send to</button></div>
+      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : group ? '<button class="pill-btn" id="selNot">Does not belong</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">${into ? 'Add' : 'Send to'}</button></div>
   </div>`;
 
   const list = root.querySelector('#list');
@@ -106,6 +112,11 @@ export async function render(root, params, ctx) {
   }
   async function personPage(off) {
     const all = await faces.items(personId);
+    const page = all.slice(off, off + PAGE);
+    return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
+  }
+  async function groupPage(off) {
+    const all = await groups.items(group.id);
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -148,8 +159,9 @@ export async function render(root, params, ctx) {
   const status = root.querySelector('#status');
   const ae = root.querySelector('#albumEdit');
   if (ae) ae.addEventListener('click', () => sheet({ icon: 'image', title, body: 'Rename this album, or delete it. Deleting an album never deletes a photo.',
-    actions: [{ label: 'Rename', primary: true, onClick: async () => { const n = await askText({ title: 'Rename album', value: title }); if (n) { renameAlbum(albumId, n); ctx.rerender(); } } },
-      { label: 'Delete album', onClick: () => { deleteAlbum(albumId); ctx.go('#albums'); } }, { label: 'Cancel' }] }));
+    actions: [...(fill.get(albumId) ? [{ label: 'Change what goes in', primary: true, onClick: () => ctx.go(`#fill?album=${encodeURIComponent(albumId)}`) }] : [{ label: 'Fill it by itself...', onClick: () => ctx.go(`#fill?to=${encodeURIComponent(albumId)}`) }]),
+      { label: 'Rename', primary: !fill.get(albumId), onClick: async () => { const n = await askText({ title: 'Rename album', value: title }); if (n) { renameAlbum(albumId, n); ctx.rerender(); } } },
+      { label: 'Delete album', onClick: () => { fill.drop(albumId); deleteAlbum(albumId); ctx.go('#albums'); } }, { label: 'Cancel' }] }));
   root.querySelector('#back').addEventListener('click', () => (history.length > 1 ? history.back() : ctx.go('#home')));
   root.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-go]');
@@ -287,7 +299,7 @@ export async function render(root, params, ctx) {
     loading = true;
     status.innerHTML = '<div class="loading">Loading photos...</div>';
     try {
-      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : whole ? await libPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
+      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : group ? await groupPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : whole ? await libPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
       if (!alive) return;
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;
@@ -295,7 +307,7 @@ export async function render(root, params, ctx) {
       if (findText && offset === 0 && !r.items.length) {
         list.innerHTML = '';   // 0.19.0 the bar above says which part had no match
       } else if (offset === 0 && !r.items.length) {
-        list.innerHTML = `<div class="empty"><div class="ico">${icons.image}</div><b>Nothing here yet</b>${tagKey ? 'Open any photo and tap Tags to add this tag.' : albumId ? 'Hold any photo and send it here - or open it and tap "Add to album".' : fav ? (access.web ? 'Open a photo and tap the heart - it stays on your phone.' : 'Heart a photo in your phone\'s gallery and it shows up here.') : 'No photos or videos on this phone match.'}</div>`;
+        list.innerHTML = `<div class="empty"><div class="ico">${icons.image}</div><b>Nothing here yet</b>${group ? 'Photo Hub has not found any yet.' : tagKey ? 'Open any photo and tap Tags to add this tag.' : albumId ? 'Hold any photo and send it here - or open it and tap "Add to album".' : fav ? (access.web ? 'Open a photo and tap the heart - it stays on your phone.' : 'Heart a photo in your phone\'s gallery and it shows up here.') : 'No photos or videos on this phone match.'}</div>`;
       } else {
         appendItems(r.items);
       }
@@ -326,7 +338,7 @@ export async function render(root, params, ctx) {
   function paintSel() {
     root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
     root.querySelector('#selSend').disabled = !picked.size;
-    for (const id of ['#selOut', '#selTag', '#selUntag', '#selShare', '#selDel']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
+    for (const id of ['#selNot', '#selOut', '#selTag', '#selUntag', '#selShare', '#selDel']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
     // 0.9.0 (Scott 11/28 "be able to see what pics you have highlighted"): every picked photo in a strip above the bar; tap one to take it out
     paintStrip(root.querySelector('#selStrip'), selecting ? [...picked].map((id) => byId.get(id)) : [], (id) => {
       picked.delete(id);
@@ -387,7 +399,7 @@ export async function render(root, params, ctx) {
       from: albumId ? { album: albumId } : null, drop: (it) => dropCell(it) });
   });
   root.querySelector('#selBtn').addEventListener('click', () => setSelecting(!selecting));
-  root.querySelector('#selX').addEventListener('click', () => setSelecting(false));
+  root.querySelector('#selX').addEventListener('click', () => { if (into) { ctx.go(`#photos?type=all&album=${encodeURIComponent(into)}`); return; } setSelecting(false); });
   root.querySelector('#selAll').addEventListener('click', () => {
     for (const it of order) picked.add(String(it.id));   // every photo loaded so far (as before 0.19.0), also the ones far from the screen
     list.querySelectorAll('.cell').forEach((c) => c.classList.add('sel'));
@@ -415,6 +427,14 @@ export async function render(root, params, ctx) {
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
   // It took the place of "Add to album" (its albums are all in this menu).
   root.querySelector('#selSend').addEventListener('click', (e) => {
+    if (into) {   // 0.20.0 into the album being filled; stay here, so more can be found and added
+      const n = addManyToAlbum(into, pickedItems());
+      if (lastAddFull()) { note(NO_ROOM); return; }
+      for (const c of list.querySelectorAll('.cell.sel')) c.classList.add('added');
+      setSelecting(false); setSelecting(true);
+      note(n ? `${formatCount(n)} added to ${albumName(into)}` : `Already in ${albumName(into)}`);
+      return;
+    }
     const r = e.currentTarget.getBoundingClientRect();
     sendMenu(pickedItems(), { x: r.left + r.width / 2, y: r.top - 6 }, {
       done: (to) => { const items = pickedItems(); setSelecting(false); if (albumId) { leaveAlbum(items, to); ctx.rerender(); } },
@@ -442,6 +462,12 @@ export async function render(root, params, ctx) {
     for (const it of (r.gone || items)) dropCell(it);   // 12/05 Phone only may leave some (the toast says why)
     setSelecting(false);
   });
+  const sn = root.querySelector('#selNot');
+  if (sn) sn.addEventListener('click', () => {   // 0.20.0 not in this group (it never comes back by itself); the photo itself stays where it is
+    const items = pickedItems(); groups.answer(group.id, items, false);
+    for (const it of items) dropCell(it);
+    setSelecting(false); note(`${formatCount(items.length)} left out of ${group.name} - the photos themselves stay where they are`);
+  });
   const so = root.querySelector('#selOut');
   if (so) so.addEventListener('click', () => {
     const n = removeManyFromAlbum(albumId, pickedItems());
@@ -449,6 +475,19 @@ export async function render(root, params, ctx) {
     note(`${formatCount(n)} taken out of ${albumName(albumId)} - the photos themselves stay where they are`);
     ctx.rerender();
   });
+
+  if (into) {
+    setSelecting(true);
+    const f = root.querySelector('#intoFind');
+    f.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const p = { ...params }; delete p.find; delete p.off; if (f.value.trim()) p.find = f.value.trim(); history.replaceState(null, '', `#photos?${new URLSearchParams(p)}`); ctx.rerender(); });
+    root.querySelector('#selX').textContent = 'Done'; root.querySelector('#selBtn').hidden = true;
+  }
+  // 0.20.0 what an album that fills itself is looking for, and how many wait for an answer
+  const rule = albumId ? fill.get(albumId) : null;
+  if (rule) root.querySelector('#askbar').innerHTML = `<p class="note fill-line">${icons.sparkles}<span>Fills itself with: <b>${esc(stepsOf(rule.text).join(' + '))}</b>${rule.keep ? '' : ' (not adding new ones)'}</span></p>`;
+  const askN = (n) => { if (alive && n) root.querySelector('#askbar').insertAdjacentHTML('beforeend', `<button class="row" data-go="#organize?ask=1"><span class="ico">${icons.help}</span><span class="txt"><b>${formatCount(n)} to check</b><span>Photo Hub is not sure these belong</span></span>${icons.chevron}</button>`); };
+  if (rule && rule.keep) fill.waiting().then((l) => { const w = l.find((x) => x.id === albumId); askN(w ? w.items.length : 0); }).catch(() => {});
+  if (group) groups.waiting(group.id).then((l) => askN(l.length)).catch(() => {});
 
   await loadMore();
 

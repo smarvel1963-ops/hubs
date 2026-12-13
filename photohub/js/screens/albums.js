@@ -16,6 +16,7 @@ import { formatCount } from '../lib/timeline.js';
 import { loadView, saveView, sortAlbums, countFor, subFor, SORTS } from '../lib/album-view.js';
 import * as pets from '../native/pets.js';
 import * as faces from '../native/faces.js';   // 0.14.0 People (phone app)
+import * as groups from '../lib/groups.js';     // 0.20.0 groups that fill themselves (phone app)
 
 const WB_PHONE = `<i class="wb-p" title="On this phone">${icons.phone}</i>`, WB_CLOUD = `<i class="wb-c" title="In the cloud">${icons.cloud}</i>`;
 
@@ -80,14 +81,20 @@ export async function render(root, params, ctx) {
       ${card({ key: 'events', name: 'Events', icon: 'cake', sub: 'Your big days', hash: '#events' })}
       ${faces.available() ? card({ key: 'people', name: 'People', icon: 'people', sub: 'Faces, on your phone', hash: '#people' }) : ''}
       ${pets.available() ? card({ key: 'pets', name: 'Pets', icon: 'paw', sub: 'Dogs, cats and more', hash: '#pets' }) : ''}</div>
+    <div id="groups"></div>
   </div>`;
 
+  const plainAlbum = async () => {
+    const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes". Then open a photo and tap "Add to album".', ok: 'Make album' });
+    if (n) { createAlbum(n); ctx.rerender(); }
+  };
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.id === 'newAlbum' || b.id === 'albNew') {
-      const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes". Then open a photo and tap "Add to album".', ok: 'Make album' });
-      if (n) { createAlbum(n); ctx.rerender(); }
+    if (b.id === 'newAlbum') { plainAlbum(); return; }
+    if (b.id === 'albNew') {   // 0.20.0 the + offers both kinds of album
+      openSheet({ icon: 'image', title: 'New album', body: 'Make one and put photos in it yourself - or type what should be in it, and Photo Hub finds them.',
+        actions: [{ label: 'New album', primary: true, onClick: plainAlbum }, { label: 'New album that fills itself', onClick: () => ctx.go('#fill') }, { label: 'Cancel' }] });
       return;
     }
     // 0.17.0 the view: On Phone / Cloud, sort, grid or list - redraws Your albums only
@@ -119,6 +126,15 @@ export async function render(root, params, ctx) {
     const im = cardEl.querySelector('img');   // 0.17.0: a cover that can't load (offline, gone from the cloud) leaves the album's own icon
     if (im) im.addEventListener('error', () => im.remove(), { once: true });
   };
+
+  // 0.20.0 groups that fill themselves, from what the phone read in your photos (lib/groups.js) - a view: nothing is copied or moved
+  if (groups.available()) groups.list().then((l) => {
+    const box = root.querySelector('#groups');
+    if (!alive || !box || !l.length) return;
+    box.innerHTML = `<div class="section-title">Groups that fill themselves</div><p class="note">From what Photo Hub sees in your photos. A photo can be in more than one, and it stays where it is.</p>
+      <div class="album-grid">${l.map((g) => card({ key: `g-${g.id}`, name: g.name, icon: g.icon, sub: `${formatCount(g.n)}${g.ask ? ` - ${formatCount(g.ask)} to check` : ''}`, hash: `#photos?type=all&group=${g.id}` })).join('')}</div>`;
+    for (const g of l) if (g.cover) addCover(box.querySelector(`[data-card="g-${g.id}"]`), g.cover);
+  }).catch(() => {});
 
   // 0.17.0 Your albums, drawn for the picked view: New album first, then Family / Personal Info / Cool Stuff, then yours in the picked order
   const phoneNow = new Map();   // phone app: album id -> photos the phone itself says it still has (albumPhoneCounts)

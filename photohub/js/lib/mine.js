@@ -14,7 +14,7 @@
 
 const HEARTS = 'photohub.hearts', ALBUMS = 'photohub.albums', SNAPS = 'photohub.snaps', GONE = 'photohub.albums.gone';
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* private mode */ } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; /* private mode, or this phone's room for lists is full */ } };
 let hearts = new Set(load(HEARTS, []));
 let albums = load(ALBUMS, []).map(fixAlbum);
 let gone = load(GONE, {});
@@ -45,7 +45,8 @@ const edited = new Set();
 /** cb() after a change made HERE (not after a change that came from the cloud). Returns a function that stops listening. */
 export function onAlbumsEdited(cb) { edited.add(cb); return () => edited.delete(cb); }
 function saveAlbums(byPerson = true) {
-  save(ALBUMS, albums); save(GONE, gone);
+  if (!save(ALBUMS, albums)) try { globalThis.dispatchEvent(new Event('photohub:albums-full')); } catch (e) { /* no window (tests) */ }
+  save(GONE, gone);
   if (byPerson) for (const cb of edited) { try { cb(); } catch (e) { /* never block an edit */ } }
   try { globalThis.dispatchEvent(new Event('photohub:albums')); } catch (e) { /* no window (tests) */ }
 }
@@ -140,19 +141,47 @@ export function toggleInAlbum(id, i) {
 }
 
 /** 0.6.0 select many: puts all these photos in the album (one save, one cloud sync). Returns how many were not in it before. */
-export function addManyToAlbum(id, items) {
-  const a = albums.find((x) => x.id === id); if (!a) return 0;
-  const now = Date.now();
+export function addManyToAlbum(id, items) { return addNewToAlbum(id, items).length; }
+/** 0.20.0 was the last add refused because this phone's room for lists is full? (so a screen doesn't say "already in" when nothing was saved) */
+let wasFull = false;
+export const lastAddFull = () => wasFull;
+export const NO_ROOM = 'Nothing was added: this phone has no room left for album lists. Take some photos out of a big album first.';
+/** How many more album photos fit while leaving room for what you do by hand. A browser or phone app keeps about 5 million letters for these
+ *  lists and an album photo takes about 450; albums that fill themselves stop well before that (review 12/12). */
+const ROOM = 5200000, BY_HAND = 1600000, PER_PHOTO = 480;
+export function roomFor() {
   let n = 0;
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); n += k.length + (localStorage.getItem(k) || '').length; } } catch (e) { return 0; }
+  return Math.max(0, Math.floor((ROOM - BY_HAND - n) / PER_PHOTO));
+}
+/** An album made a moment ago that could not be filled: gone again, as if it was never made. */
+export function dropNew(id) { albums = albums.filter((a) => a.id !== id); saveAlbums(); }
+/** 0.20.0 the same, giving back the photos that were NOT in it before (Undo takes out exactly these). Thousands at once are saved one time;
+ *  when this phone has no room left for the lists, nothing is changed and it gives back none. */
+export function addNewToAlbum(id, items) {
+  wasFull = false;
+  const a = albums.find((x) => x.id === id); if (!a) return [];
+  const was = { members: a.members.slice(), at: { ...a.at }, meta: { ...a.meta }, sha: { ...a.sha }, cloud: { ...a.cloud }, cmeta: { ...a.cmeta } };
+  const now = Date.now(), inn = new Set(a.members), shas = new Set(a.members.map((k) => a.sha[k]).filter(Boolean)), put = [], snapped = [];
   for (const i of items) {
-    if (i.cloud) { if (!((a.cloud[i.sha256] || 0) > 0) && !memberBySha(a, i.sha256)) { a.cloud[i.sha256] = now; a.cmeta[i.sha256] = a.cmeta[i.sha256] || metaOf(i); n++; } continue; }
+    if (i.cloud) {
+      if ((a.cloud[i.sha256] || 0) > 0 || shas.has(i.sha256)) continue;
+      a.cloud[i.sha256] = now; a.cmeta[i.sha256] = a.cmeta[i.sha256] || metaOf(i); put.push(i); continue;
+    }
     const s = sigOf(i);
-    if (a.members.includes(s)) continue;
-    a.members.push(s); keepSnap(i); a.meta[s] = metaOf(i); a.at[s] = now; n++;
+    if (inn.has(s)) continue;
+    a.members.push(s); inn.add(s); a.meta[s] = metaOf(i); a.at[s] = now; put.push(i);
+    if (!i.web) { if (!snaps[s]) snapped.push(s); snaps[s] = snapOf(i); }
     if (i.sha256 && !a.sha[s]) a.sha[s] = i.sha256;
   }
-  if (n) saveAlbums();
-  return n;
+  if (!put.length) return put;
+  if ((snapped.length && !save(SNAPS, snaps)) || !save(ALBUMS, albums)) {   // no room: this add is taken back, everything else stays as it is
+    Object.assign(a, was); for (const s of snapped) delete snaps[s]; save(SNAPS, snaps); wasFull = true;
+    try { globalThis.dispatchEvent(new Event('photohub:albums-full')); } catch (e) { /* no window (tests) */ }
+    return [];
+  }
+  saveAlbums();
+  return put;
 }
 /** 0.6.0 select many: takes these photos out of the album (the photos themselves are never touched). Returns how many. */
 export function removeManyFromAlbum(id, items) {

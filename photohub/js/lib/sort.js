@@ -17,7 +17,7 @@ import * as library from './library.js';
 import * as folderIndex from './folder-index.js';
 import * as placeSync from './place-sync.js';
 import { shaOf } from './album-sync.js';
-import { isHearted, albumsWith, inAlbums } from './mine.js';
+import { isHearted, albumsWith, inAlbums, onAlbumsEdited } from './mine.js';
 import { tagsOf } from './tags.js';
 import * as places from './places.js';
 import { formatDayLabel } from './timeline.js';
@@ -64,10 +64,10 @@ async function scan(inbox) {
   return out.sort((a, b) => arrived(b) - arrived(a));
 }
 
-/** To Sort, newest first: { items, more, total } (more = there are more than MAX_SHOWN). */
-export async function untouchedItems(max = MAX_SHOWN) {
+/** To Sort, newest first: { items, more, total } (more = there are more than MAX_SHOWN). from (0.20.0): how many of the newest to pass over. */
+export async function untouchedItems(max = MAX_SHOWN, from = 0) {
   const out = await scan(false);
-  return { items: out.slice(0, max), more: out.length > max, total: out.length };
+  return { items: out.slice(from, from + max), more: out.length > from + max, total: out.length };
 }
 /** The Photo Inbox, newest arrival first: { items, more, total }. */
 export async function inboxItems(max = MAX_SHOWN) {
@@ -119,3 +119,4 @@ export function count() { return cached('sort', async () => ({ n: (await untouch
 /** The Photo Inbox for Home: { n, more, next } - counted at most once a minute. */
 export function inboxCount() { return cached('inbox', async () => { const r = await inboxItems(Infinity); return { n: r.total, more: false, next: nextLeave(r.items) }; }); }
 export function forgetCount() { for (const k of Object.keys(cache)) delete cache[k]; }
+onAlbumsEdited(forgetCount); library.onChange(forgetCount);   // 0.20.0: Home and the Organizer always say the same number

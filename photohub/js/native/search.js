@@ -61,18 +61,21 @@ const things = new Map();   // what was asked -> { at, ids: Set }
  * labels, whole), not: ['hot dog'], words: ['receipt'] (written in the photo, whole), two: at least two of these words, many: at least this
  * many words, noScreens: not a screenshot } - the photo fits when a label, a word, the two or the many do. Empty Sets without a reader.
  */
-export async function findThings(list) {
+export async function findThings(list) { return (await findThingsSure(list)).map((x) => x.ids); }
+/** 0.20.0 the same with the ones the reader is SURE of: [{ ids: Set, sure: Set }] (SearchCore.Thing.sure). */
+export async function findThingsSure(list) {
   const p = plugin();
-  if (!p) return list.map(() => new Set());
-  const ask = list.map((t) => ({ labels: t.labels || [], not: t.not || [], words: t.words || [], two: t.two || [], many: t.many || 0, noScreens: !!t.noScreens }));
+  if (!p) return list.map(() => ({ ids: new Set(), sure: new Set() }));
+  const ask = list.map((t) => ({ labels: t.labels || [], not: t.not || [], words: t.words || [], two: t.two || [], many: t.many || 0, noScreens: !!t.noScreens, vague: !!t.vague }));
   const keys = ask.map((t) => JSON.stringify(t)), need = keys.map((k, i) => (things.has(k) && Date.now() - things.get(k).at < 15000 ? -1 : i)).filter((i) => i >= 0);
   for (let at = 0; at < need.length; at += 12) {
     const part = need.slice(at, at + 12);
-    let each = null;
-    if (typeof p.findThings === 'function') { try { each = (await p.findThings({ things: part.map((i) => ask[i]) })).each || null; } catch (e) { each = null; } }   // an older phone app has no findThings
-    for (const [n, i] of part.entries()) things.set(keys[i], { at: Date.now(), ids: each ? new Set((each[n] || []).map(String)) : await byWords(ask[i]) });
+    let r = null;
+    try { r = await p.findThings({ things: part.map((i) => ask[i]) }); } catch (e) { r = null; }   // an older phone app has no findThings
+    const each = r && r.each, sure = (r && r.sure) || [];
+    for (const [n, i] of part.entries()) things.set(keys[i], { at: Date.now(), ids: each ? new Set((each[n] || []).map(String)) : await byWords(ask[i]), sure: new Set((sure[n] || []).map(String)) });
   }
-  return keys.map((k) => things.get(k).ids);
+  return keys.map((k) => { const x = things.get(k); return { ids: x.ids, sure: x.sure }; });
 }
 /** The same from an older phone app, which only finds words (a little looser: it can't leave "hot dog" out). */
 async function byWords(t) {

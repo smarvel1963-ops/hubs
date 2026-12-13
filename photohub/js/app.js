@@ -11,7 +11,7 @@
 
 import { icons } from './icons.js';
 import { getAccess, canRead, isNative } from './native/media-library.js';
-import { askForPhotoAccess, askText, openSheet } from './ui.js';
+import { askForPhotoAccess, askText, openSheet, toast } from './ui.js';
 import { createAlbum } from './lib/mine.js';
 import * as look from './lib/look.js';
 import * as home from './screens/home.js';
@@ -34,6 +34,9 @@ import * as petsScreen from './screens/pets.js';
 import * as peopleScreen from './screens/people.js';   // 0.14.0 People (phone app, consent first)
 import * as personScreen from './screens/person.js';
 import * as sortScreen from './screens/sort.js';
+import * as organizeScreen from './screens/organize.js';   // 0.20.0 the Organizer
+import * as fillScreen from './screens/fill.js';           // 0.20.0 an album that fills itself
+import * as fill from './lib/fill.js';
 import * as inboxScreen from './screens/inbox.js';
 import * as foldersScreen from './screens/folders.js';   // 11/28 Folders - the same as the PC's D: drive, both ways
 import * as backupScreen from './screens/backup.js';     // 12/05 Backup Center (Scott: "Yes, build them")
@@ -48,7 +51,7 @@ import * as back from './lib/back.js';                 // 0.18.0 the phone's Bac
 import * as tour from './lib/tour.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.19.0';
+export const APP_VERSION = '0.20.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -73,6 +76,8 @@ const ROUTES = {
   people: { mod: peopleScreen, tab: 'albums' },   // 0.14.0 People - faces grouped on the phone, after the consent screen
   person: { mod: personScreen, tab: 'albums' },   // 0.14.0 one person: name, all photos, same person, not them, hide
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place
+  organize: { mod: organizeScreen, tab: 'home' },  // 0.20.0 (Scott 12/12) suggested places, what Photo Hub is not sure about, Undo
+  fill: { mod: fillScreen, tab: 'albums' },        // 0.20.0 hold the round + : type what you want, the album fills itself
   inbox: { mod: inboxScreen, tab: 'home' },       // 11/25 Photo Inbox - new photos (camera, texts, downloads) until you sort them
   folders: { mod: foldersScreen, tab: 'albums' },  // 11/28 Folders (Scott: "phone and d drive")
   backup: { mod: backupScreen, tab: 'cloud' },     // 12/05 Backup Center - what is backed up, what waits and why
@@ -142,6 +147,7 @@ async function addPhotos() {
         const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes". Then open a photo and tap "Add to album".', ok: 'Make album' });
         if (n) { createAlbum(n); ctx.go('#albums'); }
       } },
+      { label: 'New album that fills itself', onClick: () => ctx.go('#fill') },
       { label: 'Private Vault', onClick: () => ctx.go('#vault') },
       { label: 'Close' },
     ],
@@ -178,8 +184,18 @@ async function openTapped() {
 async function start() {
   const first = tour.firstOpen();   // 0.18.0 asked before anything is saved
   look.apply();   // 0.17.0 the saved look (index.html put it on before the first paint; this also sets the bar color)
-  document.getElementById('nav').addEventListener('click', (e) => {
-    if (e.target.closest('#navAdd')) { addPhotos(); return; }
+  const nav = document.getElementById('nav');
+  // 0.20.0 (Scott 12/12: "hold a button down then a screen pops up for you to type in what stuff you want in there"): HOLD the round + = an
+  // album that fills itself. A tap stays Add photos.
+  let held = false, holdT = null, holdAt = null;
+  const hold = () => { clearTimeout(holdT); holdT = null; held = true; try { navigator.vibrate && navigator.vibrate(15); } catch (e) { /* no buzz */ } if (location.hash.split('?')[0] !== '#fill') ctx.go('#fill'); };
+  const noHold = () => { clearTimeout(holdT); holdT = null; };
+  nav.addEventListener('pointerdown', (e) => { held = false; if (!e.target.closest('#navAdd') || (e.pointerType === 'mouse' && e.button !== 0)) return; holdAt = [e.clientX, e.clientY]; noHold(); holdT = setTimeout(hold, 450); });
+  nav.addEventListener('pointermove', (e) => { if (holdT && Math.hypot(e.clientX - holdAt[0], e.clientY - holdAt[1]) > 12) noHold(); });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) nav.addEventListener(ev, noHold);
+  nav.addEventListener('contextmenu', (e) => { if (!e.target.closest('#navAdd')) return; e.preventDefault(); if (!held) hold(); });   // a phone's own long press, or right-click on a PC
+  nav.addEventListener('click', (e) => {
+    if (e.target.closest('#navAdd')) { if (held) { held = false; return; } addPhotos(); return; }
     const b = e.target.closest('button[data-hash]');
     if (b) ctx.go(b.dataset.hash);
   });
@@ -201,6 +217,8 @@ async function start() {
   runner.start().catch(() => {});
   viewed.since();            // 0.19.0 "photos I haven't looked at": counting starts the first time this version opens
   cloudRead.start();
+  fill.start();              // 0.20.0 albums that fill themselves: new photos that fit go in
+  window.addEventListener('photohub:albums-full', () => toast("This phone has no room left for album lists - the last change was not kept. Take some photos out of a big album first."));
   cloudImages.ready().catch(() => {});   // 0.18.0 small copies kept on this phone belong to whoever is signed in - signed out: wiped
 }
 

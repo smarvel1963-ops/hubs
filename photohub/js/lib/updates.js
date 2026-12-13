@@ -14,6 +14,10 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.20.0': ['New: the Organizer, on Home. It says how many photos are not organized yet and suggests a place for them, with the reason. Say OK to one group or to all the ticked ones. Nothing moves until you do, and Undo puts it back.',
+    'Albums that fill themselves: hold the round + and type what you want in there - a vacation, a car, a person, a holiday. The photos that fit show as you type. Untick any, then save.',
+    'Keep adding new ones: later photos that fit go into that album by themselves when Photo Hub is sure. The others wait for your OK. One you take out never comes back by itself.',
+    'Phone app: groups that fill themselves, on the Albums page - vehicles, food, documents and receipts, home, pets and more. A photo can be in several, and it stays where it is.'],
   '0.19.0': ['One library: the photos on this phone and the ones that are only in your cloud now show together - in All Photos, by date, in search and in Unsorted Photos - each photo once.',
     'Search with a plain sentence: "pictures of Dad from 2015", "Christmas photos from the last five years", "videos from our last vacation". Photo Hub shows what it understood as small buttons - tap one to take it off.',
     'Search inside these: narrow down what you found with another sentence.',

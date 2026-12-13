@@ -78,6 +78,14 @@ export function askText({ title, label = '', value = '', ok = 'Save', allowEmpty
   });
 }
 
+/** 0.20.0 a line at the bottom for a few seconds. */
+export function toast(text, ms = 4000) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = text;
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), ms);
+}
+
 export function comingLater(key) {
   const f = LATER[key] || { icon: 'info', title: 'Coming soon', text: '' };
   openSheet({ icon: f.icon, title: f.title, phase: 'Coming in a later phase', body: f.text });

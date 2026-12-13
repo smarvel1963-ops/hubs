@@ -89,6 +89,8 @@ export async function render(root, params, ctx) {
       <button class="hfolder hf-sort" data-go="#inbox"><span class="hf-ico">${icons.inbox}</span><b>Photo Inbox</b><span class="hf-n" id="sortN"></span></button>
     </div>
     <div id="inboxWarn"></div>
+    ${readable ? `<button class="row org-row" data-go="#organize"><span class="ico">${icons.sparkles}</span>
+        <span class="txt"><b>Organizer</b><span id="orgN">Photo Hub suggests a place - you say OK</span></span>${icons.chevron}</button>` : ''}
 
     <div id="memStrip"></div>
 
@@ -189,6 +191,7 @@ export async function render(root, params, ctx) {
   if (!readable) { bellDot(false); return stop; }
   // 11/25 Photo Inbox: how many new photos wait, and the warning for the next ones that leave for Unsorted Photos (Scott: "should also have
   // warning if in box is going to empty to cloud on such and such date")
+  Promise.all([sorting.inboxCount(), sorting.count()]).then(([a, b]) => { const n = root.querySelector('#orgN'), x = a.n + b.n; if (alive && n) n.textContent = x ? `${formatCount(x)} ${x === 1 ? 'photo' : 'photos'} not organized yet` : 'Everything is organized'; }).catch(() => {});   // 0.20.0
   sorting.inboxCount().then((c) => {
     if (!alive) return;
     const n = root.querySelector('#sortN'); if (n && c.n) n.textContent = `${formatCount(c.n)}${c.more ? '+' : ''}`;
