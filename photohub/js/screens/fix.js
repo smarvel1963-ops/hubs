@@ -12,10 +12,11 @@
 //   - 0.22.0 (Scott 12/12) old and damaged pictures: Faded color, Grain and a stronger Sharpen for a soft picture come on by themselves only
 //     when the photo clearly needs them. Dust & scratches never does: the person turns it on, every spot gets a ring, a tap keeps that spot.
 //     A photo that is only in the cloud can be fixed too: it is fetched to look at it, and the copy is saved here.
+//   - 0.23.0 (Scott 12/12) Crop and Turn: a box over the picture with four corners to drag (or drag the box), shapes to pick, and quarter turns.
 // Whole-picture repair only: faces are never redrawn and nothing is invented (a speck is filled from the pixels right around it).
 
 import { icons } from '../icons.js';
-import { esc } from '../ui.js';
+import { esc, openSheet } from '../ui.js';
 import * as F from '../lib/fix.js';
 import * as R from '../lib/repair.js';
 import * as PF from '../native/photo-fix.js';
@@ -42,25 +43,33 @@ export function openFix(item, opts = {}) {
   const view = document.createElement('canvas');
   view.className = 'fx-canvas';
   const work = document.createElement('canvas');   // the fixed small copy, not turned yet
-  let alive = true, pv = null, state = null, before = false, saving = false, done = false, workKey = '', baseKey = '', base = null, raf = 0, rings = true;
+  let alive = true, pv = null, state = null, before = false, saving = false, done = false, workKey = '', baseKey = '', base = null, raf = 0, rings = true, cropping = false, touched = false;
   // review 12/09: Fix has its own Escape (the viewer under it no longer sees the keys), and closing it deletes the preview copy
   const onKey = (e) => {
     if (!o.isConnected) { document.removeEventListener('keydown', onKey); return; }
-    if (e.key === 'Escape' && !saving) { e.preventDefault(); e.stopPropagation(); close(); }
+    if (e.key === 'Escape' && !saving) { e.preventDefault(); e.stopPropagation(); leave(); }
   };
   const close = () => {
     alive = false; if (raf) cancelAnimationFrame(raf); o.remove();
     document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onSize);
     PF.release();
   };
+  /** X, Back and Escape: what you set yourself is not thrown away without asking. */
+  const leave = () => {
+    if (saving || document.querySelector('.sheet-backdrop')) return;
+    if (done || !touched || !state || F.changesNothing(F.settingsFor(state))) { close(); return; }
+    openSheet({ icon: 'wand', title: 'Leave without saving?', body: 'Your changes to this photo are not saved yet. The original stays as it is either way.',
+      actions: [{ label: 'Keep working', primary: true }, { label: 'Leave', onClick: close }] });
+  };
   document.addEventListener('keydown', onKey);
-  o.querySelector('[data-x]').addEventListener('click', () => { if (!saving) close(); });
+  o.querySelector('[data-x]').addEventListener('click', leave);
 
   function suggested() {
     const p = state.plan;
     state.on = { light: p.light.needed, color: p.color.needed, tilt: p.tilt.needed, sharpen: p.soft.needed, fade: false, grain: p.grain.needed, dust: false };
     state.brightness = 0;
     state.angle = p.tilt.angle;
+    state.quarter = 0; state.crop = null; state.shape = ''; cropping = false;   // the whole picture, the way it is
   }
 
   PF.loadPreview(item).then((p) => {
@@ -83,13 +92,13 @@ export function openFix(item, opts = {}) {
   function redraw() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; paint(); }); }
   function paint() {
     if (!pv || !alive) return;
-    const W = pv.canvas.width, H = pv.canvas.height;
+    const W = pv.canvas.width, H = pv.canvas.height;   // the small copy, upright
     const tag = stage.querySelector('[data-tag]');
     if (before) {
       view.width = W; view.height = H;
       view.getContext('2d').drawImage(pv.canvas, 0, 0);
       if (tag) tag.textContent = 'Before';
-      paintRings(0);
+      paintRings(0); paintCrop();
       return;
     }
     const s = F.settingsFor(state);
@@ -106,13 +115,13 @@ export function openFix(item, opts = {}) {
       work.getContext('2d').putImageData(img, 0, 0);
       workKey = key;
     }
-    if (s.angle) {
-      const os = F.outputSize(W, H, s.angle);
-      view.width = os.width; view.height = os.height;
+    const fin = F.finish(W, H, s.quarter, s.angle, cropping ? null : s.crop);   // while the box is open the whole picture shows under it
+    if (s.angle || s.quarter || fin.width !== W || fin.height !== H) {
+      view.width = fin.width; view.height = fin.height;
       const x = view.getContext('2d');
       x.save();
-      x.translate(os.width / 2, os.height / 2);
-      x.rotate((s.angle * Math.PI) / 180);
+      x.translate(fin.W / 2 - fin.x, fin.H / 2 - fin.y);
+      x.rotate(((s.quarter + s.angle) * Math.PI) / 180);
       x.drawImage(work, -W / 2, -H / 2);
       x.restore();
     } else {
@@ -120,22 +129,53 @@ export function openFix(item, opts = {}) {
       view.getContext('2d').drawImage(work, 0, 0);
     }
     if (tag) tag.textContent = 'After';
-    paintRings(s.angle);
+    paintRings(s.quarter + s.angle, fin); paintCrop();
     if (!done) saveBtn.disabled = saving || F.changesNothing(s);
   }
   // a ring around every spot: tap = keep that spot (a mole, a star, an earring), tap again = take it out
-  function paintRings(angle) {
+  function paintRings(angle, fin = null) {
     let box = stage.querySelector('[data-rings]');
-    if (!state || !state.on.dust || before || done || !rings || !(state.spots || []).length) { if (box) box.remove(); return; }
+    if (!state || !state.on.dust || before || done || cropping || !rings || !(state.spots || []).length) { if (box) box.remove(); return; }
     if (!box) { box = document.createElement('div'); box.className = 'fx-rings'; box.dataset.rings = ''; stage.appendChild(box); }
     const v = view.getBoundingClientRect(), o2 = stage.getBoundingClientRect(), k = v.width / view.width, a = (angle * Math.PI) / 180, W = pv.canvas.width, H = pv.canvas.height;
     box.innerHTML = state.spots.map((s, i) => {
-      const x = s.box.x + s.box.w / 2 - W / 2, y = s.box.y + s.box.h / 2 - H / 2, cx = view.width / 2 + x * Math.cos(a) - y * Math.sin(a), cy = view.height / 2 + x * Math.sin(a) + y * Math.cos(a);
+      const x = s.box.x + s.box.w / 2 - W / 2, y = s.box.y + s.box.h / 2 - H / 2, cx = fin.W / 2 - fin.x + x * Math.cos(a) - y * Math.sin(a), cy = fin.H / 2 - fin.y + x * Math.sin(a) + y * Math.cos(a);
       if (cx < 0 || cy < 0 || cx > view.width || cy > view.height) return '';
       const d = Math.max(26, (Math.max(s.box.w, s.box.h) + 8) * k);
       return `<button class="fx-ring ${s.keep ? 'keep' : ''}" data-i="${i}" aria-pressed="${!s.keep}" aria-label="Spot ${i + 1}: ${s.keep ? 'kept' : 'taken out'}" style="left:${(v.left - o2.left + cx * k - d / 2).toFixed(1)}px;top:${(v.top - o2.top + cy * k - d / 2).toFixed(1)}px;width:${d.toFixed(1)}px;height:${d.toFixed(1)}px"></button>`;
     }).join('');
   }
+  // ---- the crop box (0.23.0): shares of the turned and straightened picture; drag a corner, or the box itself
+  const SHAPES = [['', 'Any shape'], ['1', 'Square'], ['0.8', '4:5'], ['0.6667', '2:3'], ['1.5', '3:2'], ['1.3333', '4:3'], ['1.7778', '16:9']];
+  function paintCrop() {
+    let box = stage.querySelector('[data-crop]');
+    if (!cropping || before || done) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.className = 'fx-crop'; box.dataset.crop = ''; box.innerHTML = '<div class="fx-cropbox" data-c="move"><i></i><i></i><i></i><i></i><b data-c="lt" tabindex="0" role="button" aria-label="Top left corner of the crop. Arrow keys move it."></b><b data-c="rt" tabindex="0" role="button" aria-label="Top right corner of the crop. Arrow keys move it."></b><b data-c="lb" tabindex="0" role="button" aria-label="Bottom left corner of the crop. Arrow keys move it."></b><b data-c="rb" tabindex="0" role="button" aria-label="Bottom right corner of the crop. Arrow keys move it."></b></div>'; stage.appendChild(box); }
+    const v = view.getBoundingClientRect(), o2 = stage.getBoundingClientRect(), c = state.crop || [0, 0, 1, 1], b = box.firstElementChild;
+    box.style.cssText = `left:${v.left - o2.left}px;top:${v.top - o2.top}px;width:${v.width}px;height:${v.height}px`;
+    b.style.cssText = `left:${c[0] * 100}%;top:${c[1] * 100}%;width:${(c[2] - c[0]) * 100}%;height:${(c[3] - c[1]) * 100}%`;
+  }
+  let drag = null;
+  /** The shape to keep, as shares of the picture (dragCrop). */
+  const share = () => (Number(state.shape) || 0) * view.height / view.width;
+  const cropTo = (c) => { state.crop = c; touched = true; paintCrop(); saveBtn.disabled = F.changesNothing(F.settingsFor(state)); };
+  stage.addEventListener('keydown', (e) => {   // a corner with the arrow keys
+    const b = cropping && !saving && !done && e.target.closest('b[data-c]'), go = { ArrowLeft: [-0.02, 0], ArrowRight: [0.02, 0], ArrowUp: [0, -0.02], ArrowDown: [0, 0.02] }[e.key];
+    if (b && go) { e.preventDefault(); cropTo(F.dragCrop(state.crop || [0, 0, 1, 1], b.dataset.c, go[0], go[1], share())); }
+  });
+  stage.addEventListener('pointerdown', (e) => {
+    const p = cropping && !saving && e.target.closest('[data-c]'); if (!p) return;
+    e.preventDefault(); e.stopPropagation();
+    drag = { part: p.dataset.c, x: e.clientX, y: e.clientY, from: state.crop || [0, 0, 1, 1], id: e.pointerId };
+    try { stage.setPointerCapture(e.pointerId); } catch (x) { /* a made-up event */ }
+  }, true);
+  stage.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id || saving || done) return;
+    const v = view.getBoundingClientRect();
+    cropTo(F.dragCrop(drag.from, drag.part, (e.clientX - drag.x) / v.width, (e.clientY - drag.y) / v.height, share()));
+  });
+  for (const ev of ['pointerup', 'pointercancel']) stage.addEventListener(ev, () => { drag = null; });
+  const cropWords = () => (F.wholeCrop(state.crop) ? 'The whole picture' : `${Math.round((state.crop[2] - state.crop[0]) * 100)}% x ${Math.round((state.crop[3] - state.crop[1]) * 100)}%`);
   const onSize = () => { if (!o.isConnected) { window.removeEventListener('resize', onSize); return; } if (pv && state) redraw(); };
   window.addEventListener('resize', onSize);
   function lookForDust() {
@@ -149,7 +189,7 @@ export function openFix(item, opts = {}) {
     const sub = panel.querySelector('[data-t="dust"] small'); if (sub) sub.textContent = dustWords();
   });
   // hold the picture = the original
-  const holdOn = (e) => { if (!pv || done || e.target.closest('.fx-ring')) return; e.preventDefault(); before = true; paint(); paintBA(); };
+  const holdOn = (e) => { if (!pv || done || cropping || e.target.closest('.fx-ring')) return; e.preventDefault(); before = true; paint(); paintBA(); };
   const holdOff = () => { if (!before || !pv) return; before = false; paint(); paintBA(); };
   stage.addEventListener('pointerdown', holdOn);
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(ev, holdOff);
@@ -174,7 +214,10 @@ export function openFix(item, opts = {}) {
         ${chip('color', 'Color', p.color.needed ? p.color.words : 'Looks fine', on.color)}
         ${chip('tilt', 'Straighten', on.tilt ? fmtAngle(state.angle) : p.tilt.needed ? fmtAngle(p.tilt.angle) : p.tilt.guess ? 'Might be tilted' : 'Looks level', on.tilt)}
         ${chip('sharpen', 'Sharpen', p.soft.needed ? p.soft.words : 'A little crisper', on.sharpen)}
+        <button class="fx-chip ${cropping || !F.wholeCrop(state.crop) ? 'on' : ''}" data-cropsw aria-pressed="${cropping}"><span class="fx-box">${icons.crop}</span><span class="fx-l">Crop<small>${cropping ? 'Drag the corners' : cropWords()}</small></span></button>
+        <button class="fx-chip ${state.quarter ? 'on' : ''}" data-quarter><span class="fx-box">${icons.refresh}</span><span class="fx-l">Rotate<small>${state.quarter ? `${state.quarter}°` : 'A quarter at a time'}</small></span></button>
       </div>
+      ${cropping ? `<div class="fx-shapes">${SHAPES.map(([v, l]) => `<button class="chip ${String(state.shape) === v ? 'on' : ''}" data-shape="${v}">${l}</button>`).join('')}<button class="chip" data-size="0.9">Smaller</button><button class="chip" data-size="1.12">Bigger</button><button class="chip" data-cropoff>Whole picture</button><button class="pill-btn" data-cropok>Done</button></div>` : ''}
       <p class="fx-old">For old or damaged photos</p>
       <div class="fx-chips">
         ${chip('fade', 'Faded color', p.fade.words, on.fade)}
@@ -194,7 +237,7 @@ export function openFix(item, opts = {}) {
     if (ba) { before = ba.dataset.ba === '1'; paint(); paintBA(); return; }
     const t = e.target.closest('[data-t]');
     if (t) {
-      const k = t.dataset.t;
+      const k = t.dataset.t; touched = true;
       state.on[k] = !state.on[k];
       if (k === 'fade' && state.on.fade) { state.on.light = false; state.on.color = false; }   // Faded color does both of those itself
       if ((k === 'light' || k === 'color') && state.on[k]) state.on.fade = false;
@@ -206,13 +249,22 @@ export function openFix(item, opts = {}) {
       drawPanel(); redraw();
       return;
     }
+    if (e.target.closest('[data-cropsw]') || e.target.closest('[data-cropok]')) { cropping = !cropping; before = false; stage.classList.toggle('cropping', cropping); drawPanel(); paint(); return; }
+    const big = e.target.closest('[data-size]');
+    if (big) { cropTo(F.sizeCrop(state.crop, Number(big.dataset.size))); return; }
+    if (e.target.closest('[data-cropoff]')) { state.crop = null; state.shape = ''; before = false; drawPanel(); paint(); return; }
+    const sh = e.target.closest('[data-shape]');
+    if (sh) { state.shape = sh.dataset.shape; before = false; touched = true;   // (Before shows the picture as it was, so its size is not asked)
+      if (state.shape) { const f = F.finish(pv.canvas.width, pv.canvas.height, state.quarter, F.settingsFor(state).angle); state.crop = F.cropFor(Number(state.shape), f.W, f.H, state.crop); } drawPanel(); paint(); return; }
+    if (e.target.closest('[data-quarter]')) { touched = true; state.quarter = (state.quarter + 90) % 360; state.crop = F.turnCrop(state.crop); if (Number(state.shape)) state.shape = ''; before = false; drawPanel(); paint(); return; }
     if (e.target.closest('[data-ringsw]')) { rings = !rings; before = false; drawPanel(); redraw(); return; }
-    if (e.target.closest('[data-auto]')) { suggested(); before = false; drawPanel(); redraw(); }
+    if (e.target.closest('[data-auto]')) { suggested(); touched = false; stage.classList.remove('cropping'); before = false; drawPanel(); redraw(); }
   });
   panel.addEventListener('input', (e) => {
     if (!state || saving || done) return;
     const s = e.target.closest('[data-s]');
     if (!s) return;
+    touched = true;
     if (s.dataset.s === 'bright') {
       state.brightness = Number(s.value) / 100;
       if (!state.on.light && !state.on.fade && state.brightness) {   // the slider is part of Light & contrast
@@ -237,7 +289,7 @@ export function openFix(item, opts = {}) {
     if (!state || saving || done) return;
     const s = F.settingsFor(state);
     if (F.changesNothing(s)) return;
-    saving = true; rings = false; paintRings(0);
+    saving = true; drag = null; rings = false; if (cropping) { cropping = false; stage.classList.remove('cropping'); drawPanel(); paint(); } paintRings(0);
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving...';
     panel.classList.add('busy');

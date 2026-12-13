@@ -54,14 +54,22 @@ export async function photoIds(person) {
   return v;
 }
 
-/** One person's photos, newest first, as full items. */
+/** 0.23.0 who is in photos with this person: [{ id, name, cover, together }] the most photos together first. */
+export async function together(person) {
+  const p = plugin(); if (!p) return [];
+  const n = new Map(((await p.together({ person: String(person) })).people || []).map((x) => [String(x.id), Number(x.n) || 0]));
+  return (await people({ all: true })).filter((o) => !o.hidden && o.id !== String(person) && n.get(o.id) > 0).map((o) => ({ ...o, together: n.get(o.id) })).sort((a, b) => b.together - a.together);
+}
+
+/** One person's photos, newest first, as full items. 0.23.0 '3,8' = the photos with both of them. */
 export async function items(person) {
   const k = 'items:' + person;
   const f = fresh(k);
   if (f) return f;
   const p = plugin();
   if (!p) return [];
-  const ids = ((await p.photos({ person: String(person) })).ids || []).map(String);
+  const [first, ...more] = String(person).split(',').filter(Boolean), sets = await Promise.all(more.map((x) => photoIds(x)));
+  const ids = ((await p.photos({ person: first || '' })).ids || []).map(String).filter((id) => sets.every((s) => s.has(id)));
   const out = [];
   for (let i = 0; i < ids.length; i += 500) out.push(...(await getItems(ids.slice(i, i + 500)).catch(() => [])));
   out.sort((a, b) => b.date - a.date);

@@ -123,7 +123,7 @@ export async function render(root, params, ctx) {
     if (old && label !== albumName(old)) renameAlbum(old, label);
     const n = take.length ? addManyToAlbum(id, take) : 0;
     if (take.length && lastAddFull()) { if (!old) dropNew(id); note(NO_ROOM); return; }
-    if (!fill.set(id, { text: whole(), off, keep: keep.checked })) note('This phone has no room left to remember what goes in this album. The photos are in it, but new ones will not go in by themselves.');
+    if (!fill.set(id, { text: whole(), bd: fill.birthdaysIn(r.parts), off, keep: keep.checked })) note('This phone has no room left to remember what goes in this album. The photos are in it, but new ones will not go in by themselves.');
     // what you left out on purpose stays out: unticked ones, and the "not sure" ones you saw and did not tick
     const inNow = new Set(take.map((it) => String(it.id)));
     fill.never(id, [...parts.sure.filter((it) => !ticked(it, 'sure')), ...parts.maybe.filter((it) => !inNow.has(String(it.id)) && !ticked(it, 'maybe') && (seen.has(String(it.id)) || hand.has(String(it.id))))]);

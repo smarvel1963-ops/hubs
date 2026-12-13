@@ -29,7 +29,7 @@ export function moved() {
 const LAYERS = [
   ['.sheet-backdrop', (n) => n.click()],
   ['.send-back', (n) => n.click()],
-  ['.fixer', (n) => n.querySelector('[data-x]')?.click()],
+  ['.fixer', (n) => (n.querySelector('[data-cropok]') || n.querySelector('[data-x]'))?.click()],   // 0.23.0 Back while cropping = done cropping
   ['.viewer', (n) => n.querySelector('#vclose, #vx')?.click()],
 ];
 

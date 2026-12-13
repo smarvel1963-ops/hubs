@@ -11,6 +11,7 @@ import { canRead } from '../native/media-library.js';
 import * as faces from '../native/faces.js';
 import * as cloudRead from '../lib/cloud-read.js';
 import { formatCount } from '../lib/timeline.js';
+import * as special from '../lib/special-days.js';
 
 const LATER = 'photohub.peopleCloudLater';   // "Not now" to reading cloud photos (the consent version it was said to)
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
@@ -129,9 +130,9 @@ export async function render(root, params, ctx) {
   body.querySelector('#offBtn').addEventListener('click', () => {
     openSheet({
       icon: 'people', title: 'Turn off People?',
-      body: 'This erases every face record, face picture and name from this phone right now. Your photos stay just as they are. You can turn People on again later - it starts over.',
+      body: `This erases every face record, face picture and name from this phone right now. Your photos stay just as they are${special.birthdays().length ? ', and so do the birthdays you typed in (on Events)' : ''}. You can turn People on again later - it starts over.`,
       actions: [
-        { label: 'Turn off and erase', primary: true, onClick: async () => { clearInterval(timer); body.innerHTML = '<div class="loading">Erasing...</div>'; await faces.disable().catch(() => null); if (alive) ctx.rerender(); } },
+        { label: 'Turn off and erase', primary: true, onClick: async () => { clearInterval(timer); body.innerHTML = '<div class="loading">Erasing...</div>'; special.unlink(); await faces.disable().catch(() => null); if (alive) ctx.rerender(); } },
         { label: 'Keep People on' },
       ],
     });

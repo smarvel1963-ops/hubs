@@ -24,6 +24,7 @@ import * as folderIndex from './folder-index.js';
 import * as places from './places.js';
 import * as placeSync from './place-sync.js';
 import * as trips from './trips.js';
+import * as special from './special-days.js';
 import * as viewed from './viewed.js';
 import * as library from './library.js';
 import * as account from './account.js';
@@ -53,7 +54,7 @@ async function knowledge() {
     const [people, here, cloud, folders] = await Promise.all([within(peopleP, 3000, []), within(places.locatedItems(), 6000, []), within(placeSync.cloudLocated(), 4000, null), within(folderIndex.load(), 4000, null)]);
     const located = [...here, ...(cloud || [])], pl = new Map();
     for (const x of located) if (!pl.has(x.p)) pl.set(x.p, x.l);
-    const v = { people: people.filter((p) => !p.hidden), located, at: new Map(located.map((x) => [String(x.item.id), x.p])), places: [...pl].map(([p, l]) => ({ p, l })), folders: [...(folders || folderIndex.peek()).folders.values()], trips: null };
+    const v = { people: people.filter((p) => !p.hidden), located, at: new Map(located.map((x) => [String(x.item.id), x.p])), places: [...pl].map(([p, l]) => ({ p, l })), folders: [...(folders || folderIndex.peek()).folders.values()], trips: null, get birthdays() { return special.birthdays(); }, get me() { return meId(); } };
     v.placeWords = placeWords(v.places);
     know = v; knowAt = cloud && folders ? Date.now() : Date.now() - 50000;   // something was slow: looked up again in 10 seconds
     return v;
@@ -145,6 +146,13 @@ async function one(part, k, all) {
       return { soft: true, test: () => true, askMe: k.people.length > 0, note: k.people.length ? '' : "Photo Hub doesn't know which person is you yet. Turn on People, then it can ask you - so \"me\" was left out." };
     }
     case 'person': return person(part.ids, [part.w, part.label], k);
+    case 'birthday': {   // 0.23.0 the day itself, every year (or the year they turned that old), and what says so by name (an album "Mom's birthday party", like a holiday)
+      const l = special.birthdays().filter((b) => part.ids.includes(b.id)), age = part.age || 0, known = l.filter((b) => b.y), use = age && known.length ? known : l;
+      const byName = age ? () => false : await named(l.flatMap((b) => [`${b.name} birthday`, `${b.name} s birthday`]), k, { files: true });
+      const onDay = (it) => { if (!(it.date > 0)) return false; const x = new Date(it.date); return use.some((b) => special.onBirthday(b, x) && (!age || !b.y || x.getFullYear() === b.y + age)); };
+      return { test: (it) => onDay(it) || byName(it), why: `No photos taken on ${use.map((b) => (age && b.y ? special.dayLabel({ ...b, y: b.y + age }) : `${special.dayLabel({ ...b, y: 0 })} in any year`)).join(' or ')}.`,
+        note: age && !known.length ? `Photo Hub does not know the year ${l[0] ? l[0].name : 'they'} was born, so these are the birthdays of every year. Add the year on Events.` : '' };
+    }
     case 'family': {
       const [f, words, byName] = await Promise.all([faces.findEach([part.w]).catch(() => null), readWords(part.w), named([part.w, single(part.w)], k, { files: true })]);
       const ids = setsOf(f && f[0], words), t = idsTest(ids);

@@ -349,6 +349,48 @@ export function outputSize(w, h, deg) {
   return { width: Math.max(1, Math.floor(w * k) - m), height: Math.max(1, Math.floor(h * k) - m) };
 }
 
+/** 0.23.0 crop and turn: after a quarter turn and the straighten, the part crop = [left, top, right, bottom] (shares) that stays. W, H = the picture
+ *  before the crop; x, y, width, height = what stays of it. FixCore.finish is the same. */
+export const MIN_CROP = 0.05;
+export function finish(w, h, quarter = 0, deg = 0, crop = null) {
+  const side = quarter % 180 !== 0, os = outputSize(side ? h : w, side ? w : h, deg), W = os.width, H = os.height;
+  if (!crop) return { W, H, x: 0, y: 0, width: W, height: H };
+  const x = Math.min(W - 1, Math.round(crop[0] * W)), y = Math.min(H - 1, Math.round(crop[1] * H));
+  return { W, H, x, y, width: Math.max(1, Math.min(W - x, Math.round((crop[2] - crop[0]) * W))), height: Math.max(1, Math.min(H - y, Math.round((crop[3] - crop[1]) * H))) };
+}
+/** The biggest box of a shape (width / height) in a picture of W x H, around the middle of the box that is there now. ratio 0 = the whole picture. */
+export function cropFor(ratio, W, H, now = null) {
+  if (!(ratio > 0)) return [0, 0, 1, 1];
+  const pic = W / H, bw = ratio >= pic ? 1 : ratio / pic, bh = ratio >= pic ? pic / ratio : 1, cx = now ? (now[0] + now[2]) / 2 : 0.5, cy = now ? (now[1] + now[3]) / 2 : 0.5;
+  const l = clamp(cx - bw / 2, 0, 1 - bw), t = clamp(cy - bh / 2, 0, 1 - bh);
+  return [l, t, l + bw, t + bh];
+}
+/** A finger moved by dx, dy (shares of the picture): part 'move', or a corner 'lt' | 'rt' | 'lb' | 'rb'. ratio = the shape to keep (width / height in
+ *  shares of this picture: ratio * H / W), 0 = any. -> the new box, always inside the picture. */
+export function dragCrop(c, part, dx, dy, share = 0) {
+  let [l, t, r, b] = c;
+  if (part === 'move') { const w = r - l, h = b - t; l = clamp(l + dx, 0, 1 - w); t = clamp(t + dy, 0, 1 - h); return [l, t, l + w, t + h]; }
+  const left = part[0] === 'l', top = part[1] === 't', ax = left ? r : l, ay = top ? b : t;   // the corner across stays where it is
+  let w = clamp(left ? r - (l + dx) : r + dx - l, MIN_CROP, left ? r : 1 - l), h = clamp(top ? b - (t + dy) : b + dy - t, MIN_CROP, top ? b : 1 - t);
+  if (share > 0) {
+    if (Math.abs(h - (b - t)) * share > Math.abs(w - (r - l))) w = h * share;   // the way the finger went the most decides
+    const maxW = left ? ax : 1 - ax, maxH = top ? ay : 1 - ay, least = Math.max(MIN_CROP, MIN_CROP * share);
+    w = Math.min(Math.max(w, least), maxW, maxH * share); h = w / share;
+    if (w < least - 1e-9) return c;
+  }
+  return [left ? ax - w : ax, top ? ay - h : ay, left ? ax : ax + w, top ? ay : ay + h];
+}
+/** The box made smaller (k < 1) or bigger around its middle, the same shape (the Smaller and Bigger buttons). */
+export function sizeCrop(c, k) {
+  const [l, t, r, b] = c || [0, 0, 1, 1], s = Math.min(Math.max(k, MIN_CROP / (r - l), MIN_CROP / (b - t)), 1 / (r - l), 1 / (b - t)), w = (r - l) * s, h = (b - t) * s;
+  if (k < 1 && s > 1) return [l, t, r, b];
+  const x = clamp((l + r) / 2 - w / 2, 0, 1 - w), y = clamp((t + b) / 2 - h / 2, 0, 1 - h);
+  return [x, y, x + w, y + h];
+}
+/** The same part of the picture after one more quarter turn clockwise. */
+export const turnCrop = (c) => (c ? [1 - c[3], c[0], 1 - c[1], c[2]] : null);
+export const wholeCrop = (c) => !c || (c[0] < 0.002 && c[1] < 0.002 && c[2] > 0.998 && c[3] > 0.998);
+
 /** "IMG_1234.jpg" -> "IMG_1234_fixed.jpg". FixCore.fixedName is the same rule. */
 export function fixedName(name) {
   let base = String(name || '').replace(/\.[A-Za-z0-9]{1,5}$/, '');
@@ -365,10 +407,10 @@ export function settingsFor(state) {
   const luts = makeLuts(fade ? { chan: fade.chan, brightness } : { light: on.light ? plan.light : null, gains: on.color ? plan.color.gains : null, brightness: on.light ? brightness : 0 });
   return { luts, angle: on.tilt ? clamp(Math.round((Number(angle) || 0) * 10) / 10, -MAX_ANGLE, MAX_ANGLE) : 0,
     sharpen: on.sharpen ? (soft ? SOFT.amount : SHARPEN) : 0, reach: soft ? SOFT.reach : 1, sat: fade ? fade.sat : 1, grain: !!on.grain && !!plan.grain && plan.grain.noise > 0, noise: on.grain && plan.grain ? Math.min(R.MAX_NOISE, plan.grain.noise) : 0,
-    spots: on.dust && state.spots ? state.spots.filter((x) => !x.keep).flatMap((x) => x.boxes || [x.box]) : [] };
+    spots: on.dust && state.spots ? state.spots.filter((x) => !x.keep).flatMap((x) => x.boxes || [x.box]) : [], quarter: state.quarter || 0, crop: wholeCrop(state.crop) ? null : state.crop };
 }
 /** true when the settings would save a copy that is the same as the original. */
-export function changesNothing(s) { return isIdentity(s.luts) && !s.angle && !s.sharpen && !(s.sat > 1) && !s.grain && !(s.spots && s.spots.length); }
+export function changesNothing(s) { return isIdentity(s.luts) && !s.angle && !s.quarter && !s.crop && !s.sharpen && !(s.sat > 1) && !s.grain && !(s.spots && s.spots.length); }
 
 /** Every step but the turn, in place, on the small copy or the full photo. small = { width, height } of the copy the person judged it on.
  *  first = only the slow steps that don't depend on light and color (dust, grain); second = the rest. = PhotoFixPlugin.saveAt */

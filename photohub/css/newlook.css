@@ -291,6 +291,12 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .rs-failed small { opacity: 0.7; text-align: right; }
 
 /* 0.14.0 PEOPLE (screens/people.js, person.js) - faces grouped on the phone, after the consent screen */
+/* 0.23.0 birthdays and holidays */
+.days-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.days-head .pill-btn { flex: none; }
+.sheet.bday label.f { display: block; text-align: left; margin-top: 10px; font-size: 13px; color: var(--muted); }
+.sheet.bday .text-in { margin-top: 4px; }
+.bday-row { display: grid; grid-template-columns: 1.3fr 0.8fr 1.2fr; gap: 8px; align-items: end; }
 .people-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
 .people-grid.small { grid-template-columns: repeat(4, 1fr); max-height: 52vh; overflow-y: auto; margin: 10px 0; }
 .person-card { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); padding: 4px 2px; cursor: pointer; text-align: center; }

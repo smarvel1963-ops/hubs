@@ -52,7 +52,7 @@ import * as back from './lib/back.js';                 // 0.18.0 the phone's Bac
 import * as tour from './lib/tour.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.22.0';
+export const APP_VERSION = '0.23.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {

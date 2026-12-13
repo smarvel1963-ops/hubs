@@ -23,6 +23,8 @@ import * as places from '../lib/places.js';
 import * as trips from '../lib/trips.js';
 import * as events from '../lib/events.js';
 import * as pets from '../native/pets.js';
+import * as special from '../lib/special-days.js';
+import { openBirthday } from './birthday.js';
 import * as faces from '../native/faces.js';   // 0.14.0 People: one person's photos (phone app)
 import { askText, openSheet as sheet } from '../ui.js';
 import { groupByDay, formatDayLabel, formatBytes, formatDuration, formatCount } from '../lib/timeline.js';
@@ -60,21 +62,26 @@ export async function render(root, params, ctx) {
   const eventId = params.event || null;   // 11/25: one big day (lib/events.js)
   const petKind = params.pet || null;     // 11/25: dogs / cats / other pets (native/pets.js, phone app)
   const personId = params.person || null; // 0.14.0: one person from People (native/faces.js, phone app)
+  const dayIs = params.day && special.titleOf(params.day) ? params.day : null, dayYear = /^\d{4}$/.test(params.year || '') ? Number(params.year) : 0;   // 0.23.0 a birthday or a holiday, every year or one
   const findText = (params.find || '').trim() || null;   // 12/06: every search result (Gallery's "See all" - lib/ask.js)
   const month = /^(\d{4}-\d\d|none)$/.test(params.month || '') ? params.month : '';   // 0.19.0 one month
   const group = groups.groupOf(params.group);   // 0.20.0
   const into = params.into && albumName(params.into) ? params.into : null;   // 0.20.0 picking photos for this album
-  const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !group && !findText;   // 0.19.0 the one library
-  const title = (into && `Pick photos for ${albumName(into)}`) || (group && group.name) || (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
+  if (params.day && !dayIs) {   // an old link, or the birthday was taken off
+    root.innerHTML = `<div class="empty"><div class="ico">${icons.cake}</div><b>This day is not here any more</b>The birthday may have been taken off.<button class="primary-btn" data-go="#events">Events</button></div>`;
+    return () => {};
+  }
+  const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !dayIs && !group && !findText;   // 0.19.0 the one library
+  const title = (into && `Pick photos for ${albumName(into)}`) || (group && group.name) || (albumId && albumName(albumId)) || (dayIs && special.titleOf(dayIs)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
   const access = ctx.access;
 
   root.innerHTML = `<div class="screen">
     <div class="subbar">
       <button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
-      <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}
+      <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}${dayIs && dayIs.startsWith('b:') ? '<button class="pill-btn" id="bdayEdit">Edit</button>' : ''}
     </div>
     ${into ? `<input class="text-in" id="intoFind" type="text" enterkeyhint="search" autocomplete="off" placeholder="Narrow them - a place, a day, a thing" value="${esc(findText ? findText.split('\n').join(' ') : '')}">` : ''}
-    ${bucketId || albumId || placeKey || tagKey || tripId || findText || month || group || into ? '' : `<div class="chips">
+    ${dayIs ? '<div class="chips" id="years"></div>' : ''}${bucketId || albumId || placeKey || tagKey || tripId || dayIs || findText || month || group || into ? '' : `<div class="chips">
       <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
       <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
       <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
@@ -113,6 +120,13 @@ export async function render(root, params, ctx) {
   }
   async function personPage(off) {
     const all = await faces.items(personId);
+    const page = all.slice(off, off + PAGE);
+    return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
+  }
+  async function dayPage(off) {   // 0.23.0
+    const every = await special.items(dayIs), all = dayYear ? await special.items(dayIs, dayYear) : every;
+    const ys = off === 0 && alive ? (await special.years(dayIs)) : null, bar = root.querySelector('#years');
+    if (ys && bar && alive) bar.innerHTML = ys.length > 1 ? [0, ...ys].map((y) => `<button class="chip ${y === dayYear ? 'on' : ''}" data-go="#photos?type=all&day=${encodeURIComponent(dayIs)}${y ? `&year=${y}` : ''}">${y || 'Every year'}</button>`).join('') : '';
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -158,6 +172,8 @@ export async function render(root, params, ctx) {
   if (tripId) trips.find(tripId).then((t) => { const h = root.querySelector('.subbar h1'); if (alive && t && h) h.textContent = `${t.name} · ${t.when}`; });
   if (placeKey) places.label(placeKey).then((l) => { const h = root.querySelector('.subbar h1'); if (alive && l && h) h.textContent = l; });
   const status = root.querySelector('#status');
+  const be = root.querySelector('#bdayEdit');
+  if (be) be.addEventListener('click', async () => { const r = await openBirthday({ b: special.birthdays().find((b) => `b:${b.id}` === dayIs) }); if (r === 'gone') { if (alive) ctx.go('#events'); } else if (r && alive) ctx.rerender(); });
   const ae = root.querySelector('#albumEdit');
   if (ae) ae.addEventListener('click', () => sheet({ icon: 'image', title, body: 'Rename this album, or delete it. Deleting an album never deletes a photo.',
     actions: [...(fill.get(albumId) ? [{ label: 'Change what goes in', primary: true, onClick: () => ctx.go(`#fill?album=${encodeURIComponent(albumId)}`) }] : [{ label: 'Fill it by itself...', onClick: () => ctx.go(`#fill?to=${encodeURIComponent(albumId)}`) }]),
@@ -300,7 +316,7 @@ export async function render(root, params, ctx) {
     loading = true;
     status.innerHTML = '<div class="loading">Loading photos...</div>';
     try {
-      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : group ? await groupPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : whole ? await libPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
+      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : dayIs ? await dayPage(offset) : group ? await groupPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : whole ? await libPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
       if (!alive) return;
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;

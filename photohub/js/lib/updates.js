@@ -14,6 +14,10 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.23.0': ['Birthdays and holidays by name, on Events: Christmas, Thanksgiving, the Fourth of July and the others, each with every year together. Add a birthday and those days get their name too. Search knows them: "Mom\'s birthday 2022".',
+    'Phone app: two people together. Open a person, tap "Together with..." and pick someone. You see the photos with both of them.',
+    'Fix can crop and rotate. Drag the corners or pick a shape like Square or 4:5. A new copy is saved, your original never changes.',
+    'Repaired: in Fix, a tall photo lay over some of the buttons. Now it stays above them.'],
   '0.22.0': ['Fix does more for old photos: faded color, grain, soft pictures, and dust and small scratches - you see a ring around each spot and can keep the ones that belong there.',
     'Fix works on photos that are only in your cloud backup. The fixed copy is saved on your phone.',
     'Phone app: Fix a video. Light, color, turn and straighten, up to 10 minutes of video, saved as a new copy. If the end of a recording is missing, Photo Hub can save the part that is there.',

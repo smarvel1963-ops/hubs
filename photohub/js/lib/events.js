@@ -3,6 +3,7 @@
 // photos and videos (a birthday, a game, a party, a wedding). Found from each photo's own date taken - no AI, no faces, nothing sent
 // anywhere. Named by the day ("Sat, Jun 14, 2025"); the newest first.
 
+import * as special from './special-days.js';
 import * as library from './library.js';   // 0.19.0 the phone's photos and the ones only in the cloud, each once
 
 export const MIN_PHOTOS = 20;
@@ -13,6 +14,7 @@ const dayKey = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDa
 export const dayName = (d) => `${DAYS[d.getDay()]}, ${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
 
 let cache = null, cacheAt = 0;
+special.onChange(() => { cache = null; });
 
 /** -> [{ id: 'YYYY-MM-DD', name, count, photos, videos, cover, items }] newest first (items newest first). */
 export async function list({ fresh = false } = {}) {
@@ -29,7 +31,8 @@ export async function list({ fresh = false } = {}) {
     if (items.length < MIN_PHOTOS) continue;
     items.sort((a, b) => b.date - a.date);
     const videos = items.filter((x) => x.type === 'video').length;
-    out.push({ id: k, name: dayName(new Date(items[0].date)), count: items.length, photos: items.length - videos, videos,
+    out.push({ id: k, name: dayName(new Date(items[0].date)), special: special.nameOf(items[0].date),   // 0.23.0 "Christmas 2023", "Mom's birthday 2024"
+      count: items.length, photos: items.length - videos, videos,
       cover: items.find((x) => x.type !== 'video') || items[0], items });
   }
   out.sort((a, b) => (a.id < b.id ? 1 : -1));

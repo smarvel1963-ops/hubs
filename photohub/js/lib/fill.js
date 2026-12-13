@@ -4,7 +4,7 @@
 // "Keep adding new ones" on, photos that fit it later go in by themselves when Photo Hub is SURE (a person you named, a place, a date, a thing
 // the reader is sure of); the others wait on the Organizer screen. A photo you took out, or said no to, never comes back by itself.
 // The album itself is an ordinary album (lib/mine.js): it syncs, and nothing is copied, moved or deleted.
-//   rule = { text, off: [chips taken off], keep: true / false, no: [photo names], ok: [photo names taken out by Undo, not by hand], at }
+//   rule = { text, bd: [the birthdays it meant when it was saved], off: [chips taken off], keep: true / false, no: [photo names], ok: [photo names taken out by Undo, not by hand], at }
 //   run()      looks at every rule (at most every 10 minutes by itself) -> how many photos went in
 //   waiting()  -> [{ id, name, text, items }] photos to ask about        set() / get() / drop() = the rule of an album
 
@@ -27,6 +27,8 @@ export const get = (id) => all()[id] || null;
 /** -> false when this phone has no room to keep it. */
 export function set(id, rule) { all()[id] = { text: '', off: [], keep: true, no: [], at: Date.now(), ...(all()[id] || {}), ...rule }; again(); return save(); }
 export function drop(id) { if (all()[id]) { delete rules[id]; save(); again(); } }
+/** The birthdays these parts of a sentence stand for (0.23.0). */
+export const birthdaysIn = (parts) => (parts || []).flatMap((p) => (p.kind === 'birthday' ? p.ids : [...birthdaysIn(p.any), ...birthdaysIn(p.q)]));
 export const nameOf = (it) => { const s = shaOf(it); return s ? `c:${s}` : mine.sigOf(it); };
 const namesOf = (it) => { const a = mine.sigOf(it), b = nameOf(it); return a === b ? [a] : [a, b]; };
 /** These never go into that album by themselves (until you put them in yourself). */
@@ -82,7 +84,8 @@ export function run({ now = false } = {}) {
       if (tooWide(res) || res.moves) continue;
       const inn = mine.inAlbums([id]), no = new Set(r.no), fresh = res.list.filter((it) => !inn(it) && !namesOf(it).some((n) => no.has(n)));
       const size = a.members.length + Object.values(a.cloud).filter((t) => t > 0).length;
-      let sure = fresh.filter((it) => res.sure(it)).slice(0, Math.max(0, Math.min(MAX_GO, MAX_ALBUM - size)));
+      const other = birthdaysIn(res.parts).some((b) => !(r.bd || []).includes(b)), isSure = (it) => !other && res.sure(it);   // it means a birthday now that it did not mean then: you say
+      let sure = fresh.filter(isSure).slice(0, Math.max(0, Math.min(MAX_GO, MAX_ALBUM - size)));
       if (all()[id] !== r || !r.keep) continue;   // changed meanwhile
       if (sure.length) {
         if (room === null) room = mine.roomFor();
@@ -90,7 +93,7 @@ export function run({ now = false } = {}) {
         const n = sure.length ? mine.addManyToAlbum(id, sure) : 0; went += n; room -= n;
         if (mine.lastAddFull()) { full = true; room = 0; }
       }
-      const ask2 = fresh.filter((it) => !res.sure(it));
+      const ask2 = fresh.filter((it) => !isSure(it));
       if (ask2.length) next.set(id, { id, name: a.name, text: r.text, items: ask2 });
     }
     wait = next; lastRun = Date.now();

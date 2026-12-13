@@ -50,10 +50,11 @@ const HOLI = [['christmas eve', 'christmas'], ['christmas day', 'christmas'], ['
   ['memorial day', 'memorial'], ['labor day', 'labor'], ['hanukkah', 'hanukkah'], ['chanukah', 'hanukkah']];
 
 const phraseAt = (w, i, phrase) => { let s = '', n = 0; while (i + n < w.length && s.length < phrase.length) { s += (n ? ' ' : '') + w[i + n]; n++; } return s === phrase ? n : 0; };
-function holidayAt(w, i) { for (const [p, key] of HOLI) { const n = phraseAt(w, i, p); if (n) return { key, used: n }; } return null; }
+function holidayAt(w, i) { for (const [p, key] of HOLI) { const n = phraseAt(w, i, p); if (n) return { key, used: n, eve: key === 'newyear' && / eve$/.test(p) }; } return null; }
+const nameFor = (h) => (h.eve ? "New Year's Eve" : HOLIDAYS[h.key].name);
 /** The days of a holiday in one year as [from, to) times. */
-function holidayRange(key, y) {
-  if (key === 'newyear') return [at(y, 12, 31), at(y + 1, 1, 2)];   // New Year's Eve and the day after it
+function holidayRange({ key, eve }, y) {
+  if (key === 'newyear') return eve ? [at(y, 12, 31), at(y + 1, 1, 2)] : [at(y - 1, 12, 31), at(y, 1, 2)];   // New Year's Eve and the day after it; "New Year's 2024" belongs to 2024
   const ds = HOLIDAYS[key].days(y); if (!ds.length) return null; const s = ds.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), z = s[s.length - 1]; return [at(y, s[0][0], s[0][1]), at(y, z[0], z[1] + 1)]; }
 
 /** Is this time on that holiday (any year)? */
@@ -103,7 +104,7 @@ const cap = (s) => s[0].toUpperCase() + s.slice(1);
 function holidayGone(w, i, now) {
   const h = holidayAt(w, i), given = h && yearOf(w[i + h.used], now);
   if (!h) return null;
-  for (let y = given || new Date(now).getFullYear(), k = 0; k < 2; y--, k++) { const r = holidayRange(h.key, y); if (r && (given || r[1] <= now)) return R(h.used + (given ? 1 : 0), `${HOLIDAYS[h.key].name} ${y}`, r[0], r[1]); }
+  for (let y = given || new Date(now).getFullYear(), k = 0; k < 2; y--, k++) { const r = holidayRange(h, y); if (r && (given || r[1] <= now)) return R(h.used + (given ? 1 : 0), `${nameFor(h)} ${y}`, r[0], r[1]); }
   return null;
 }
 /** The date that starts at word i, or null. words: cleaned, lower-case words. */
@@ -129,7 +130,7 @@ export function readDate(w, i, now = Date.now()) {
     const m = monthOf(b);
     if (m) { const y = m < nowD.getMonth() + 1 ? Y : Y - 1; return R(2, `${NAMES[m - 1]} ${y}`, at(y, m), at(y, m + 1)); }
     const h = holidayAt(w, i + 1);
-    if (h) for (let y = Y; y > Y - 2; y--) { const r = holidayRange(h.key, y); if (r && r[1] <= now) return { ...R(1 + h.used, `${HOLIDAYS[h.key].name} ${y}`, r[0], r[1]), holiday: true }; }
+    if (h) for (let y = Y; y > Y - 2; y--) { const r = holidayRange(h, y); if (r && r[1] <= now) return { ...R(1 + h.used, `${nameFor(h)} ${y}`, r[0], r[1]), holiday: true }; }
   }
   if (a === 'this') {
     if (b === 'year') return R(2, `This year (${Y})`, at(Y, 1), at(Y + 1, 1));
@@ -167,7 +168,8 @@ export function readDate(w, i, now = Date.now()) {
     return { used: 1, label: cap(a), months: SEASONS[a] };
   }
   const h = holidayAt(w, i);
-  if (h) return { used: h.used, label: HOLIDAYS[h.key].name, md: h.key, holiday: true };
+  if (h && h.key === 'newyear') { const y = yearOf(w[i + h.used], now); if (y) { const r = holidayRange(h, y); return { ...R(h.used + 1, `${nameFor(h)} ${y}`, r[0], r[1]), holiday: true }; } }
+  if (h) return { used: h.used, label: nameFor(h), md: h.key, holiday: true };
   // "july", "july 14" (any year). "may" / "march" as plain words ("I may ...") are not months
   const m = monthOf(a);
   if (m && !(a === 'may' && ['be', 'have', 'i', 'not'].includes(b))) {

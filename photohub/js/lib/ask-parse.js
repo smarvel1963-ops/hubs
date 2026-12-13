@@ -1,9 +1,9 @@
 // ask-parse.js - C:\MarvelApps\photohub\www\js\lib\ask-parse.js
 // A PLAIN SENTENCE -> WHAT TO LOOK FOR (0.19.0, Scott 12/12: "Pictures of Dad from 2015", "All our cruise vacations", "Videos from our last
 // vacation"). Rules only, worked out on the phone: no AI service, nothing sent. parse(text, vocab, now) -> { parts } in the order typed:
-//   { kind, label, key, ... }  kind = date | person | me | family | place | thing | which | trip | type | fav | where | unseen | pair | color | word
+//   { kind, label, key, ... }  kind = date | birthday | person | me | family | place | thing | which | trip | type | fav | where | unseen | pair | color | word
 // Every part is a chip the person can take off. Small words ("pictures of", "all our", "containing") are dropped. vocab says what this
-// library knows: { people: [{ id, name }], places: [{ p: 'US|FL|Miami', l: 'Miami, FL' }] }. (No DOM: tested in Node.)
+// library knows: { people: [{ id, name }], places: [{ p: 'US|FL|Miami', l: 'Miami, FL' }], birthdays: [{ id, name, person }], me: the person that is you }. (No DOM: tested in Node.)
 
 import { norm } from '../native/search.js';
 import { readDate, numberOf } from './ask-dates.js';
@@ -26,7 +26,7 @@ const STATES = { alabama: 'AL', alaska: 'AK', arizona: 'AZ', arkansas: 'AR', cal
   'west virginia': 'WV', wisconsin: 'WI', wyoming: 'WY', 'puerto rico': 'PR' };
 const ABBR = new Map(Object.entries(STATES).map(([n, a]) => [a, n]));
 const cap = (s) => s.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase());
-const qualifies = (p) => !p.not && (['thing', 'which', 'word', 'place', 'family', 'person', 'cruise'].includes(p.kind) || (p.kind === 'date' && !!p.date.md));   // "beach vacation", "Christmas trip"
+const qualifies = (p) => !p.not && (['thing', 'which', 'word', 'place', 'family', 'person', 'cruise', 'birthday'].includes(p.kind) || (p.kind === 'date' && !!p.date.md));   // "beach vacation", "Christmas trip"
 const MAXP = 5;   // the longest name looked for ("salt lake city utah" ...)
 
 /** The places this library knows, by the words people type: phrase -> [place key or start of keys]. */
@@ -116,6 +116,8 @@ export function parse(text, vocab = {}, now = Date.now()) {
       return tripPart({ q, word: /s$/.test(w) ? 'vacations' : 'vacation' }, begin, i + 1);
     }
     if (w === 'cruise' || w === 'cruises') return add({ kind: 'cruise', label: 'Cruise' }, i, 1);
+    // "Mom's birthday", "my birthday": a birthday you typed in (0.23.0, lib/special-days.js) - with no such birthday the words are read as before
+    { const b = birthdayAt(i); if (b) return add({ kind: 'birthday', id: b.ids.join('+'), ids: b.ids, age: b.age, label: b.label }, i, b.used); }
     // "Mother's Day", "Christmas Eve": a holiday of two words or more is the day, also when People has a Mom (review 12/12)
     { const d = dateAt(i); if (d && d.date.holiday && d.date.used >= 2) return add(d, i, d.n); }
     // people you named (a whole name, or one word of it) - before months and things, so "Rose" is a person when you have a Rose
@@ -164,6 +166,24 @@ export function parse(text, vocab = {}, now = Date.now()) {
     const label = t.last ? (t.last > 1 ? `Last ${t.last} ${what ? what + ' ' : ''}vacations` : `Last ${what ? what + ' ' : ''}vacation`) : t.first ? (t.first > 1 ? `First ${t.first} vacations` : `First ${what ? what + ' ' : ''}vacation`) : what ? `${what} ${word}` : 'Vacations';
     add({ kind: 'trip', label: label[0].toUpperCase() + label.slice(1), last: t.last || 0, first: t.first || 0, q: t.q }, i, e - i);
     return e - (at.i0 || i);
+  }
+
+  function birthdayAt(i) {
+    const list = (vocab.birthdays || []).map((b) => ({ ...b, w: norm(b.name) })).filter((b) => b.w);
+    if (!list.length) return null;
+    for (let k = Math.min(MAXP, tk.length - i - 1); k > 0; k--) {
+      if (!/^birthdays?$/.test(n(i + k))) continue;
+      const nth = k > 1 ? /^(\d{1,3})(st|nd|rd|th)$/.exec(n(i + k - 1)) : null, age = nth ? Number(nth[1]) : 0;   // "Mom's 64th birthday"
+      const typed = join(i, nth ? k - 1 : k), mine = typed === 'my', words1 = [typed.replace(/ s$/, ''), typed.replace(/([^s ])s$/, '$1')];   // "mom's", "moms"
+      let hit = mine ? list.filter((b) => b.w === 'me' || (vocab.me && String(b.person) === String(vocab.me))) : list.filter((b) => words1.includes(b.w));
+      // one word of the name ("Grandma" of Grandma Rose) - but not "the" of "The Twins" or "my" of "My Love"
+      if (!hit.length && !words1[0].split(' ').every((x) => FILLER.has(x))) hit = list.filter((b) => words1.some((x) => ` ${b.w} `.includes(` ${x} `)));
+      const fam = !hit.length && words1.find((x) => FAMILY_OF.has(x));
+      if (fam) hit = list.filter((b) => FAMILY[FAMILY_OF.get(fam)].some((a) => ` ${b.w} `.includes(` ${a} `)));
+      const old = age ? `${nth[0]} ` : '';
+      if (hit.length) return { used: k + 1, age, ids: hit.map((b) => b.id), label: mine ? `My ${old}birthday` : hit.length === 1 ? (hit[0].w === 'me' ? `My ${old}birthday` : `${hit[0].name}${/s$/i.test(hit[0].name) ? "'" : "'s"} ${old}birthday`) : `${cap(words1[0])} ${old}birthdays` };
+    }
+    return null;
   }
 
   function personAt(i) {

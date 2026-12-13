@@ -112,7 +112,7 @@ export async function save(item, s, pv) {
     const p = plugin();
     if (!p) throw err('NO_PLUGIN', 'Update Photo Hub to save fixed copies');
     const r = await p.save({ ...which(item), modified: Number(pv && pv.modified) || 0, angle: s.angle, sharpen: s.sharpen,
-      sat: s.sat || 1, grain: !!s.grain, noise: Number(s.noise) || 0, reach: s.reach || 1, spots: s.spots || [], previewWidth: pv && pv.canvas ? pv.canvas.width : 0, previewHeight: pv && pv.canvas ? pv.canvas.height : 0,
+      quarter: s.quarter || 0, ...(s.crop ? { crop: s.crop.map((v) => Math.round(v * 1e5) / 1e5) } : {}), sat: s.sat || 1, grain: !!s.grain, noise: Number(s.noise) || 0, reach: s.reach || 1, spots: s.spots || [], previewWidth: pv && pv.canvas ? pv.canvas.width : 0, previewHeight: pv && pv.canvas ? pv.canvas.height : 0,
       previewLong: previewLongOf(pv), luts: { r: Array.from(s.luts[0]), g: Array.from(s.luts[1]), b: Array.from(s.luts[2]) } });
     const [copy] = r && r.id ? await getItems([String(r.id)]) : [];
     return { ...r, item: copy || null };
@@ -150,13 +150,13 @@ async function saveWeb(item, s, pv) {
     ctx.putImageData(px, 0, 0);
     px = null;
     out = c;
-    if (s.angle) {
-      const o = F.outputSize(w, h, s.angle);
+    if (s.angle || s.quarter || s.crop) {
+      const o = F.finish(w, h, s.quarter, s.angle, s.crop);
       out = canvasOf(o.width, o.height);
       const x = ctxOf(out);
       x.imageSmoothingQuality = 'high';
-      x.translate(o.width / 2, o.height / 2);
-      x.rotate((s.angle * Math.PI) / 180);
+      x.translate(o.W / 2 - o.x, o.H / 2 - o.y);
+      x.rotate(((s.quarter + s.angle) * Math.PI) / 180);
       x.drawImage(c, -w / 2, -h / 2);
       c.width = c.height = 1;   // let the browser drop the big picture
     }

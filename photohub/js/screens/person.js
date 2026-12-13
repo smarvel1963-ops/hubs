@@ -4,6 +4,8 @@
 //   All photos  - the timeline of their photos (#photos?person=) - select many, swipe, send work there
 //   Same person - put two groups of the same person together (the phone found them as two)
 //   Not them    - pick faces that are someone else: they leave this person for good and go to whoever they look like, or on their own
+//   Together    - 0.23.0 the photos with this person AND someone else (who is picked from the people they are in photos with)
+//   Birthday    - 0.23.0 typed in here, kept on the phone; then their birthdays are on Events (lib/special-days.js)
 //   Hide        - off the People page (Hidden people shows them again)
 // Phone app, People on (screens/people.js has the consent screen).
 
@@ -12,6 +14,8 @@ import { esc, askText, openSheet, el } from '../ui.js';
 import * as faces from '../native/faces.js';
 import { formatCount } from '../lib/timeline.js';
 import { openViewer } from './photos.js';
+import * as special from '../lib/special-days.js';
+import { openBirthday } from './birthday.js';
 
 export async function render(root, params, ctx) {
   let alive = true;
@@ -37,12 +41,15 @@ export async function render(root, params, ctx) {
   if (!me) { body.innerHTML = `<div class="empty"><div class="ico">${icons.people}</div><b>This person is not here any more</b>They may have been put together with someone else.</div>`; return stop; }
   const name = me.name || '';
   const label = name || 'This person';
+  const bday = special.forPerson(id, name);
   root.querySelector('#pname').textContent = name || 'Add a name';
   root.querySelector('#pcount').textContent = `${formatCount(me.photos)} ${me.photos === 1 ? 'photo' : 'photos'}`;
 
   body.innerHTML = `<div class="chips person-acts">
       <button class="chip" id="nameBtn">${icons.tag}${name ? 'Change name' : 'Add a name'}</button>
       <button class="chip" id="allBtn">${icons.image}All photos</button>
+      <button class="chip" id="twoBtn">${icons.people}Together with...</button>
+      ${name ? `<button class="chip" id="bdayBtn">${icons.cake}${bday ? `Birthday: ${esc(special.dayLabel(bday))}` : 'Add a birthday'}</button>${bday ? '<button class="chip" id="bdaySee">Birthday photos</button>' : ''}` : ''}
       <button class="chip" id="sameBtn">${icons.people}Same person as...</button>
       <button class="chip" id="notBtn">${icons.close}Not ${esc(label)}...</button>
       <button class="chip" id="hideBtn">${me.hidden ? 'Show on People' : 'Hide'}</button>
@@ -108,13 +115,42 @@ export async function render(root, params, ctx) {
       value: name, ok: 'Save', allowEmpty: !!name, maxLength: 60,
     });
     if (n === null || n === name) return;
-    if (await tryEdit(faces.rename(id, n)) && alive) ctx.rerender();
+    if (!(await tryEdit(faces.rename(id, n)))) return;
+    if (n && bday) special.save({ ...bday, person: id, name: n });
+    if (alive) ctx.rerender();
   });
   body.querySelector('#allBtn').addEventListener('click', () => ctx.go(`#photos?type=all&person=${encodeURIComponent(id)}&title=${encodeURIComponent(name || 'Photos of this person')}`));
   body.querySelector('#hideBtn').addEventListener('click', async () => {
     if (await tryEdit(faces.hide(id, !me.hidden)) && alive) ctx.go('#people');
   });
   body.querySelector('#sameBtn').addEventListener('click', () => pickSame());
+  body.querySelector('#twoBtn').addEventListener('click', () => pickTwo());
+  if (name) body.querySelector('#bdayBtn').addEventListener('click', async () => { if (await openBirthday({ b: bday ? { ...bday, person: id } : null, person: id, name }) && alive) ctx.rerender(); });
+  if (name && bday) body.querySelector('#bdaySee').addEventListener('click', () => ctx.go(`#photos?type=all&day=${encodeURIComponent(`b:${bday.id}`)}`));
+
+  /** "Together with...": the people who are in photos with this person, the most photos first. */
+  async function pickTwo() {
+    const sheet = el(`<div class="sheet-backdrop" role="dialog" aria-modal="true"><div class="sheet"><div class="grab"></div>
+      <h2>${esc(label)} together with...</h2><p data-p>Looking...</p><div class="people-grid small" data-g></div>
+      <div class="actions"><button class="ghost-btn" data-no>Cancel</button></div></div></div>`);
+    const close = () => sheet.remove();
+    sheet.querySelector('[data-no]').addEventListener('click', close);
+    let l = [];
+    sheet.addEventListener('click', (e) => {
+      if (e.target === sheet) { close(); return; }
+      const b = e.target.closest('[data-person]'), o = b && l.find((p) => p.id === b.dataset.person);
+      if (!o) return;
+      close(); ctx.go(`#photos?type=all&person=${encodeURIComponent(`${id},${o.id}`)}&title=${encodeURIComponent(`${name || 'This person'} and ${o.name || 'someone'}`)}`);
+    });
+    document.body.appendChild(sheet);
+    let failed = false;
+    l = await faces.together(id).catch(() => { failed = true; return []; });
+    if (!sheet.isConnected) return;
+    if (failed) { sheet.querySelector('[data-p]').textContent = 'Photo Hub could not look just now. Close this and try again.'; return; }
+    sheet.querySelector('[data-p]').textContent = l.length ? 'Tap a person to see the photos with both of them.' : `No photos with ${label === 'This person' ? 'this person' : label} and someone else yet.`;
+    sheet.querySelector('[data-g]').innerHTML = l.map((p) => `<button class="person-card" data-person="${esc(p.id)}"><span class="face">${icons.people}</span><b>${p.name ? esc(p.name) : '<i>No name</i>'}</b><span>${formatCount(p.together)} together</span></button>`).join('');
+    for (const p of l) faces.faceUrl(p.cover).then((url) => { const c = sheet.querySelector(`[data-person="${p.id}"] .face`); if (url && c) c.innerHTML = `<img alt="" src="${esc(url)}">`; }).catch(() => {});
+  }
 
   /** "Same person as...": pick the other group of this person; it is put together with this one. */
   function pickSame() {
@@ -136,7 +172,7 @@ export async function render(root, params, ctx) {
       openSheet({
         icon: 'people', title: 'Put them together?',
         body: `${other.name || 'That group'} (${formatCount(other.photos)} photos) joins ${label}.${name && other.name && other.name !== name ? ` The name stays "${name}".` : ''}`,
-        actions: [{ label: 'Put together', primary: true, onClick: async () => { if (await tryEdit(faces.merge(id, [other.id])) && alive) ctx.rerender(); } }, { label: 'Cancel' }],
+        actions: [{ label: 'Put together', primary: true, onClick: async () => { if (await tryEdit(faces.merge(id, [other.id]))) { special.join(other.id, id, name || other.name || ''); if (alive) ctx.rerender(); } } }, { label: 'Cancel' }],
       });
     });
     document.body.appendChild(sheet);
