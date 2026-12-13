@@ -14,6 +14,9 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.27.0': ['Fix has finishing touches: looks like Black & white, Old photo and Warm, red eyes (tap them), words on the picture, and a smaller size to send. Always on a copy - your original stays as it is.',
+    'Best shot? In Duplicate Cleanup, when you took the same picture a few times, Photo Hub can look at open eyes and sharpness and mark the one that came out best. You decide what goes.',
+    'You may love these: the Favorites page suggests photos for a heart. One tap gives it.'],
   '0.26.0': ['Life Story: a chapter for every year you have photos from, the oldest first, with its best photos, big days, trips and people. Add a title and a few words of your own, or tap Play my story. It is on the Albums page.',
     'Old prints you scanned: tell Photo Hub about when they were taken - "1985", "June 1985" or "1980s" - and they go to the right year. When an album or a folder name says the year, Photo Hub asks you about the whole group. The photo files stay as they are.',
     'Give a big day a name, like "Jake\'s graduation". Search finds it by that name.'],

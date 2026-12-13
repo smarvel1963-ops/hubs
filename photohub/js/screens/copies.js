@@ -151,7 +151,7 @@ export async function render(root, params, ctx) {
         move it or to keep it. Smaller copies of a photo start ticked - check the others yourself.</p>${sofar}
       <button class="primary-btn" id="ago"></button></section>
       <div id="alist">${groups.map((g, gi) => `<section class="mem-group"><div class="day">${esc(formatDayLabel(g.items[0].date))}
-        <span>${g.items.length} look alike${g.ticked.length ? ' · smaller copies' : ''}</span></div>
+        <span>${g.items.length} look alike${g.ticked.length ? ' · smaller copies' : ''}</span>${lookalike.isBurst(g) ? `<button class="pill-btn best" data-best="${gi}">Best shot?</button>` : ''}</div><p class="small-note" data-said="${gi}" hidden></p>
         <div class="grid">${g.items.map((it, i) => `<button class="cell ${sel.has(String(it.id)) ? 'sel' : ''} ${String(it.id) === g.keep ? 'keep' : ''}"
           data-ag="${gi}" data-ai="${i}" data-id="${esc(it.id)}" aria-label="${esc(it.bucketName || '')} ${esc(it.name || '')}"><img alt="">
           <span class="where">${String(it.id) === g.keep ? 'Stays · ' : ''}${it.width && it.height ? `${esc(it.width)}×${esc(it.height)} · ` : ''}${esc(formatBytes(Number(it.size) || 0))}</span></button>`).join('')}</div></section>`).join('')}</div>`;
@@ -167,7 +167,28 @@ export async function render(root, params, ctx) {
       const img = abody.querySelector(`[data-ag="${gi}"][data-ai="${i}"] img`);
       if (alive && run === aRun && url && img) { img.src = url; img.classList.add('ready'); }   // 12/06 (review): never a picture from an older draw
     }).catch(() => {})));
+    // 0.27.0 the best shot: the phone looks at the few photos of this group (open eyes, how sharp) and marks one. Nothing is ticked until you say so.
+    async function bestOf(gi, btn) {
+      const g = groups[gi], said = abody.querySelector(`[data-said="${gi}"]`), where = (id) => abody.querySelector(`[data-ag="${gi}"][data-id="${CSS.escape(id)}"]`);
+      btn.disabled = true; btn.textContent = 'Looking...';
+      const r = await search.bestShot(g.items.map((it) => it.id)); if (!alive || run !== aRun) return;
+      const best = r && r.best && g.items.some((it) => String(it.id) === r.best) ? r.best : '', rest = best ? g.items.filter((it) => String(it.id) !== best && !it.favorite && !it.kept).map((it) => String(it.id)) : [];
+      btn.remove(); said.hidden = false;
+      said.innerHTML = `${esc(lookalike.bestWords(r, g))}${rest.length ? ` <button class="pill-btn" data-rest="${gi}">Keep it, tick the other ${rest.length === 1 ? 'one' : rest.length}</button>` : ''}`;
+      if (!best) return;
+      const old = where(g.keep), now = where(best), was = g.items.find((x) => String(x.id) === g.keep) || {}; g.keep = best;
+      if (old && old !== now && !was.favorite && !was.kept) { old.classList.remove('keep'); const w = old.querySelector('.where'); w.textContent = w.textContent.replace(/^Stays · /, ''); }
+      now.classList.add('keep'); const w = now.querySelector('.where'); w.textContent = `Best shot · ${w.textContent.replace(/^Stays · /, '')}`;
+      if (sel.delete(best)) { now.classList.remove('sel'); paint(); }
+    }
     abody.querySelector('#alist').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-best]'); if (b) { bestOf(+b.dataset.best, b); return; }
+      const rest = e.target.closest('[data-rest]');
+      if (rest) {
+        const g = groups[+rest.dataset.rest]; sel.delete(g.keep);
+        for (const it of g.items) { const id = String(it.id), c = abody.querySelector(`[data-ag="${rest.dataset.rest}"][data-id="${CSS.escape(id)}"]`); const on = id !== g.keep && !it.favorite && !it.kept; if (on) sel.add(id); c.classList.toggle('sel', sel.has(id)); }
+        rest.remove(); paint(); return;
+      }
       const c = e.target.closest('.cell'); if (!c) return;
       const g = groups[+c.dataset.ag], it = g.items[+c.dataset.ai], id = String(it.id);
       if (sel.has(id)) { sel.delete(id); c.classList.remove('sel'); paint(); return; }

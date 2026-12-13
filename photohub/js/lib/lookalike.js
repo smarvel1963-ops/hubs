@@ -58,6 +58,19 @@ export function shape(rawGroups, byId, kept = new Set(), skip = new Set()) {
   return out;
 }
 
+/** 0.27.0 shots of the same thing, not copies: 2 to 12 photos of one size, none of them a smaller copy. Photo Hub can say which came out best. */
+export const isBurst = (g) => g.items.length >= 2 && g.items.length <= 12 && !g.ticked.length && pixels(g.items[0]) > 0 && g.items.every((it) => pixels(it) === pixels(g.items[0]) && !isFixedCopy(it.name));
+/** What the phone found, in words (r = search.bestShot). */
+export function bestWords(r, g) {
+  if (!r) return 'Could not look at these right now. Try again in a minute.';
+  if (!r.best || !g.items.some((it) => String(it.id) === r.best)) return 'They came out about the same. Keep the one you like best.';
+  const l = r.shots || [], s = l.find((x) => x.id === r.best) || {}, rest = l.filter((x) => x !== s), top = Math.max(0, ...l.map((x) => Number(x.sharp) || 0)), why = [];
+  if (s.faces > 0 && s.open >= 0.5) why.push('the eyes are open');
+  else if (s.faces > 0 && s.open >= 0 && rest.every((x) => s.open > x.open + 0.1)) why.push('the eyes are more open than in the others');
+  if (top && s.sharp >= top) why.push('it is the sharpest'); else if (top && s.sharp >= top * 0.8) why.push('it is sharp');
+  return `This one looks best${why.length ? `: ${why.join(' and ')}` : ''}. It is only a suggestion - have a look yourself.`;
+}
+
 /** The look-alike groups on this phone now -> { groups, compared } (null without the reader). skip: exact-copy extras to leave out. */
 export async function find(skip = new Set()) {
   const r = await search.lookalikes();

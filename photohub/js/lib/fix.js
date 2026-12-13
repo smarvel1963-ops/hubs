@@ -409,10 +409,12 @@ export function settingsFor(state) {
   const luts = makeLuts(fade ? { chan: fade.chan, brightness } : { light: on.light ? plan.light : null, gains: on.color ? plan.color.gains : null, brightness: on.light ? brightness : 0 });
   return { luts, angle: on.tilt ? clamp(Math.round((Number(angle) || 0) * 10) / 10, -MAX_ANGLE, MAX_ANGLE) : 0,
     sharpen: on.sharpen ? (soft ? SOFT.amount : SHARPEN) : 0, reach: soft ? SOFT.reach : 1, sat: fade ? fade.sat : 1, grain: !!on.grain && !!plan.grain && plan.grain.noise > 0, noise: on.grain && plan.grain ? Math.min(R.MAX_NOISE, plan.grain.noise) : 0,
-    spots: on.dust && state.spots ? state.spots.filter((x) => !x.keep).flatMap((x) => x.boxes || [x.box]) : [], quarter: state.quarter || 0, crop: wholeCrop(state.crop) ? null : state.crop };
+    spots: on.dust && state.spots ? state.spots.filter((x) => !x.keep).flatMap((x) => x.boxes || [x.box]) : [], quarter: state.quarter || 0, crop: wholeCrop(state.crop) ? null : state.crop,
+    // 0.27.0 the last steps (lib/touch.js): eyes = circles in pixels of the small copy
+    look: state.look || '', eyes: state.eyes || [], max: state.max || 0, words: state.words && String(state.words.t || '').trim() ? state.words : null };
 }
 /** true when the settings would save a copy that is the same as the original. */
-export function changesNothing(s) { return isIdentity(s.luts) && !s.angle && !s.quarter && !s.crop && !s.sharpen && !(s.sat > 1) && !s.grain && !(s.spots && s.spots.length); }
+export function changesNothing(s) { return isIdentity(s.luts) && !s.angle && !s.quarter && !s.crop && !s.sharpen && !(s.sat > 1) && !s.grain && !(s.spots && s.spots.length) && !s.look && !(s.eyes && s.eyes.length) && !s.max && !s.words; }
 
 /** Every step but the turn, in place, on the small copy or the full photo. small = { width, height } of the copy the person judged it on.
  *  first = only the slow steps that don't depend on light and color (dust, grain); second = the rest. = PhotoFixPlugin.saveAt */

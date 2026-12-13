@@ -12,6 +12,7 @@
 import { isNative, getItems } from './media-library.js';
 import * as web from './web-library.js';
 import * as F from '../lib/fix.js';
+import * as T from '../lib/touch.js';   // 0.27.0 the last steps: red eyes, a look, the size, words
 import { cloudFullUrl } from '../lib/cloud-images.js';
 import { cloudBase } from '../backup/cloud-target.js';
 
@@ -146,13 +147,19 @@ export async function loadPreview(item) {
   }
 }
 
+/** 0.27.0 the last steps, for a finished picture of w x h: { eyes (shares of it), look (its numbers), max, words } */
+function touchOf(s, pv) {
+  const W = pv && pv.canvas ? pv.canvas.width : 0, H = pv && pv.canvas ? pv.canvas.height : 0, look = T.lookOf(s.look);
+  return { eyes: W && s.eyes && s.eyes.length ? T.toFinal(s.eyes, W, H, F.finish(W, H, s.quarter, s.angle, s.crop), (s.quarter || 0) + s.angle) : [], look: look ? look.m : null, max: s.max || 0, words: s.words || null };
+}
 /** Saves the fixed copy. s = lib/fix.js settingsFor(...); pv = what loadPreview gave.
  *  -> { saved, name, width, height, smaller, sameFolder, folder, item (the copy, to open), file (web version: for Download) } */
 export async function save(item, s, pv) {
   if (isNative()) {
     const p = plugin();
     if (!p) throw err('NO_PLUGIN', 'Update Photo Hub to save fixed copies');
-    const r = await p.save({ ...which(item), modified: Number(pv && pv.modified) || 0, angle: s.angle, sharpen: s.sharpen,
+    const t = touchOf(s, pv), fin = F.finish(Number(pv.fullWidth) || pv.canvas.width, Number(pv.fullHeight) || pv.canvas.height, s.quarter, s.angle, s.crop), size = T.sizeFor(fin.width, fin.height, t.max), words = T.wordsPng(t.words, size.width, size.height);
+    const r = await p.save({ ...(t.eyes.length ? { eyes: t.eyes } : {}), ...(t.look ? { look: t.look } : {}), ...(t.max ? { maxSide: t.max } : {}), ...(words ? { words } : {}), ...which(item), modified: Number(pv && pv.modified) || 0, angle: s.angle, sharpen: s.sharpen,
       quarter: s.quarter || 0, ...(s.crop ? { crop: s.crop.map((v) => Math.round(v * 1e5) / 1e5) } : {}), sat: s.sat || 1, grain: !!s.grain, noise: Number(s.noise) || 0, reach: s.reach || 1, spots: s.spots || [], previewWidth: pv && pv.canvas ? pv.canvas.width : 0, previewHeight: pv && pv.canvas ? pv.canvas.height : 0,
       previewLong: previewLongOf(pv), luts: { r: Array.from(s.luts[0]), g: Array.from(s.luts[1]), b: Array.from(s.luts[2]) } });
     const [copy] = r && r.id ? await getItems([String(r.id)]) : [];
@@ -201,6 +208,9 @@ async function saveWeb(item, s, pv) {
       x.drawImage(c, -w / 2, -h / 2);
       c.width = c.height = 1;   // let the browser drop the big picture
     }
+    const t = touchOf(s, pv);
+    if (smaller && t.max) { const whole = F.finish(W, H, s.quarter || 0, s.angle || 0, s.crop), want = T.sizeFor(whole.width, whole.height, t.max); smaller = Math.max(out.width, out.height) < Math.max(want.width, want.height); }   // the size you picked is not "made smaller"
+    if (!T.nothing(t)) out = T.finishCanvas(out, t, (tw, th) => { const n = canvasOf(tw, th); ctxOf(n); return n; });
   } finally {
     URL.revokeObjectURL(url);
   }

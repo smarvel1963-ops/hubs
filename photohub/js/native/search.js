@@ -93,6 +93,12 @@ export async function lookalikes() {
   try { const r = await p.lookalikes({ maxDist: 4 }); return { groups: r.groups || [], compared: r.compared || 0 }; } catch (e) { return null; }
 }
 
+/** 0.27.0 the best shot of 2-12 photos that look alike -> { best: id or '', eyes: true when there are faces, shots: [{ id, open, faces }] } or null. */
+export async function bestShot(ids) {
+  const p = plugin(); if (!p) return null;
+  try { return await p.bestShot({ ids: ids.map(String) }); } catch (e) { return null; }
+}
+
 /** 12/06 what the phone read in these photos -> Map id -> { labels: [words], words: count } (unread photos missing; empty Map without a reader). */
 export async function about(ids) {
   const p = plugin(), out = new Map();

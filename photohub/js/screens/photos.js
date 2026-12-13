@@ -50,6 +50,8 @@ import { openSlideshow } from './slideshow.js';   // 0.25.0
 import * as rough from '../lib/rough.js';   // 0.26.0 "about 1985"
 import { openRough } from './rough.js';
 import * as dayNames from '../lib/day-names.js';
+import * as hearts from '../lib/hearts.js';   // 0.27.0 suggested favorites
+let heartsDone = false;   // 0.27.0 the suggested favorites were answered: not again until the app is opened again
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
@@ -99,6 +101,7 @@ export async function render(root, params, ctx) {
     </div>`}
     <div id="banner"></div>
     <div id="askbar"></div>
+    <div id="suggest"></div>
     <div id="list"></div>
     <div class="sentinel" id="sentinel"></div>
     <div id="status"></div>
@@ -557,6 +560,24 @@ export async function render(root, params, ctx) {
   const askN = (n) => { if (alive && n) root.querySelector('#askbar').insertAdjacentHTML('beforeend', `<button class="row" data-go="#organize?ask=1"><span class="ico">${icons.help}</span><span class="txt"><b>${formatCount(n)} to check</b><span>Photo Hub is not sure these belong</span></span>${icons.chevron}</button>`); };
   if (rule && rule.keep) fill.waiting().then((l) => { const w = l.find((x) => x.id === albumId); askN(w ? w.items.length : 0); }).catch(() => {});
   if (group) groups.waiting(group.id).then((l) => askN(l.length)).catch(() => {});
+
+  // 0.27.0 SUGGESTED FAVORITES: photos that may deserve a heart (lib/hearts.js). One tap puts the heart on; nothing gets one by itself
+  async function suggestHearts() {
+    const box = root.querySelector('#suggest'), l = await hearts.list().catch(() => []);
+    if (!alive || !box || l.length < 3) return;
+    const on = new Set();
+    box.innerHTML = `<section class="card hearts-card"><div class="card-head">${icons.heart}<h2>You may love these</h2></div>
+      <p class="note">You opened them, they show people you named, or they are in an album of yours. Tap one to give it a heart.</p>
+      <div class="hc-row">${l.map((it, i) => `<button class="hc" data-h="${i}" aria-pressed="false" aria-label="Heart ${esc(rough.dayOf(it))}"><img alt=""><span>${icons.heart}</span></button>`).join('')}</div>
+      <button class="pill-btn" id="hcNo">Not these</button></section>`;
+    l.forEach((it, i) => thumbnailUrl(it).then((url) => { const img = box.querySelector(`[data-h="${i}"] img`); if (alive && url && img) img.src = url; }).catch(() => {}));
+    box.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-h]'), no = e.target.closest('#hcNo');
+      if (b) { const it = l[+b.dataset.h], now = heart(it); if (now) on.add(it); else on.delete(it); b.classList.toggle('on', now); b.setAttribute('aria-pressed', String(now)); library.changed(); box.querySelector('#hcNo').textContent = on.size ? 'Done' : 'Not these'; return; }
+      if (no) { heartsDone = true; if (on.size) ctx.rerender(); else { hearts.notThese(l); box.innerHTML = ''; } }   // Done = enough for now, only "Not these" is a no
+    });
+  }
+  if (fav && whole && type === 'all' && !month && !chapter && !heartsDone) suggestHearts();
 
   await loadMore();
 

@@ -74,7 +74,7 @@ export async function trashPhoneOnly(ids) { return plugin().trash({ ids: ids.map
 // and every photo you keep (hearts, albums, tags - the same set Duplicate Cleanup keeps) are left out of every list.
 export const REVIEW_KINDS = ['screens', 'downloads', 'bigvideos', 'blurry'];
 /** -> { items, count, bytes, leftOut, checked, images, trashSupported } for one list */
-export async function review(kind) { return plugin().review({ kind, keptIds: keptIds(), keptShas: keptShas() }); }
+export async function review(kind, { peek = false } = {}) { return plugin().review({ kind, peek, keptIds: keptIds(), keptShas: keptShas() }); }   // peek = only a look: the list a Clean Up screen is showing stays the one "Move to trash" knows
 /** -> { screens: { n, bytes }, downloads, bigvideos, blurry, checked, images, trashSupported } */
 export async function reviewCounts() { return plugin().reviewCounts({ keptIds: keptIds(), keptShas: keptShas() }); }
 /** 0.25.0 ONE NUMBER (Scott 12/12): all the space that can come back, each photo counted once -> { n, bytes, safe: { n, bytes }, copies, look,
