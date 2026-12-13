@@ -3,7 +3,7 @@
    bottom bar Home / Gallery / Albums / Cloud / More. Loaded after app.css and overrides its dark look; the photo viewer stays black. */
 :root {
   --bg: #eef2ff; --bg2: #f7f5ff; --panel: #ffffff; --panel-solid: #ffffff; --line: rgba(70, 80, 150, 0.14);
-  --text: #171a3a; --muted: #5d6488; --dim: #9096b6; --accent: #5b4cf0; --accent2: #8b5cf6; --warn: #c27c0e;
+  --text: #171a3a; --muted: #5d6488; --dim: #9096b6; --accent: #5b4cf0; --accent2: #8b5cf6; --warn: #a34a07;
   color-scheme: light;
 }
 body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%) fixed; color: var(--text); }
@@ -31,6 +31,7 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .sheet-backdrop { background: rgba(20, 24, 60, 0.45); }
 .text-in { background: #f6f7ff; color: var(--text); }
 .banner { color: var(--text); }
+.badge.ok { color: #15703a; }
 .viewer { color: #fff; }
 .vault-lock .vault-ico { color: #fff; }
 .vault-lock .dots i.on { background: var(--accent); border-color: var(--accent); }
@@ -195,7 +196,8 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .c2-lockart svg { width: 64px; height: 64px; }
 
 /* remembered picks (11/22): a small copy shown until the photo is picked again */
-.small-note { margin: 0 12px 8px; padding: 8px 12px; border-radius: 10px; background: rgba(255, 255, 255, 0.12); color: #e6e9ff; font-size: 12.5px; text-align: center; }
+.small-note { margin: 0 12px 8px; padding: 8px 12px; border-radius: 10px; background: rgba(110, 120, 190, 0.1); color: var(--muted); font-size: 12.5px; line-height: 1.4; text-align: center; }
+.viewer .small-note { background: rgba(255, 255, 255, 0.12); color: #e6e9ff; }   /* on a photo: always light on dark */
 
 /* 11/22 cloud sign-in row on the Cloud page */
 .c2-acct{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 4px}
@@ -291,6 +293,12 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .rs-failed small { opacity: 0.7; text-align: right; }
 
 /* 0.14.0 PEOPLE (screens/people.js, person.js) - faces grouped on the phone, after the consent screen */
+/* 0.24.0 the map on Places */
+.tmap { position: relative; height: 300px; border-radius: 18px; overflow: hidden; margin: 10px 0 16px; border: 1px solid var(--line); --map-sea: #dfe9ff; --map-land: #ffffff; --map-border: #b9c4e6; --map-line: #d4dbf0; --map-dot: #2f6bff; --map-text: #26304f; }
+.tmap canvas { display: block; touch-action: none; cursor: grab; }
+.tmap-z { position: absolute; right: 8px; top: 8px; display: grid; gap: 6px; }
+.tmap-z .icon-btn { width: 44px; height: 44px; background: var(--panel-solid); color: var(--text); border: 1px solid var(--line); font-size: 22px; font-weight: 700; }
+html[data-look="night"] .tmap { --map-sea: #0c1430; --map-land: #1c2750; --map-border: #40508a; --map-line: #2c3a6c; --map-dot: #5b8cff; --map-text: #e8edff; }
 /* 0.23.0 birthdays and holidays */
 .days-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .days-head .pill-btn { flex: none; }

@@ -261,6 +261,9 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .empty .ico { width: 64px; height: 64px; margin: 0 auto 12px; border-radius: 20px; display: grid; place-items: center; background: rgba(61, 139, 255, 0.15); color: #8fc0ff; }
 .empty .ico svg { width: 34px; height: 34px; }
 .empty b { display: block; color: var(--text); font-size: 17px; margin-bottom: 6px; }
+/* 0.24.0: the viewer and Fix are black in both looks: their messages were dark blue on black */
+.viewer .empty, .fixer .empty, .viewer .loading, .fixer .loading { color: #cfd8f5; }
+.viewer .empty b, .fixer .empty b { color: #fff; }
 .banner { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 12px; background: rgba(245, 185, 66, 0.12); border: 1px solid rgba(245, 185, 66, 0.35); font-size: 13px; margin: 6px 0; }
 .banner button { color: var(--warn); font-weight: 700; flex: none; }
 .loading { text-align: center; color: var(--muted); padding: 18px; font-size: 13px; }
@@ -281,6 +284,13 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .viewer .vtags { padding: 0 16px 16px; margin-top: -10px; background: rgba(10, 20, 50, 0.9); color: #b9c6ff; font-size: 14px; font-weight: 600; }
 .viewer .vtags:empty { display: none; }
 .viewer .vtags span { margin-right: 10px; }
+.viewer .vlike { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.08); color: #fff; font-size: 13px; font-weight: 600; }
+.viewer .vlike svg { width: 15px; height: 15px; }
+.alike-top { display: flex; align-items: center; gap: 12px; }
+.alike-top .cell { width: 72px; height: 72px; flex: none; border-radius: 12px; overflow: hidden; }
+.alike-top .txt { display: flex; flex-direction: column; gap: 3px; }
+.alike-top .txt span { font-size: 13px; opacity: .8; }
+.alike .org-links { margin: 10px 0; }
 .chips.wrap { flex-wrap: wrap; overflow: visible; }
 .tag-sheet .text-in { margin-top: 12px; }
 
@@ -422,7 +432,7 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 /* 11/25 PHOTO INBOX: the "leaves your Inbox on ..." warning + each group's leaving day */
 .inbox-warn { width: 100%; margin: 10px 0 4px; text-align: left; color: var(--text, #10204a); font-weight: 700; }
 .inbox-warn svg { width: 20px; height: 20px; flex: none; color: #d97706; }
-.sort .sort-leave { font-style: normal; font-size: 12px; font-weight: 700; color: #d97706; }
+.sort .sort-leave { font-style: normal; font-size: 12px; font-weight: 700; color: var(--warn); }
 .sort #toUnsorted { margin-top: 16px; }
 
 /* 11/28 Folders (the same as the PC's D:\PhotoHub\Folders) */

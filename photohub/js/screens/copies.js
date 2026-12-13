@@ -66,7 +66,7 @@ export async function render(root, params, ctx) {
       return;
     }
     if (!r.trashSupported) {
-      body.innerHTML = `<div class="empty"><div class="ico">${icons.copies}</div><b>${formatCount(groups.length)} photos are saved more than once</b>
+      body.innerHTML = `<div class="empty"><div class="ico">${icons.copies}</div><b>${formatCount(groups.length)} ${groups.length === 1 ? 'photo is' : 'photos are'} saved more than once</b>
         Removing copies needs Android 11 or newer (a trash Photo Hub can use safely). Your photos are untouched.</div>`;
       return;
     }
@@ -74,7 +74,7 @@ export async function render(root, params, ctx) {
     for (const g of groups) for (const it of g.items) if (String(it.id) !== String(g.keep) && !it.favorite && !it.kept) sel.add(String(it.id));
     const extra = groups.reduce((n, g) => n + g.items.length - 1, 0);
     body.innerHTML = `<section class="card">
-      <div class="card-head">${icons.copies}<h2>${formatCount(groups.length)} photos saved more than once</h2></div>
+      <div class="card-head">${icons.copies}<h2>${formatCount(groups.length)} ${groups.length === 1 ? 'photo' : 'photos'} saved more than once</h2></div>
       <p class="note">${formatCount(extra)} extra ${extra === 1 ? 'copy' : 'copies'}. The kept copy is marked; tap any other to keep it too.</p>
       <button class="primary-btn" id="go"></button></section>
       <div id="glist">${groups.map((g, gi) => `<section class="mem-group"><div class="day">${esc(formatDayLabel(g.items[0].date))}

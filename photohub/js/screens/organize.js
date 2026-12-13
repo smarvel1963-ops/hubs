@@ -14,6 +14,9 @@ import * as papers from '../native/papers.js';
 import * as groups from '../lib/groups.js';
 import * as fill from '../lib/fill.js';
 import * as library from '../lib/library.js';
+import * as alike from '../lib/alike.js';   // 0.24.0 things you named: "My Mustang"
+import * as looks from '../native/looks.js';
+import * as search from '../native/search.js';
 import { ensureAlbum, addNewToAlbum, removeManyFromAlbum, isHomeFolder, albumName, lastAddFull, NO_ROOM } from '../lib/mine.js';
 import { noteSend } from '../lib/send-use.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';
@@ -27,7 +30,7 @@ const photos = (n) => `${formatCount(n)} ${n === 1 ? 'photo' : 'photos'}`;
 let last = null;          // the last OK: { text, undo() } - kept while Photo Hub is open, also when you leave this screen
 
 export async function render(root, params, ctx) {
-  let alive = true, cards = [], asks = [], from = 0, total = 0, drawn = CARDS, page = new Set();   // page: the unsorted photos looked at now
+  let alive = true, named = [], cards = [], asks = [], from = 0, total = 0, drawn = CARDS, page = new Set();   // page: the unsorted photos looked at now
   const unticked = new Set(), gone = new Set(), picks = new Map();   // picks: ask key -> Set of ticked photo ids
   root.innerHTML = `<div class="screen organize">
     <div class="subbar"><button class="icon-btn" id="back" aria-label="Back">${icons.back}</button><h1>Organizer</h1></div>
@@ -67,10 +70,10 @@ export async function render(root, params, ctx) {
   }
   function drawAsks() {
     const stop = fill.isFull() ? '<p class="note">This phone\'s room for album lists is nearly used up, so albums do not fill by themselves right now. Take some photos out of a big album first.</p>' : '';
-    $('#asks').innerHTML = stop + (asks.length ? `<div class="section-title">Do these belong?</div><p class="note">Photo Hub is not sure about these. Tap the ones that do not belong, then tap Yes.</p>${asks.map((a) => { const some = a.items.slice(0, ASK), p = picks.get(a.key), n = some.filter((it) => p.has(String(it.id))).length;
+    $('#asks').innerHTML = stop + (asks.length ? `<div class="section-title">Do these belong?</div><p class="note">Photo Hub is not sure about these. Tap a photo to tick or untick it, then tap Yes.</p>${asks.map((a) => { const some = a.items.slice(0, ASK), p = picks.get(a.key), n = some.filter((it) => p.has(String(it.id))).length;
       return `<section class="card org-ask" data-k="${esc(a.key)}"><div class="org-h"><span class="ico">${icons[a.icon] || icons.image}</span><span class="txt"><b>${esc(a.name)}?</b><span>${a.items.length > some.length ? `${formatCount(some.length)} of ${formatCount(a.items.length)}` : photos(a.items.length)}${a.why ? ` · ${esc(a.why)}` : ''}</span></span></div>
         <div class="grid">${some.map((it, i) => `<button class="cell tick ${p.has(String(it.id)) ? 'on' : ''}" data-i="${i}" aria-pressed="${p.has(String(it.id))}"><img alt=""><i class="tk">${icons.check}</i></button>`).join('')}</div>
-        <div class="org-btns"><button class="pill-btn" data-yes>${n ? `Yes, these ${formatCount(n)}` : 'None of these'}</button><button class="pill-btn" data-later>Not now</button></div></section>`; }).join('')}` : '');
+        <div class="org-btns"><button class="pill-btn" data-yes>${n ? `Yes, these ${formatCount(n)}` : 'None of these'}</button><button class="pill-btn" data-later>Not now</button>${a.key[0] === 'n' ? '<button class="pill-btn" data-drop>Stop asking</button>' : ''}</div></section>`; }).join('')}` : '');
     watch();
   }
   function watch() {
@@ -95,9 +98,22 @@ export async function render(root, params, ctx) {
     for (const w of own) out.push({ key: `f:${w.id}`, id: w.id, name: w.name, icon: 'sparkles', why: 'fills itself', items: w.items });
     for (const g of gl) if (g.ask) out.push({ key: `g:${g.id}`, id: g.id, name: g.name, icon: g.icon, why: '', items: await groups.waiting(g.id) });
     if (!alive) return;
-    asks = out.filter((a) => !gone.has(a.key) && a.items.length);
-    for (const a of asks) picks.set(a.key, new Set(a.items.slice(0, ASK).map((it) => String(it.id))));
+    const ids = (a) => a.items.slice(0, ASK).map((it) => String(it.id)), was = new Map(asks.map((a) => [a.key, ids(a).join()]));
+    asks = [...out, ...named].filter((a) => !gone.has(a.key) && a.items.length);
+    for (const a of asks) if (a.key[0] !== 'n' && !(picks.has(a.key) && was.get(a.key) === ids(a).join())) picks.set(a.key, new Set(ids(a)));   // the same question: what you took off stays off
     drawAsks();
+  }
+  /** 0.24.0 The things you named: photos that look like them. Nothing is ticked - looking alike is not the same thing, only you know. */
+  async function loadNamed(only = '') {
+    const l = !looks.available() ? [] : only ? alike.named().filter((n) => n.tag === only) : alike.turn(6); if (!l.length) return;
+    const pics = (await library.load()).list.filter((it) => !it.cloud && it.type !== 'video'), about = await search.about([...new Set([...l.flatMap((n) => n.like.slice(-1)), ...pics.slice(0, 4900).map((it) => String(it.id))])]);
+    for (const n of l) {
+      const key = `n:${n.tag}`, there = () => asks.some((a) => a.key === key); if (there()) continue;   // that question is on the screen: it stays as it is
+      const items = alive ? await alike.maybe(n.tag, pics, { about, looks, go: () => alive }).catch(() => []) : []; if (!alive) return;
+      if (!items.length || gone.has(key) || there()) continue;
+      const a = { key, id: n.tag, name: n.tag, icon: 'tag', why: 'tap the ones that show it', items }; named.push(a); asks.push(a);
+      picks.set(key, new Set()); drawAsks();
+    }
   }
   /** Puts groups in their places. -> remembered as the last OK, so Undo takes exactly these out again. */
   function putAll(list) {
@@ -117,7 +133,7 @@ export async function render(root, params, ctx) {
   root.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.go) { ctx.go(b.dataset.go); return; }
-    if (b.hasAttribute('data-undo')) { const l = last; last = null; if (l) { l.undo(); note('Undone - everything is back where it was'); } paintUndo(); paintCount(); loadSugg(); loadAsks(); return; }
+    if (b.hasAttribute('data-undo')) { const l = last; last = null; if (l) { l.undo(); note('Undone - everything is back where it was'); } paintUndo(); paintCount(); loadSugg(); loadAsks().then(() => (l && l.tag ? loadNamed(l.tag) : null)).catch(() => {}); return; }
     if (b.id === 'okAll') { putAll(open().filter((c) => !unticked.has(c.key))); window.scrollTo(0, 0); return; }
     if (b.id === 'tickAll') { const l = open(), all = l.every((c) => !unticked.has(c.key)); for (const c of l) if (all) unticked.add(c.key); else unticked.delete(c.key); drawSugg(); return; }
     if (b.id === 'cardMore') { drawn += CARDS; drawSugg(); return; }
@@ -137,17 +153,18 @@ export async function render(root, params, ctx) {
       const p = picks.get(a.key);
       if (b.classList.contains('cell')) { const id = String(a.items[+b.dataset.i].id); if (p.has(id)) p.delete(id); else p.add(id); drawAsks(); return; }
       if (b.hasAttribute('data-later')) { gone.add(a.key); asks = asks.filter((x) => x !== a); drawAsks(); return; }
+      if (b.hasAttribute('data-drop')) { alike.drop(a.id); named = named.filter((x) => x.key !== a.key); asks = asks.filter((x) => x !== a); drawAsks(); note(`Photo Hub stops looking for "${a.name}". The name stays on your photos.`); return; }
       if (b.hasAttribute('data-yes')) {
         const some = a.items.slice(0, ASK), yes = some.filter((it) => p.has(String(it.id))), no = some.filter((it) => !p.has(String(it.id)));
         const back = []; let inn = yes.length;
-        if (a.key[0] === 'g') { if (yes.length) back.push(groups.answer(a.id, yes, true)); if (no.length) back.push(groups.answer(a.id, no, false)); }
+        if (a.key[0] === 'n') { back.push(alike.answer(a.id, yes, no)); named = named.filter((x) => x.key !== a.key); } else if (a.key[0] === 'g') { if (yes.length) back.push(groups.answer(a.id, yes, true)); if (no.length) back.push(groups.answer(a.id, no, false)); }
         else { const now = addNewToAlbum(a.id, yes); if (lastAddFull()) { note(NO_ROOM); return; } inn = now.length; if (now.length) back.push(() => { fill.forgive(a.id, now); removeManyFromAlbum(a.id, now); }); if (no.length) back.push(fill.never(a.id, no)); }
-        if (back.length) last = { text: `${a.name}: ${inn ? `${photos(inn)} in` : 'none in'}${no.length ? `, ${formatCount(no.length)} left out` : ''}.`, undo: () => { for (const f of back.reverse()) f(); } };
-        paintUndo(); loadAsks(); paintCount();
+        if (back.length) last = { tag: a.key[0] === 'n' ? a.id : '', text: `${a.name}: ${inn ? `${photos(inn)} in` : 'none in'}${no.length ? `, ${formatCount(no.length)} left out` : ''}.`, undo: () => { for (const f of back.reverse()) f(); if (a.key[0] === 'n') { named = named.filter((x) => x.key !== a.key); asks = asks.filter((x) => x.key !== a.key); } } };
+        paintUndo(); paintCount(); if (a.key[0] === 'n') { asks = asks.filter((x) => x !== a); drawAsks(); loadNamed(a.id).catch(() => {}); } else loadAsks();
       }
     }
   });
-  paintUndo(); paintCount(); loadSugg().catch(() => { if (alive) $('#sugg').innerHTML = '<p class="note">Could not look right now.</p>'; }); loadAsks().catch(() => {});
+  paintUndo(); paintCount(); loadSugg().catch(() => { if (alive) $('#sugg').innerHTML = '<p class="note">Could not look right now.</p>'; }); loadAsks().catch(() => {}).then(loadNamed).catch(() => {});
   const stopLib = library.onChange(() => { paintCount(); });
   return () => { alive = false; stopLib(); thumbs.stop(); document.querySelectorAll('.viewer, .send-back').forEach((x) => x.remove()); };
 }

@@ -15,6 +15,7 @@ import * as faces from '../native/faces.js';
 import { formatCount } from '../lib/timeline.js';
 import { openViewer } from './photos.js';
 import * as special from '../lib/special-days.js';
+import { meId, setMe } from '../lib/ask.js';
 import { openBirthday } from './birthday.js';
 
 export async function render(root, params, ctx) {
@@ -172,7 +173,7 @@ export async function render(root, params, ctx) {
       openSheet({
         icon: 'people', title: 'Put them together?',
         body: `${other.name || 'That group'} (${formatCount(other.photos)} photos) joins ${label}.${name && other.name && other.name !== name ? ` The name stays "${name}".` : ''}`,
-        actions: [{ label: 'Put together', primary: true, onClick: async () => { if (await tryEdit(faces.merge(id, [other.id]))) { special.join(other.id, id, name || other.name || ''); if (alive) ctx.rerender(); } } }, { label: 'Cancel' }],
+        actions: [{ label: 'Put together', primary: true, onClick: async () => { if (await tryEdit(faces.merge(id, [other.id]))) { special.join(other.id, id, name || other.name || ''); if (meId() === String(other.id)) setMe(id); if (alive) ctx.rerender(); } } }, { label: 'Cancel' }],
       });
     });
     document.body.appendChild(sheet);

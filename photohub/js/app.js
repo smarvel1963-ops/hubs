@@ -34,6 +34,7 @@ import * as petsScreen from './screens/pets.js';
 import * as peopleScreen from './screens/people.js';   // 0.14.0 People (phone app, consent first)
 import * as personScreen from './screens/person.js';
 import * as sortScreen from './screens/sort.js';
+import * as alikeScreen from './screens/alike.js';   // 0.24.0 photos like this one, name it once
 import * as organizeScreen from './screens/organize.js';   // 0.20.0 the Organizer
 import * as papersScreen from './screens/papers.js';   // 0.21.0 Papers & Files
 import * as fillScreen from './screens/fill.js';           // 0.20.0 an album that fills itself
@@ -52,7 +53,7 @@ import * as back from './lib/back.js';                 // 0.18.0 the phone's Bac
 import * as tour from './lib/tour.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.23.0';
+export const APP_VERSION = '0.24.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -78,6 +79,7 @@ const ROUTES = {
   person: { mod: personScreen, tab: 'albums' },   // 0.14.0 one person: name, all photos, same person, not them, hide
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place
   papers: { mod: papersScreen, tab: 'home' },  // 0.21.0 one folder the person picks, sorted on the phone
+  alike: { mod: alikeScreen, tab: 'gallery' },   // 0.24.0
   organize: { mod: organizeScreen, tab: 'home' },  // 0.20.0 (Scott 12/12) suggested places, what Photo Hub is not sure about, Undo
   fill: { mod: fillScreen, tab: 'albums' },        // 0.20.0 hold the round + : type what you want, the album fills itself
   inbox: { mod: inboxScreen, tab: 'home' },       // 11/25 Photo Inbox - new photos (camera, texts, downloads) until you sort them

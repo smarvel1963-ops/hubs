@@ -10,6 +10,7 @@ html[data-look="night"] {
   --fill: linear-gradient(135deg, #1d6fe6, #3f8cff);
   color-scheme: dark;
 }
+html[data-look="night"] .badge.ok { color: #4ade80; }
 html[data-look="night"] body { background: radial-gradient(130% 55% at 50% 0%, #15264d 0%, #0b1222 55%, #070c18 100%) fixed; color: var(--text); }
 
 /* panels: dark with a thin glowing blue edge */

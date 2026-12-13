@@ -14,6 +14,11 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.24.0': ['Places has a map now. A dot for every town, bigger where you took more photos. Drag it, zoom in, and tap a dot to see those photos. Photos that are only in your cloud are on it too.',
+    'Phone app: Photos like this one. Open a photo and tap it, and the ones that look most like it show, best first.',
+    'Phone app: name it once. Found your car, your boat or your house that way? Tap the photos that show it and give it a name. Search knows the name, an album can fill itself with it, and the Organizer asks about other photos that look like it.',
+    'Repaired: the small notes under many lists were almost white on a light page, and two messages in the photo viewer were dark on black. You can read them now.',
+    'Repaired: after you turned People off and on again, "me" in Search could be somebody else. It asks you again now.'],
   '0.23.0': ['Birthdays and holidays by name, on Events: Christmas, Thanksgiving, the Fourth of July and the others, each with every year together. Add a birthday and those days get their name too. Search knows them: "Mom\'s birthday 2022".',
     'Phone app: two people together. Open a person, tap "Together with..." and pick someone. You see the photos with both of them.',
     'Fix can crop and rotate. Drag the corners or pick a shape like Square or 4:5. A new copy is saved, your original never changes.',

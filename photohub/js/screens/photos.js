@@ -23,6 +23,7 @@ import * as places from '../lib/places.js';
 import * as trips from '../lib/trips.js';
 import * as events from '../lib/events.js';
 import * as pets from '../native/pets.js';
+import { everywhere } from '../lib/town-map.js';
 import * as special from '../lib/special-days.js';
 import { openBirthday } from './birthday.js';
 import * as faces from '../native/faces.js';   // 0.14.0 People: one person's photos (phone app)
@@ -43,6 +44,7 @@ import * as viewed from '../lib/viewed.js';
 import * as groups from '../lib/groups.js';   // 0.20.0 groups that fill themselves
 import * as fill from '../lib/fill.js';       // 0.20.0 albums that fill themselves
 import { canFixVideo, openFixVideo } from './fix-video.js';   // 0.22.0 Fix for a video: light, color, turn - a new copy
+import * as looks from '../native/looks.js';   // 0.24.0 photos like this one
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
@@ -99,8 +101,10 @@ export async function render(root, params, ctx) {
 
   const list = root.querySelector('#list');
   // 0.7.0 Places: one town's photos (remembered by lib/places.js), a page at a time like every other list
+  let town = null;   // 0.24.0 worked out once a visit, the ones only in the cloud too (a list that changes between two pages shows a photo twice)
   async function placePage(off) {
-    const all = await places.items(placeKey);
+    if (!town || off === 0) { const l = (await everywhere()).filter((x) => x.p === placeKey && (x.item.cloud || canRead(access))); town = l.map((x) => x.item).sort((a, b) => (b.date || 0) - (a.date || 0)); const h = root.querySelector('.subbar h1'); if (alive && l.length && l[0].l && h) h.textContent = l[0].l; }
+    const all = town;
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -114,7 +118,7 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
   async function tripPage(off) {
-    const t = await trips.find(tripId); const all = t ? t.items : [];
+    const t = await trips.find(tripId); const all = t ? t.items.filter((i) => i.cloud || canRead(access)) : [];
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -187,7 +191,8 @@ export async function render(root, params, ctx) {
 
   // ---------- no access yet ----------  (11/22: the web version opens one of your albums anyway - its photos come from the cloud)
   // 0.19.0 one library: without photo access (or before picking on the web) the photos in your cloud still show, with a line on top that asks
-  const cloudOnly = !canRead(access) && (whole || findText) ? (await library.load().catch(() => ({ list: [] }))).list.length > 0 : false;
+  // 0.24.0 review: also a town, a big day, a birthday or holiday, a trip and a tag (the map and the lists show the cloud's photos, so their links have to open)
+  const cloudOnly = !canRead(access) && (whole || findText || placeKey || eventId || dayIs || tripId || tagKey) ? (await library.load().catch(() => ({ list: [] }))).list.length > 0 : false;
   if (!alive) return null;
   if (!canRead(access) && !cloudOnly && !((albumId || tripId) && access.web)) {   // 11/25: a trip too (Trips from the cloud)
     const unavailable = access.state === 'unavailable';
@@ -641,7 +646,8 @@ export function openViewer(item, nav = null) {
     });
     const ta = body.querySelector('#toalbum');
     if (ta) ta.addEventListener('click', () => albumPicker(it));
-    const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join(''); };
+    const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join('') + (!cloud && !isVideo && looks.available() ? `<button class="vlike" data-like>${icons.search} Photos like this one</button>` : ''); };
+    body.querySelector('#vtags').addEventListener('click', (e) => { if (e.target.closest('[data-like]')) { close(); location.hash = `#alike?id=${encodeURIComponent(it.id)}`; } });
     paintTags();
     const sh = body.querySelector('#toshare');
     if (sh) sh.addEventListener('click', async () => shareNote(await shareItems([it])));
