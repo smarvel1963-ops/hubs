@@ -5,11 +5,15 @@
 //     NEW photo next to the original (Android 10+). The original is only read. The copy is a normal new photo: the backup takes it.
 //   Web version: a photo picked full size this visit is fixed in the browser (up to 16 MP - bigger ones are saved at 16 MP), its
 //     date / place (EXIF) kept, and added to the picked photos like a new pick (so Back up takes it too). Download saves the file.
+//   0.22.0 (Scott 12/12): a photo that is ONLY IN THE CLOUD can be fixed too - your own photo comes in from your backup to this phone (or
+//     this browser) first. The phone checks it is exactly the backed-up one; the copy is a new photo on the phone / with your picks.
 // Nothing here sends a photo anywhere.
 
 import { isNative, getItems } from './media-library.js';
 import * as web from './web-library.js';
 import * as F from '../lib/fix.js';
+import { cloudFullUrl } from '../lib/cloud-images.js';
+import { cloudBase } from '../backup/cloud-target.js';
 
 const WEB_TYPES = /^image\/(jpeg|png|webp)$/i;
 
@@ -32,13 +36,15 @@ export function info() {
 /** true when the photo viewer shows Fix for this photo: a photo (not a video or an animated GIF) on this phone, or picked full size.
  *  Review 12/09: not on Android 7-9, where the phone side cannot save the copy (known a moment after the app opens - asked below). */
 export function canFix(item) {
-  if (!item || item.cloud || item.type !== 'image' || /gif/i.test(item.mime || '')) return false;
-  if (isNative()) { if (!plugin()) return false; info(); return !(infoNow && infoNow.supported === false); }
+  if (!item || item.type !== 'image' || /gif/i.test(item.mime || '') || (item.cloud && !item.sha256)) return false;
+  if (isNative()) { if (!plugin()) return false; info(); return !(infoNow && (infoNow.supported === false || (item.cloud && !infoNow.cloud))); }   // cloud: an older phone app can't
+  if (item.cloud) return WEB_TYPES.test(item.mime || '') || (!item.mime && /\.(jpe?g|png|webp)$/i.test(item.name || ''));
   return !!item.web && web.hasFile(item) && WEB_TYPES.test(item.mime || '');
 }
 
 /** Fix closed: the small preview copy in the phone's app cache is deleted (it is a copy of a photo - it should not stay there). */
 export function release() {
+  cloudFile = null;
   const p = plugin();
   if (p && typeof p.clear === 'function') p.clear().catch(() => {});
 }
@@ -56,6 +62,18 @@ function loadImg(url) {
 }
 function canvasOf(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
 
+// web version: the full photo of a cloud-only one, kept while its Fix is open (saving needs the same file)
+let cloudFile = null;
+async function fileOf(item) {
+  if (!item.cloud) return web.fileFor(item.id);
+  if (cloudFile && cloudFile.sha === item.sha256) return cloudFile.file;
+  const url = await cloudFullUrl(item);
+  try { const b = await (await fetch(url)).blob(); cloudFile = { sha: item.sha256, file: new File([b], item.name || 'photo.jpg', { type: b.type && b.type !== 'application/octet-stream' ? b.type : item.mime || 'image/jpeg' }) }; } finally { URL.revokeObjectURL(url); }
+  return cloudFile.file;
+}
+/** How the phone side finds the photo: its number, or its name in the cloud. */
+const which = (item) => (item.cloud ? { sha256: item.sha256, name: item.name || '', date: Number(item.date) || 0, size: Number(item.size) || 0, cloudUrl: cloudBase() } : { id: String(item.id) });
+
 /** The small upright copy the fix is worked out on. -> { canvas, data (ImageData), fullWidth, fullHeight, name, modified } */
 export async function loadPreview(item) {
   let url, revoke = false, fullW = 0, fullH = 0, name = item.name || '', modified = Number(item.dateModified) || 0;
@@ -63,11 +81,11 @@ export async function loadPreview(item) {
     const p = plugin();
     const inf = await info();
     if (!p || !inf || !inf.supported) throw err('OLD_ANDROID', 'Fix needs Android 10 or newer on this phone');
-    const r = await p.preview({ id: String(item.id), max: F.PREVIEW_MAX });
+    const r = await p.preview({ ...which(item), max: F.PREVIEW_MAX });
     url = globalThis.Capacitor.convertFileSrc(r.path);
     fullW = Number(r.width) || 0; fullH = Number(r.height) || 0; name = r.name || name; modified = Number(r.modified) || modified;
   } else {
-    const f = web.fileFor(item.id);
+    const f = await fileOf(item);
     if (!f) throw err('NOFILE', 'Pick this photo again to fix it');
     url = URL.createObjectURL(f); revoke = true;
   }
@@ -93,7 +111,8 @@ export async function save(item, s, pv) {
   if (isNative()) {
     const p = plugin();
     if (!p) throw err('NO_PLUGIN', 'Update Photo Hub to save fixed copies');
-    const r = await p.save({ id: String(item.id), modified: Number(pv && pv.modified) || 0, angle: s.angle, sharpen: s.sharpen,
+    const r = await p.save({ ...which(item), modified: Number(pv && pv.modified) || 0, angle: s.angle, sharpen: s.sharpen,
+      sat: s.sat || 1, grain: !!s.grain, noise: Number(s.noise) || 0, reach: s.reach || 1, spots: s.spots || [], previewWidth: pv && pv.canvas ? pv.canvas.width : 0, previewHeight: pv && pv.canvas ? pv.canvas.height : 0,
       previewLong: previewLongOf(pv), luts: { r: Array.from(s.luts[0]), g: Array.from(s.luts[1]), b: Array.from(s.luts[2]) } });
     const [copy] = r && r.id ? await getItems([String(r.id)]) : [];
     return { ...r, item: copy || null };
@@ -111,7 +130,7 @@ function ctxOf(c) {
 }
 
 async function saveWeb(item, s, pv) {
-  const f = web.fileFor(item.id);
+  const f = await fileOf(item);
   if (!f) throw err('NOFILE', 'Pick this photo again to fix it');
   const url = URL.createObjectURL(f);
   let out, w, h, smaller;
@@ -127,8 +146,7 @@ async function saveWeb(item, s, pv) {
     ctx.drawImage(img, 0, 0, w, h);
     img.src = ''; img = null;   // review 12/09: let the browser drop the decoded photo before the next big picture
     let px = ctx.getImageData(0, 0, w, h);
-    F.applyLuts(px, s.luts);
-    F.sharpen(px, s.sharpen, F.sharpenRadius(Math.max(w, h), previewLongOf(pv)));
+    F.repairAll(px, s, pv && pv.canvas ? pv.canvas : { width: F.PREVIEW_MAX, height: F.PREVIEW_MAX });
     ctx.putImageData(px, 0, 0);
     px = null;
     out = c;

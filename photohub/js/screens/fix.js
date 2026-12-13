@@ -9,11 +9,15 @@
 //     while Straighten is on. Auto puts back what Photo Hub suggested.
 //   - Save copy: the same fix once on the full-size photo (native/photo-fix.js), saved as a NEW photo next to the original. The
 //     original never changes. The copy is a normal photo, so the normal backup takes it.
-// Whole-picture changes only: faces and the people in a photo are never changed (nothing is added, removed or retouched).
+//   - 0.22.0 (Scott 12/12) old and damaged pictures: Faded color, Grain and a stronger Sharpen for a soft picture come on by themselves only
+//     when the photo clearly needs them. Dust & scratches never does: the person turns it on, every spot gets a ring, a tap keeps that spot.
+//     A photo that is only in the cloud can be fixed too: it is fetched to look at it, and the copy is saved here.
+// Whole-picture repair only: faces are never redrawn and nothing is invented (a speck is filled from the pixels right around it).
 
 import { icons } from '../icons.js';
 import { esc } from '../ui.js';
 import * as F from '../lib/fix.js';
+import * as R from '../lib/repair.js';
 import * as PF from '../native/photo-fix.js';
 import { isNative } from '../native/media-library.js';
 
@@ -38,7 +42,7 @@ export function openFix(item, opts = {}) {
   const view = document.createElement('canvas');
   view.className = 'fx-canvas';
   const work = document.createElement('canvas');   // the fixed small copy, not turned yet
-  let alive = true, pv = null, state = null, before = false, saving = false, done = false, workKey = '', raf = 0;
+  let alive = true, pv = null, state = null, before = false, saving = false, done = false, workKey = '', baseKey = '', base = null, raf = 0, rings = true;
   // review 12/09: Fix has its own Escape (the viewer under it no longer sees the keys), and closing it deletes the preview copy
   const onKey = (e) => {
     if (!o.isConnected) { document.removeEventListener('keydown', onKey); return; }
@@ -46,7 +50,7 @@ export function openFix(item, opts = {}) {
   };
   const close = () => {
     alive = false; if (raf) cancelAnimationFrame(raf); o.remove();
-    document.removeEventListener('keydown', onKey);
+    document.removeEventListener('keydown', onKey); window.removeEventListener('resize', onSize);
     PF.release();
   };
   document.addEventListener('keydown', onKey);
@@ -54,7 +58,7 @@ export function openFix(item, opts = {}) {
 
   function suggested() {
     const p = state.plan;
-    state.on = { light: p.light.needed, color: p.color.needed, tilt: p.tilt.needed, sharpen: false };
+    state.on = { light: p.light.needed, color: p.color.needed, tilt: p.tilt.needed, sharpen: p.soft.needed, fade: false, grain: p.grain.needed, dust: false };
     state.brightness = 0;
     state.angle = p.tilt.angle;
   }
@@ -85,14 +89,19 @@ export function openFix(item, opts = {}) {
       view.width = W; view.height = H;
       view.getContext('2d').drawImage(pv.canvas, 0, 0);
       if (tag) tag.textContent = 'Before';
+      paintRings(0);
       return;
     }
     const s = F.settingsFor(state);
-    const key = `${s.luts.map((t) => t.join(',')).join('|')}#${s.sharpen}`;
+    const bk = `${s.grain}#${s.spots.map((x) => `${x.x},${x.y}`).join('|')}`;
+    if (bk !== baseKey) {    // dust and grain (the slowest steps) are kept apart, so the Brightness slider stays quick
+      base = s.grain || s.spots.length ? F.repairAll(new ImageData(new Uint8ClampedArray(pv.data.data), W, H), s, pv.canvas, { second: false }) : pv.data;
+      baseKey = bk; workKey = '';
+    }
+    const key = `${s.luts.map((t) => t.join(',')).join('|')}#${s.sharpen}#${s.reach}#${s.sat}`;
     if (key !== workKey) {   // the slow part (every pixel) only when light / color / sharpen changed - turning just redraws
-      const img = new ImageData(new Uint8ClampedArray(pv.data.data), W, H);
-      F.applyLuts(img, s.luts);
-      F.sharpen(img, s.sharpen);
+      const img = new ImageData(new Uint8ClampedArray(base.data), W, H);
+      F.repairAll(img, s, pv.canvas, { first: false });
       work.width = W; work.height = H;
       work.getContext('2d').putImageData(img, 0, 0);
       workKey = key;
@@ -111,10 +120,36 @@ export function openFix(item, opts = {}) {
       view.getContext('2d').drawImage(work, 0, 0);
     }
     if (tag) tag.textContent = 'After';
+    paintRings(s.angle);
     if (!done) saveBtn.disabled = saving || F.changesNothing(s);
   }
+  // a ring around every spot: tap = keep that spot (a mole, a star, an earring), tap again = take it out
+  function paintRings(angle) {
+    let box = stage.querySelector('[data-rings]');
+    if (!state || !state.on.dust || before || done || !rings || !(state.spots || []).length) { if (box) box.remove(); return; }
+    if (!box) { box = document.createElement('div'); box.className = 'fx-rings'; box.dataset.rings = ''; stage.appendChild(box); }
+    const v = view.getBoundingClientRect(), o2 = stage.getBoundingClientRect(), k = v.width / view.width, a = (angle * Math.PI) / 180, W = pv.canvas.width, H = pv.canvas.height;
+    box.innerHTML = state.spots.map((s, i) => {
+      const x = s.box.x + s.box.w / 2 - W / 2, y = s.box.y + s.box.h / 2 - H / 2, cx = view.width / 2 + x * Math.cos(a) - y * Math.sin(a), cy = view.height / 2 + x * Math.sin(a) + y * Math.cos(a);
+      if (cx < 0 || cy < 0 || cx > view.width || cy > view.height) return '';
+      const d = Math.max(26, (Math.max(s.box.w, s.box.h) + 8) * k);
+      return `<button class="fx-ring ${s.keep ? 'keep' : ''}" data-i="${i}" aria-pressed="${!s.keep}" aria-label="Spot ${i + 1}: ${s.keep ? 'kept' : 'taken out'}" style="left:${(v.left - o2.left + cx * k - d / 2).toFixed(1)}px;top:${(v.top - o2.top + cy * k - d / 2).toFixed(1)}px;width:${d.toFixed(1)}px;height:${d.toFixed(1)}px"></button>`;
+    }).join('');
+  }
+  const onSize = () => { if (!o.isConnected) { window.removeEventListener('resize', onSize); return; } if (pv && state) redraw(); };
+  window.addEventListener('resize', onSize);
+  function lookForDust() {
+    if (!state.spots) state.spots = R.findDust(pv.data, state.plan.grain.noise).map((s) => ({ box: R.boxOf(s, pv.canvas.width), boxes: R.boxesOf(s, pv.canvas.width), keep: !!s.eye }));   // what could be an eye starts as kept
+    return state.spots;
+  }
+  const dustWords = () => { const l = state.spots; if (!l) return 'Look for spots'; const n = l.filter((s) => !s.keep).length; return !l.length ? 'None found' : `${n} of ${l.length} taken out`; };
+  stage.addEventListener('click', (e) => {
+    const r = e.target.closest('.fx-ring'); if (!r || saving || done) return;
+    const s = state.spots[Number(r.dataset.i)]; s.keep = !s.keep; redraw();
+    const sub = panel.querySelector('[data-t="dust"] small'); if (sub) sub.textContent = dustWords();
+  });
   // hold the picture = the original
-  const holdOn = (e) => { if (!pv || done) return; e.preventDefault(); before = true; paint(); paintBA(); };
+  const holdOn = (e) => { if (!pv || done || e.target.closest('.fx-ring')) return; e.preventDefault(); before = true; paint(); paintBA(); };
   const holdOff = () => { if (!before || !pv) return; before = false; paint(); paintBA(); };
   stage.addEventListener('pointerdown', holdOn);
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) stage.addEventListener(ev, holdOff);
@@ -129,21 +164,28 @@ export function openFix(item, opts = {}) {
   }
   function drawPanel() {
     const p = state.plan, on = state.on;
-    const found = [p.light.needed && 'light', p.color.needed && 'color', p.tilt.needed && 'a tilt'].filter(Boolean);
+    const found = [p.light.needed && 'light', p.color.needed && 'color', p.grain.needed && 'grain', p.soft.needed && 'a soft picture', p.tilt.needed && 'a tilt'].filter(Boolean);
     panel.innerHTML = `<div class="fx-ba" role="group" aria-label="Compare">
         <button data-ba="0">After</button><button data-ba="1">Before</button><span class="fx-hint">or hold the picture</span></div>
-      <p class="fx-found">${found.length ? `Photo Hub fixed the ${listWords(found)}. Turn any fix off or on:` : 'This photo already looks good. Try a fix below if you like:'}</p>
+      <p class="fx-found">${found.length ? `Photo Hub fixed the ${listWords(found)}. Turn any fix off or on:` : 'This photo already looks good. Try a fix below if you like:'}${p.fade.maybe && !on.fade ? ' <span data-maybe>If this is an old, faded print, turn on <b>Faded color</b>.</span>' : ''}</p>
       <div class="fx-err" data-err hidden></div>
       <div class="fx-chips">
         ${chip('light', 'Light & contrast', p.light.needed ? p.light.words : 'Looks fine', on.light)}
         ${chip('color', 'Color', p.color.needed ? p.color.words : 'Looks fine', on.color)}
         ${chip('tilt', 'Straighten', on.tilt ? fmtAngle(state.angle) : p.tilt.needed ? fmtAngle(p.tilt.angle) : p.tilt.guess ? 'Might be tilted' : 'Looks level', on.tilt)}
-        ${chip('sharpen', 'Sharpen', 'A little crisper', on.sharpen)}
+        ${chip('sharpen', 'Sharpen', p.soft.needed ? p.soft.words : 'A little crisper', on.sharpen)}
       </div>
+      <p class="fx-old">For old or damaged photos</p>
+      <div class="fx-chips">
+        ${chip('fade', 'Faded color', p.fade.words, on.fade)}
+        ${chip('grain', 'Grain', p.grain.needed ? p.grain.words : 'Looks clean', on.grain)}
+        ${chip('dust', 'Dust & scratches', dustWords(), on.dust)}
+      </div>
+      ${on.dust && state.spots ? (state.spots.length ? `<p class="fx-dust">A green ring = taken out. ${state.spots.some((s) => s.keep) ? 'A dashed ring = left alone. ' : ''}Tap a ring to change it - keep an eye, a mole, a star, an earring, or a white wire or plane trail in the sky. <button class="fx-link" data-ringsw>${rings ? 'Hide the rings' : 'Show the rings'}</button></p>` : '<p class="fx-dust">No dust or scratches found that Photo Hub is sure about.</p>') : ''}
       <label class="fx-slider"><span>Brightness</span><input type="range" min="-100" max="100" step="5" value="${Math.round(state.brightness * 100)}" data-s="bright" aria-label="Brightness"></label>
       <label class="fx-slider" data-turnrow ${on.tilt ? '' : 'hidden'}><span>Turn</span><input type="range" min="${-F.MAX_ANGLE * 10}" max="${F.MAX_ANGLE * 10}" step="1" value="${Math.round(state.angle * 10)}" data-s="angle" aria-label="Turn"><b data-angle>${fmtAngle(state.angle)}</b></label>
       <div class="fx-row"><button class="pill-btn" data-auto>${icons.sparkles} Auto</button></div>
-      <p class="fx-note">${isNative() ? 'Fixed right here on your phone - nothing is uploaded to fix it.' : 'Fixed right here in your browser - nothing is uploaded to fix it.'} Your original stays exactly as it is: Save copy puts the fixed photo next to it, and it backs up like any photo.</p>`;
+      <p class="fx-note">${isNative() ? 'Fixed right here on your phone - nothing is uploaded to fix it.' : 'Fixed right here in your browser - nothing is uploaded to fix it.'} Your original stays exactly as it is: Save copy ${item.cloud && isNative() ? 'puts the fixed photo on this phone, in Pictures › Photo Hub › Fixed' : 'puts the fixed photo next to it'}, and it backs up like any photo.</p>`;
     paintBA();
   }
   panel.addEventListener('click', (e) => {
@@ -154,12 +196,17 @@ export function openFix(item, opts = {}) {
     if (t) {
       const k = t.dataset.t;
       state.on[k] = !state.on[k];
+      if (k === 'fade' && state.on.fade) { state.on.light = false; state.on.color = false; }   // Faded color does both of those itself
+      if ((k === 'light' || k === 'color') && state.on[k]) state.on.fade = false;
+      if (k === 'fade' && !state.on.fade) state.brightness = 0;
+      if (k === 'dust' && state.on.dust) { lookForDust(); rings = true; }
       if (k === 'tilt' && state.on.tilt && !state.angle) state.angle = state.plan.tilt.guess || 0;   // its best guess; the Turn slider for the rest
       if (k === 'light' && !state.on.light) state.brightness = 0;
       before = false;
       drawPanel(); redraw();
       return;
     }
+    if (e.target.closest('[data-ringsw]')) { rings = !rings; before = false; drawPanel(); redraw(); return; }
     if (e.target.closest('[data-auto]')) { suggested(); before = false; drawPanel(); redraw(); }
   });
   panel.addEventListener('input', (e) => {
@@ -168,7 +215,7 @@ export function openFix(item, opts = {}) {
     if (!s) return;
     if (s.dataset.s === 'bright') {
       state.brightness = Number(s.value) / 100;
-      if (!state.on.light && state.brightness) {   // the slider is part of Light & contrast
+      if (!state.on.light && !state.on.fade && state.brightness) {   // the slider is part of Light & contrast
         state.on.light = true;
         const c = panel.querySelector('[data-t="light"]');
         if (c) { c.classList.add('on'); c.setAttribute('aria-pressed', 'true'); c.querySelector('.fx-box').innerHTML = icons.check; }
@@ -190,7 +237,7 @@ export function openFix(item, opts = {}) {
     if (!state || saving || done) return;
     const s = F.settingsFor(state);
     if (F.changesNothing(s)) return;
-    saving = true;
+    saving = true; rings = false; paintRings(0);
     saveBtn.disabled = true;
     saveBtn.textContent = 'Saving...';
     panel.classList.add('busy');
@@ -221,6 +268,7 @@ export function openFix(item, opts = {}) {
     saveBtn.hidden = true;
     panel.classList.remove('busy');
     const where = !isNative() ? 'It is added to your photos here.'
+      : item.cloud ? `It is on this phone now, in ${esc(String(r.folder || '').replace(/\/$/, '').split('/').join(' › '))}.`
       : r.sameFolder ? 'It is next to the original.'
       : `Android does not let apps add photos to the original's folder, so it is in ${esc(String(r.folder || '').replace(/\/$/, '').split('/').join(' › '))}.`;
     panel.innerHTML = `<div class="fx-done">

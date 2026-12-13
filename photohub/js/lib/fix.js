@@ -4,6 +4,8 @@
 // Pure math, no screen (screens/fix.js shows it, native/photo-fix.js saves it):
 //   analyze(img)          -> what the photo needs: light & contrast (black / white points + midtone), a color cast (white balance),
 //                            a tilt to straighten. Each part says whether it is worth doing (needed) and in plain words what it does.
+//   0.22.0 (Scott 12/12) also for old or damaged pictures (lib/repair.js): faded color, grain, a stronger sharpen for a soft picture, and
+//   dust and small scratches; repairAll(img, s) runs all the steps in one order, the same one as the phone's PhotoFixPlugin.saveAt.
 //   makeLuts(plan)        -> three 256-step tables (red, green, blue) that do the light + color fix in one look-up per pixel. The phone
 //                            app's FixCore.java runs THESE SAME TABLES at full size, so the saved copy matches the preview.
 //   applyLuts / sharpen   -> the same steps FixCore.lutRow / sharpenRow run (tables first, then a light 3 x 3 sharpen)
@@ -13,10 +15,13 @@
 // Only whole-picture changes: brightness, contrast, color balance, turning, sharpness. Nothing is added, removed, moved or retouched -
 // faces and the people in a photo are never changed. img = { data: RGBA bytes, width, height } (an ImageData or the same shape).
 
+import * as R from './repair.js';
+
 export const PREVIEW_MAX = 1280;        // longest side of the picture the fixes are worked out on (and shown)
 export const MAX_ANGLE = 10;            // the Turn slider: -10 .. +10 degrees
 export const MAX_AUTO_ANGLE = 6;        // Auto only offers small tilts it is sure about
 export const SHARPEN = 0.6;             // how strong the Sharpen switch is (FixCore.MAX_SHARPEN caps what the phone accepts)
+export const SOFT = { amount: 1, reach: 2 };   // 0.22.0 Sharpen on a soft picture: stronger, and over a box twice as wide
 export const WEB_MAX_PIXELS = 16000000; // web version: a bigger photo is saved at 16 MP (phone browsers cannot hold bigger pictures)
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -131,6 +136,7 @@ export function analyze(img) {
     light: { needed: lightNeeded, lo, hi, gamma, moved, words: lightNeeded ? lightWords : '' },
     color: { needed: colorNeeded, gains, words: castWords },
     tilt,
+    ...R.look(img),   // 0.22.0 fade, grain, soft
   };
 }
 
@@ -247,12 +253,12 @@ export function detectTilt(img) {
  * The three tables. plan = { light: { lo, hi, gamma } | null, gains: [r, g, b] | null, brightness: -1 .. 1 } -> [Uint8Array(256) x 3]
  * Order per channel: white balance gain, then the black / white points, then the midtone (gamma, moved by the Brightness slider).
  */
-export function makeLuts({ light = null, gains = null, brightness = 0 } = {}) {
+export function makeLuts({ light = null, gains = null, brightness = 0, chan = null } = {}) {
   const out = [new Uint8Array(256), new Uint8Array(256), new Uint8Array(256)];
-  const lo = light ? light.lo : 0, hi = light && light.hi > light.lo ? light.hi : 255;
+  const lo1 = light ? light.lo : 0, hi1 = light && light.hi > light.lo ? light.hi : 255;
   const gam = (light ? light.gamma || 1 : 1) * Math.pow(2, -clamp(Number(brightness) || 0, -1, 1) * 0.8);
   for (let c = 0; c < 3; c++) {
-    const gain = gains ? gains[c] : 1;
+    const gain = gains ? gains[c] : 1, lo = chan ? chan[c].lo : lo1, hi = chan ? chan[c].hi : hi1;   // chan: a faded picture, each color its own black and white
     for (let v = 0; v < 256; v++) {
       let x = (v * gain - lo) / (hi - lo);
       x = x <= 0 ? 0 : x >= 1 ? 1 : x;
@@ -355,11 +361,30 @@ export function isFixedCopy(name) { return /_fixed(?: \(\d+\))?\.jpe?g$/i.test(S
 /** Everything the screen can switch, turned into what gets saved. state = { plan, on: { light, color, tilt, sharpen }, brightness, angle } */
 export function settingsFor(state) {
   const { plan, on, brightness = 0, angle = 0 } = state;
-  const luts = makeLuts({ light: on.light ? plan.light : null, gains: on.color ? plan.color.gains : null, brightness: on.light ? brightness : 0 });
-  return { luts, angle: on.tilt ? clamp(Math.round((Number(angle) || 0) * 10) / 10, -MAX_ANGLE, MAX_ANGLE) : 0, sharpen: on.sharpen ? SHARPEN : 0 };
+  const fade = on.fade && plan.fade ? plan.fade : null, soft = on.sharpen && plan.soft && plan.soft.needed;   // Faded color does the light and the color itself
+  const luts = makeLuts(fade ? { chan: fade.chan, brightness } : { light: on.light ? plan.light : null, gains: on.color ? plan.color.gains : null, brightness: on.light ? brightness : 0 });
+  return { luts, angle: on.tilt ? clamp(Math.round((Number(angle) || 0) * 10) / 10, -MAX_ANGLE, MAX_ANGLE) : 0,
+    sharpen: on.sharpen ? (soft ? SOFT.amount : SHARPEN) : 0, reach: soft ? SOFT.reach : 1, sat: fade ? fade.sat : 1, grain: !!on.grain && !!plan.grain && plan.grain.noise > 0, noise: on.grain && plan.grain ? Math.min(R.MAX_NOISE, plan.grain.noise) : 0,
+    spots: on.dust && state.spots ? state.spots.filter((x) => !x.keep).flatMap((x) => x.boxes || [x.box]) : [] };
 }
 /** true when the settings would save a copy that is the same as the original. */
-export function changesNothing(s) { return isIdentity(s.luts) && !s.angle && !s.sharpen; }
+export function changesNothing(s) { return isIdentity(s.luts) && !s.angle && !s.sharpen && !(s.sat > 1) && !s.grain && !(s.spots && s.spots.length); }
+
+/** Every step but the turn, in place, on the small copy or the full photo. small = { width, height } of the copy the person judged it on.
+ *  first = only the slow steps that don't depend on light and color (dust, grain); second = the rest. = PhotoFixPlugin.saveAt */
+export function repairAll(img, s, small, { first = true, second = true } = {}) {
+  const k = sharpenRadius(Math.max(img.width, img.height), Math.max(small.width, small.height));
+  if (first) {
+    if (s.spots && s.spots.length) R.fillSpots(img, small.width, small.height, s.spots);
+    if (s.grain) R.denoiseBig(img, Math.min(R.MAX_NOISE, Math.max(Number(s.noise) || 0, R.noiseOf(R.grey(img), img.width, img.height))), 1, Math.min(16, 2 * k));
+  }
+  if (second) {
+    if (!isIdentity(s.luts)) applyLuts(img, s.luts);
+    if (s.sat > 1) R.saturate(img, s.sat);
+    if (s.sharpen) sharpen(img, s.sharpen, Math.min(16, (s.reach || 1) * k));
+  }
+  return img;
+}
 
 // ---------- web version: keep the original's EXIF in the fixed JPEG ----------
 

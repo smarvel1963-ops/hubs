@@ -14,6 +14,10 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.22.0': ['Fix does more for old photos: faded color, grain, soft pictures, and dust and small scratches - you see a ring around each spot and can keep the ones that belong there.',
+    'Fix works on photos that are only in your cloud backup. The fixed copy is saved on your phone.',
+    'Phone app: Fix a video. Light, color, turn and straighten, up to 10 minutes of video, saved as a new copy. If the end of a recording is missing, Photo Hub can save the part that is there.',
+    'Your originals are never changed, and faces are never redrawn.'],
   '0.21.0': ['Phone app: Papers & Files, in the Organizer. Pick the folder where your papers are. Photo Hub reads them on your phone and suggests a folder for each one - receipts, bills, medical, car, home, manuals - and says why.',
     'Nothing moves until you tap OK, and Undo puts it back. Photo Hub sees only the folder you pick, reads it on your phone and deletes nothing.',
     'Looking for one? While papers are still to sort, find one by a word that is in it.'],
