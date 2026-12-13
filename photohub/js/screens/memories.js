@@ -5,7 +5,8 @@
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
-import { canRead, listMedia, thumbnailUrl } from '../native/media-library.js';
+import { canRead, thumbnailUrl } from '../native/media-library.js';
+import * as library from '../lib/library.js';   // 0.19.0 cloud photos too: the older years are often only there
 import { openViewer } from './photos.js';
 import { holdToSend } from './sendto.js';
 
@@ -13,8 +14,7 @@ const DAY = 86400000;
 
 /** -> [{ years, exact, label, items }] newest year first. Exact-day matches first; else within 3 days of today in earlier years. */
 export async function onThisDay(now = new Date()) {
-  const r = await listMedia({ type: 'all', limit: 5000, offset: 0 });
-  const items = r.items || [];
+  const items = (await library.load()).list.filter((it) => it.date > 0);
   const groups = new Map();
   for (const it of items) {
     const d = new Date(it.date);

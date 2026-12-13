@@ -20,6 +20,8 @@ import * as mine from './mine.js';
 import * as cleanup from '../native/cleanup.js';
 import * as F from './folders.js';
 import { formatCount } from './timeline.js';
+import * as marks from './backup-marks.js';
+import * as cloudList from './cloud-list.js';
 
 const SHA = /^[0-9a-f]{64}$/;
 const onPhone = (i) => !!i && !i.cloud && !i.web;
@@ -31,12 +33,35 @@ export function askDelete(items, { folder = null } = {}) {
   if (!items.length) return Promise.resolve(null);
   const phone = items.filter(onPhone), web = items.filter((i) => i.web);
   const signedIn = account.available() && !!account.current();
-  const shas = signedIn ? [...new Set(items.map((i) => shaOf(i)).filter((s) => SHA.test(s || '')))] : [];
+  const own = new Map();   // a cloud copy's SHA-256 -> the phone photo it is of
+  const shas = signedIn ? [...new Set(items.map((i) => { const s = shaOf(i); if (onPhone(i) && s) own.set(s, String(i.id)); return s; }).filter((s) => SHA.test(s || '')))] : [];
   const n = items.length, one = n === 1;
+  // 0.19.0 (review 12/12): the cloud's photos are in the same list now, so a copy that would pop up after the delete is named here. The copy
+  // the hourly backup sent goes too (the app's own backup may not know it yet), and so does a version from before the photo was edited. A
+  // file that only looks the same (name and size) never does.
+  const older = [], twins = [];
+  if (signedIn && phone.length) {
+    const ids = new Map(phone.map((i) => [String(i.id), i])), up = new Set(own.values());
+    for (const [id, ver, sha] of marks.rows()) {
+      const it = ids.get(String(id));
+      if (!it || own.has(sha) || !SHA.test(sha)) continue;
+      const there = cloudList.ready() ? cloudList.find(sha) : null, same = Math.round((Number(it.dateModified) || 0) / 1000) === ver;
+      if (cloudList.ready() && !there) continue;
+      // an earlier version only when the cloud's list says it has this photo's name: Android may give an old number to another photo one day
+      if (!same && !(there && String(there.name || '').toLowerCase() === String(it.name || '').toLowerCase())) continue;
+      up.add(String(id)); own.set(sha, String(id)); shas.push(sha);
+      if (!same) older.push(sha);
+    }
+    const alike = new Set(phone.filter((i) => !up.has(String(i.id)) && i.size > 0 && i.name).map((i) => `${i.size}|${i.name}`));
+    if (alike.size) for (const c of cloudList.peek()) if (alike.has(`${c.size}|${c.name}`) && !shas.includes(c.sha256)) twins.push(c);
+  }
+  const current = shas.length - older.length;
   const list = [
     phone.length ? (cleanup.available() ? `On this phone ${one ? 'it goes' : `${formatCount(phone.length)} go`} to the trash. Android asks you first, and Clean Up › Recently cleaned brings ${one ? 'it' : 'them'} back for 30 days.`
       : 'This copy of Photo Hub can\'t take photos off the phone yet - update Photo Hub from Google Play.') : '',
-    shas.length ? `${one ? 'Its cloud backup copy is' : `${formatCount(shas.length)} cloud backup ${shas.length === 1 ? 'copy is' : 'copies are'}`} removed too - kept 30 days, then gone for good.` : '',
+    current ? `${one ? 'Its cloud backup copy is' : `${formatCount(current)} cloud backup ${current === 1 ? 'copy is' : 'copies are'}`} removed too - kept 30 days, then gone for good.` : '',
+    older.length ? `${older.length === 1 ? 'An earlier version (from before it was edited) is' : `${formatCount(older.length)} earlier versions (from before they were edited) are`} in your cloud too, and ${older.length === 1 ? 'goes' : 'go'} with ${one ? 'it' : 'them'}.` : '',
+    twins.length ? `${twins.length === 1 ? 'A copy' : `${formatCount(twins.length)} copies`} with the same name and size, sent from another device, ${twins.length === 1 ? 'stays' : 'stay'} in your cloud. You can delete ${twins.length === 1 ? 'it' : 'them'} after this.` : '',
     `${one ? 'It leaves' : 'They leave'} your albums${folder ? ` and "${folder.p.split('/').pop()}"` : ''}.`,
     web.length ? `${one ? 'A photo' : 'Photos'} picked from this computer stay on the computer.` : '',
   ].filter(Boolean);
@@ -46,7 +71,7 @@ export function askDelete(items, { folder = null } = {}) {
   return new Promise((done) => {
     openSheet({ icon: 'trash', title: one ? 'Delete this photo?' : `Delete ${formatCount(n)} photos?`, list,
       actions: blocked ? [{ label: 'OK', primary: true, onClick: () => done(null) }]
-        : [{ label: phoneOnly ? (one ? 'Delete everywhere' : `Delete ${formatCount(n)} everywhere`) : (one ? 'Delete' : `Delete ${formatCount(n)}`), primary: true, onClick: async () => done(await run(items, phone, shas, folder)) },
+        : [{ label: phoneOnly ? (one ? 'Delete everywhere' : `Delete ${formatCount(n)} everywhere`) : (one ? 'Delete' : `Delete ${formatCount(n)}`), primary: true, onClick: async () => done(await run(items, phone, shas, folder, own)) },
           ...(phoneOnly ? [{ label: one ? 'Phone only - keep it in the cloud' : `Phone only - keep ${phone.length === 1 ? 'it' : 'them'} in the cloud`, onClick: async () => done(await runPhoneOnly(phone)) }] : []),
           { label: 'Keep', onClick: () => done(null) }] });
     // a tap outside the sheet keeps the photos (openSheet just closes): resolve null when the sheet goes away without an answer
@@ -55,7 +80,7 @@ export function askDelete(items, { folder = null } = {}) {
   });
 }
 
-async function run(items, phone, shas, folder) {
+async function run(items, phone, shas, folder, own) {
   try {
     let kept = 0;
     if (phone.length) {
@@ -69,8 +94,8 @@ async function run(items, phone, shas, folder) {
       if (moved < phone.length) {   // told No part-way: only the photos that left the phone go on (cloud copy, albums); the rest keep everything
         const goneNow = phone.slice(0, moved);
         kept = items.length - goneNow.length;
-        const goShas = new Set(goneNow.map((i) => shaOf(i)));
-        items = goneNow; shas = shas.filter((s) => goShas.has(s)); phone = goneNow;
+        const went = new Set(goneNow.map((i) => String(i.id)));
+        items = goneNow; shas = shas.filter((s) => went.has(own.get(s))); phone = goneNow;
       }
     }
     let cloud = 0;

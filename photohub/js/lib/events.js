@@ -3,7 +3,7 @@
 // photos and videos (a birthday, a game, a party, a wedding). Found from each photo's own date taken - no AI, no faces, nothing sent
 // anywhere. Named by the day ("Sat, Jun 14, 2025"); the newest first.
 
-import { listMedia } from '../native/media-library.js';
+import * as library from './library.js';   // 0.19.0 the phone's photos and the ones only in the cloud, each once
 
 export const MIN_PHOTOS = 20;
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -18,17 +18,11 @@ let cache = null, cacheAt = 0;
 export async function list({ fresh = false } = {}) {
   if (!fresh && cache && Date.now() - cacheAt < 60000) return cache;
   const by = new Map();
-  for (let off = 0, i = 0; i < 400; i++) {
-    const r = await listMedia({ type: 'all', offset: off, limit: 500 });
-    const got = r.items || [];
-    for (const it of got) {
-      if (!it.date) continue;
-      const k = dayKey(new Date(it.date));
-      if (!by.has(k)) by.set(k, []);
-      by.get(k).push(it);
-    }
-    off += got.length;
-    if (!r.hasMore || !got.length) break;
+  for (const it of (await library.load({ fresh })).list) {
+    if (!it.date) continue;
+    const k = dayKey(new Date(it.date));
+    if (!by.has(k)) by.set(k, []);
+    by.get(k).push(it);
   }
   const out = [];
   for (const [k, items] of by) {

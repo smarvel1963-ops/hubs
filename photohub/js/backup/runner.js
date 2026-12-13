@@ -26,6 +26,7 @@ import { loadSettings } from '../lib/settings.js';
 import * as albumSync from '../lib/album-sync.js';
 import * as placeSync from '../lib/place-sync.js';   // 11/25 Trips from the cloud
 import * as places from '../lib/places.js';
+import * as cloudList from '../lib/cloud-list.js';   // 0.19.0 the one kept list of your cloud photos
 import { sigOf } from '../lib/mine.js';
 import * as smallBackup from './small-backup.js';   // 0.18.0 a small copy next to every new backup
 import { back as thumbBack } from '../lib/cloud-images.js';
@@ -252,7 +253,7 @@ async function pass() {
     if (!rep.attempted) break;
   }
   smallBackup.again((id) => byId.get(id));   // 0.18.0 small copies that did not make it earlier
-  await target.ready().then((me) => { st.me = me; }).catch(() => null);
+  await target.ready().then((me) => { st.me = me; if (me && !me.partial) cloudList.expect(me.photos); }).catch(() => null);   // 0.19.0 one library: a different count = a fresh list
   st.lastDone = Date.now();
   phase('done');
 }

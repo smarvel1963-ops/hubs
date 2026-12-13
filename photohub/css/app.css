@@ -151,6 +151,7 @@ h1, h2, h3 { margin: 0; }
 .pill-btn svg { width: 16px; height: 16px; }
 
 /* ---------- lists / rows ---------- */
+.row[hidden] { display: none; }
 .row {
   display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px; border-radius: 14px;
   background: rgba(255, 255, 255, 0.04); border: 1px solid var(--line); margin-top: 10px;
@@ -208,6 +209,7 @@ h1, h2, h3 { margin: 0; }
 .day { display: flex; justify-content: space-between; align-items: baseline; font-size: 16px; font-weight: 800; margin: 16px 2px 8px; }
 .day span { font-size: 12px; font-weight: 500; color: var(--muted); }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+.grid + .grid { margin-top: 3px; }   /* 0.19.0 a long day is several blocks (screens/photos.js) */
 .cell { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: #16285c; }
 .cell img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.2s; }
 .cell img.ready { opacity: 1; }
@@ -410,6 +412,7 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .send-menu .sm-in { color: #16a34a; display: inline-flex; }
 .send-menu .sm-sep { height: 1px; margin: 4px 8px; background: var(--line, rgba(0, 0, 0, 0.1)); }
 /* 11/25 TO SORT (screens/sort.js): a group header = day, town, how many, Send all */
+.sort .sort-g { content-visibility: auto; contain-intrinsic-size: auto 170px; }   /* 0.19.0 groups far down are laid out when they come near */
 .sort .sort-h { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .sort .sort-t { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .sort .sort-t i { font-style: normal; font-size: 12.5px; color: var(--muted, #6b7799); display: inline-flex; align-items: center; gap: 4px; }

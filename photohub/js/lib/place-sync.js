@@ -10,12 +10,14 @@
 import * as account from './account.js';
 import { cloudCall } from '../backup/cloud-target.js';
 import * as places from './places.js';
+import * as cloudList from './cloud-list.js';   // 0.19.0 the one kept list of your cloud photos
 
 let lookups = { shaForKey: () => null, itemsForSha: () => [] };
 export function setLookups(l) { lookups = { ...lookups, ...l }; }
 
 const BATCH = 2000, KEEP_MS = 10 * 60 * 1000;
 let cache = null;   // { at, uid, list }
+const towns = new Map();   // spot -> { p, l }
 const signedIn = async () => { try { await account.init(); } catch (e) { /* no sign-in on this build */ } return account.available() && !!account.current(); };
 
 /** Sends the places the cloud does not have yet. -> how many were sent. */
@@ -43,38 +45,23 @@ export function soon(ms = 3000) {
 /** push() now and wait (Trips calls this before it lists). */
 export async function pushNow() { try { await (busy || push()); } catch (e) { /* offline: Trips still shows what it has */ } }
 
-async function allCloudPhotos() {
-  const out = [];
-  let cursor = '';
-  for (let i = 0; i < 500; i++) {
-    const j = await cloudCall(account, '/v1/photos' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
-    out.push(...(j.items || []));
-    if (!j.next) break;
-    cursor = j.next;
-  }
-  return out;
-}
-
 /** Cloud photos with a place that are not here: [{ item, ll, p, l }] - kept 10 minutes. [] when signed out or offline. */
 export async function cloudLocated() {
   if (!(await signedIn())) return [];
   const uid = account.current().uid;
   if (cache && cache.uid === uid && Date.now() - cache.at < KEEP_MS) return cache.list;
-  const [pl, photos] = await Promise.all([cloudCall(account, '/v1/places'), allCloudPhotos()]);
+  const [pl, photos] = await Promise.all([cloudCall(account, '/v1/places'), cloudList.full()]);
   const where = (pl && pl.places) || {};
-  const list = [];
+  const list = [], mine = [];
   for (const ph of photos) {
     const ll = where[ph.sha256];
     if (!ll) continue;
     if ((lookups.itemsForSha(ph.sha256) || []).length) continue;   // on this phone: Places already has it
-    const t = await places.townFor(ll);
-    if (!t) continue;
-    list.push({
-      item: { id: 'c:' + ph.sha256, cloud: true, sha256: ph.sha256, type: /^video\//.test(ph.type || '') ? 'video' : 'image', mime: ph.type || '',
-        name: ph.name || '', date: Number(ph.date) || Number(ph.uploaded) || 0, dateModified: 0, size: ph.size || 0, favorite: false, bucketId: 'cloud', bucketName: 'In the cloud' },
-      ll, p: t.p, l: t.l,
-    });
+    mine.push([ph, ll, `${ll[0]},${ll[1]}`]);
   }
+  // 0.19.0 the cloud has places rounded to a kilometer, so thousands of photos share a spot: each spot's town is looked up once
+  for (const [, ll, at] of mine) if (!towns.has(at)) { const t = await places.townFor(ll); if (t) towns.set(at, t); }
+  for (const [ph, ll, at] of mine) { const t = towns.get(at); if (t) list.push({ item: ph, ll, p: t.p, l: t.l }); }
   cache = { at: Date.now(), uid, list };
   return list;
 }

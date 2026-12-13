@@ -14,6 +14,11 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.19.0': ['One library: the photos on this phone and the ones that are only in your cloud now show together - in All Photos, by date, in search and in Unsorted Photos - each photo once.',
+    'Search with a plain sentence: "pictures of Dad from 2015", "Christmas photos from the last five years", "videos from our last vacation". Photo Hub shows what it understood as small buttons - tap one to take it off.',
+    'Search inside these: narrow down what you found with another sentence.',
+    'Phone app: search, Pets and People can now find photos that are only in your cloud. Your phone reads them by itself from small copies, only while it charges on Wi-Fi. The switch is on the Cloud page.',
+    'Big libraries open and scroll much faster.'],
   '0.18.0': ['Cloud photos show up much faster: Photo Hub now loads a small copy for your albums and folders, and the full photo when you open it. The small ones stay on your phone, so next time they are there right away.',
     'Photos and videos you back up from now on get their small copy on their own - videos from your cloud show a picture too.',
     'New under More: How Photo Hub works (a short tour), Help, Send feedback, and Share this app.',

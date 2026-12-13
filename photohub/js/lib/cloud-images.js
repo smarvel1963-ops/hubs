@@ -135,11 +135,12 @@ async function send(sha, blob, stop) {
 }
 
 /** A photo was backed up (again): it may have a small copy. */
-export function back(sha) { gone.delete(sha); nothing.delete(sha); }
+export function back(sha) { gone.delete(sha); nothing.delete(sha); tellLost([sha], true); }
 /** These photos were deleted: their small copies go from this phone and none is sent any more. Call it before the cloud delete. */
 export async function forget(shas) {
   const l = [].concat(shas || []).filter(Boolean);
   for (const s of l) { gone.add(s); const u = urls.get(s); if (u) { URL.revokeObjectURL(u); urls.delete(s); } }
+  if (l.length) tellLost(l);
   const going = l.flatMap((s) => [...(onItsWay.get(s) || [])]);
   if (going.length) {
     await Promise.race([Promise.all(going.map((x) => x.p)), new Promise((ok) => setTimeout(ok, DELETE_WAIT_MS))]).catch(() => null);
@@ -232,7 +233,12 @@ async function smallFrom(job, blob) {
 }
 
 /** The cloud does not have this photo any more (deleted on another phone): nothing to ask for again, and the kept small copy goes. */
-function lost(sha) { nothing.add(sha); const u = urls.get(sha); urls.delete(sha); if (u) setTimeout(() => URL.revokeObjectURL(u), 5000); store.drop([sha]); }
+const lostTo = new Set();
+/** 0.19.0 fn([sha256], back) when a photo is gone from the cloud: deleted here, or the cloud answered that it is not there (lib/library.js).
+ *  back = true: it is there after all (the delete did not go through). */
+export function forgottenByCloud(fn) { lostTo.add(fn); }
+function tellLost(shas, isBack = false) { for (const fn of lostTo) { try { fn(shas, isBack); } catch (e) { /* never in the way */ } } }
+function lost(sha) { tellLost([sha]); nothing.add(sha); const u = urls.get(sha); urls.delete(sha); if (u) setTimeout(() => URL.revokeObjectURL(u), 5000); store.drop([sha]); }
 
 /** The address when the picture is ready in memory right now, else ''. */
 export function readyThumb(item) { return (item && item.cloud && urls.get(item.sha256)) || ''; }

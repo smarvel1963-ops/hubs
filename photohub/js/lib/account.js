@@ -108,7 +108,11 @@ export async function signIn() {
   }
 }
 
+const leaving = new Set();
+/** 0.19.0: fn() runs when the person signs out themself (not when a sign-in ran out): what belongs to that account is erased there. */
+export function onSignOut(fn) { leaving.add(fn); return () => leaving.delete(fn); }
 export async function signOut() {
+  for (const fn of leaving) { try { await fn(); } catch (e) { /* signing out goes on */ } }
   const f = fake();
   if (f) { f.user = null; set(null); return; }
   if (isNative()) { if (nativeAvailable()) await plug().signOut().catch(() => null); set(null); return; }

@@ -88,10 +88,10 @@ function db() {
 async function loadAll() {
   const d = await db();
   return new Promise((ok, no) => {
-    const out = new Map();
-    const q = d.transaction(STORE).objectStore(STORE).openCursor();
-    q.onsuccess = () => { const c = q.result; if (!c) return ok(out); out.set(String(c.key), c.value); c.continue(); };
-    q.onerror = () => no(q.error);
+    // 0.19.0 in one go (one record at a time took seconds for a big library)
+    const s = d.transaction(STORE).objectStore(STORE), k = s.getAllKeys(), v = s.getAll();
+    v.onsuccess = () => { const keys = k.result, vals = v.result, out = new Map(); for (let i = 0; i < keys.length; i++) out.set(String(keys[i]), vals[i]); ok(out); };
+    v.onerror = k.onerror = () => no(v.error || k.error);
   });
 }
 async function putMany(entries, removeKeys = []) {

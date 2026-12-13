@@ -6,7 +6,7 @@
 const MARGIN = 600;   // px above and below the screen that count as near
 
 /** ask(item, { rank }) -> Promise of an address ('' = none, null = dropped); paint(cell, url) puts it in the cell.
- *  -> { watch(cell, item), reset(), stop() } */
+ *  -> { watch(cell, item), drop(cell), reset(), stop() } */
 export function lazyThumbs({ ask, paint, margin = MARGIN }) {
   let cells = new Map(), near = new Set(), busy = new Set(), alive = true;
   const rankFor = (cell) => () => {
@@ -32,6 +32,7 @@ export function lazyThumbs({ ask, paint, margin = MARGIN }) {
   const reset = () => { io.disconnect(); cells = new Map(); near = new Set(); busy = new Set(); };
   return {
     watch(cell, item) { if (!cell || !alive) return; cells.set(cell, item); io.observe(cell); },
+    drop(cell) { if (cells.delete(cell)) io.unobserve(cell); near.delete(cell); },   // 0.19.0 a cell that is taken away
     reset,
     stop() { alive = false; reset(); },
   };

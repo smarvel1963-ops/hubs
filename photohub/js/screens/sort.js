@@ -22,6 +22,8 @@ import { sendMenu, holdToSend } from './sendto.js';
 import { suggestAll } from '../lib/suggest.js';
 import { ensureAlbum, addManyToAlbum, isHomeFolder, albumName } from '../lib/mine.js';
 import { noteSend } from '../lib/send-use.js';
+import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.19.0 only the pictures near the screen are asked for
+import * as library from '../lib/library.js';
 
 const MODES = {
   inbox: {
@@ -31,7 +33,7 @@ const MODES = {
   },
   sort: {
     title: 'Unsorted Photos', icon: 'inbox', load: () => sorting.untouchedItems(), keep: (it) => sorting.untouched(it),
-    note: 'Photos left in the Inbox for more than a week, by day and place. Hold a photo - or tap <b>Send all</b> - to put it in Family, Personal Info, Cool Stuff or any album. Nothing is moved or deleted on your phone.',
+    note: 'Photos left in the Inbox for more than a week, by day and place. Hold a photo - or tap <b>Send all</b> - to put it in Family, Personal Info, Cool Stuff or any album. Photos that are only in your cloud backup are here too (&#9729;). Nothing is moved or deleted on your phone.',
     empty: `<b>All sorted</b>Every photo older than a week is in an album or folder, hearted or tagged.`,
   },
 };
@@ -51,7 +53,10 @@ export function screen(mode) {
     const tu = root.querySelector('#toUnsorted');
     if (tu) tu.addEventListener('click', () => ctx.go('#sort'));
     const box = root.querySelector('#sortList');
-    if (!canRead(ctx.access)) {
+    // 0.19.0 the cloud's photos can be sorted without photo access too
+    const cloudToo = mode === 'sort' && !canRead(ctx.access) && (await library.load().catch(() => ({ list: [] }))).list.length > 0;
+    if (!alive) return null;
+    if (!canRead(ctx.access) && !cloudToo) {
       box.innerHTML = `<div class="empty"><div class="ico">${icons.inbox}</div><b>Your photos show up here</b>${ctx.access.web ? 'Pick photos from your phone to try it.' : 'Allow photo access to see them.'}
         ${ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${ctx.access.web ? 'Pick photos' : 'Allow photo access'}</button>`}</div>`;
       const ask = root.querySelector('#ask');
@@ -60,7 +65,7 @@ export function screen(mode) {
     }
     if (mode === 'inbox') sorting.count().then((c) => { const n = root.querySelector('#unsortedN'); if (alive && n) n.textContent = c.n ? `${formatCount(c.n)}${c.more ? '+' : ''} photos left unsorted after a week` : 'Nothing left unsorted'; }).catch(() => {});
 
-    const { items, more } = await M.load();
+    const { items, more, total } = await M.load();
     if (!alive) return null;
     let gs = await sorting.groups(items);
     if (!alive) return null;
@@ -69,10 +74,13 @@ export function screen(mode) {
     let sugg = new Map();          // group key -> { id, name, why } (lib/suggest.js)
     const notNow = new Set();      // groups whose suggestion was waved off this visit
 
+    const thumbs = lazyThumbs({ ask: thumbnailUrl, paint: (c, url) => { const img = c.querySelector('img'); if (img) { img.src = url; img.classList.add('ready'); } } });
+
     function draw() {
       gs = gs.map((g) => ({ ...g, items: g.items.filter((it) => M.keep(it)) })).filter((g) => g.items.length);
       const all = gs.flatMap((g) => g.items);
-      root.querySelector('#scount').textContent = all.length ? `${formatCount(all.length)}${more ? '+' : ''}` : '';
+      const left = total - items.length + all.length;   // the ones past the newest 3,000 count too; they come up as these get sorted
+      root.querySelector('#scount').textContent = all.length ? `${formatCount(left)}${more ? ` - newest ${formatCount(all.length)} shown` : ''}` : '';
       const warn = root.querySelector('#sortWarn');
       const next = mode === 'inbox' ? sorting.nextLeave(all) : null;
       warn.innerHTML = next ? `<div class="banner inbox-warn">${icons.calHeart}<span style="flex:1">${esc(sorting.leaveText(next, toCloud))}.</span></div>` : '';
@@ -82,15 +90,9 @@ export function screen(mode) {
           <span class="sort-n">${g.items.length} ${g.items.length === 1 ? 'photo' : 'photos'}</span><button class="pill-btn" data-all="${gi}">Send all</button></div>
         ${(() => { const s = notNow.has(keyOf(g)) ? null : sugg.get(keyOf(g)); return s ? `<div class="sugg" data-sg="${gi}">${icons.sparkles}<span class="sugg-t">Suggested: <b>${esc(s.name)}</b><small>${esc(s.why)}</small></span>
           <button class="pill-btn sugg-ok" data-ok="${gi}">OK</button><button class="icon-btn sugg-no" data-no="${gi}" aria-label="Not now">${icons.close}</button></div>` : ''; })()}
-        <div class="grid">${g.items.map((it, i) => `<button class="cell" data-g="${gi}" data-i="${i}"><img alt=""></button>`).join('')}</div></section>`).join('');
-      for (const [gi, g] of gs.entries()) {
-        for (const [i, it] of g.items.entries()) {
-          thumbnailUrl(it).then((url) => {
-            const img = box.querySelector(`[data-g="${gi}"][data-i="${i}"] img`);
-            if (alive && url && img) { img.src = url; img.classList.add('ready'); }
-          }).catch(() => {});
-        }
-      }
+        <div class="grid">${g.items.map((it, i) => `<button class="cell" data-g="${gi}" data-i="${i}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : ''}</button>`).join('')}</div></section>`).join('');
+      thumbs.reset();
+      box.querySelectorAll('.cell').forEach((c) => thumbs.watch(c, gs[+c.dataset.g].items[+c.dataset.i]));
     }
     const after = () => { sorting.forgetCount(); draw(); };
     box.addEventListener('click', (e) => {
@@ -119,7 +121,7 @@ export function screen(mode) {
     holdToSend(box, '.cell', (c) => gs[+c.dataset.g].items[+c.dataset.i], { done: after });
     draw();
     suggestAll(gs.map((g) => ({ key: keyOf(g), items: g.items }))).then((m) => { sugg = m; if (alive && m.size) draw(); }).catch(() => {});
-    return () => { alive = false; document.querySelectorAll('.viewer, .send-back').forEach((x) => x.remove()); };
+    return () => { alive = false; thumbs.stop(); document.querySelectorAll('.viewer, .send-back').forEach((x) => x.remove()); };
   };
 }
 

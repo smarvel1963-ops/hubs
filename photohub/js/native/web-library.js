@@ -80,7 +80,7 @@ export async function rememberedStats() {
 export async function forgetAll() {
   try { await pstore('readwrite', (s) => s.clear()); } catch (e) { /* nothing saved */ }
   for (const m of [thumbs, fulls]) { for (const u of m.values()) if (u) URL.revokeObjectURL(u); m.clear(); }
-  items = []; files.clear(); smallBlobs.clear();
+  items = []; files.clear(); smallBlobs.clear(); changes++;
 }
 // HEARTS + YOUR OWN ALBUMS (Scott 11/22) live in lib/mine.js now - shared with the phone app. Same keys on the phone as before.
 import * as mine from '../lib/mine.js';
@@ -109,6 +109,9 @@ export function toggleHeart(item) {
 
 export const isWeb = true;
 export function count() { return items.length; }
+let changes = 0;
+/** 0.19.0 goes up when photos are picked or forgotten (lib/library.js). */
+export const version = () => changes;
 
 export async function getAccess() {
   await loadRemembered();
@@ -165,6 +168,7 @@ export async function addFiles(list) {
     added.push(items[items.length - 1]);
   }
   items.sort((a, b) => b.date - a.date);
+  changes++;
   if (added.length) rememberNew(added);   // small copies saved in the background
   // 11/22 cloud: tell the backup runner new full-size photos are here (it backs them up when Auto Backup is on)
   try { globalThis.dispatchEvent(new Event('photohub:picked')); } catch (e) { /* no window (tests) */ }
@@ -281,7 +285,7 @@ export function fileFor(id) { return files.get(id) || null; }
 export function removeItem(id) {
   const gone = items.find((i) => i.id === id);
   if (gone) pstore('readwrite', (s) => s.delete(sigOf(gone))).catch(() => {});
-  items = items.filter((i) => i.id !== id);
+  items = items.filter((i) => i.id !== id); changes++;
   files.delete(id);
   for (const m of [thumbs, fulls]) { const u = m.get(id); if (u) URL.revokeObjectURL(u); m.delete(id); }
 }

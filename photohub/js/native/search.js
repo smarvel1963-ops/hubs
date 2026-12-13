@@ -17,6 +17,12 @@ export const available = () => !!plugin();
 
 const NONE = { total: 0, read: 0, running: false, lastRun: 0, textOk: false };
 export async function status() { const p = plugin(); if (!p) return NONE; try { return { ...NONE, ...(await p.status()) }; } catch (e) { return NONE; } }
+/** 0.19.0 the photos that are only in your cloud: { total, read, missing, running, today, cap, off, uid, stamp, settle, lastRun, stop }; null when this
+ *  phone app does not read them (an older one, or the web). lib/cloud-read.js hands the list over. */
+export async function cloudStatus() { const p = plugin(); if (!p) return null; try { const s = await p.cloudStatus(); return s && Number.isFinite(s.total) ? s : null; } catch (e) { return null; } }
+export async function cloudSend(part) { const p = plugin(); return p ? p.cloudList(part) : null; }
+export async function cloudOff(off) { const p = plugin(); if (p) await p.cloudOff({ off: !!off }); things.clear(); cache.clear(); topCache = { at: 0, list: [] }; }
+export async function cloudForget() { const p = plugin(); if (p) { try { await p.cloudForget(); } catch (e) { /* an older phone app has none */ } } things.clear(); cache.clear(); topCache = { at: 0, list: [] }; }
 let started = false;
 /** Ask for a reading run now (once per visit; the rest goes on while the phone charges). */
 export async function start() { const p = plugin(); if (!p || started) return; started = true; try { await p.start(); } catch (e) { started = false; } }
@@ -47,6 +53,34 @@ export async function findEach(words) {
     } catch (e) { return null; }
   }
   return stems.map((s) => (s.length >= 2 && cache.has(s) ? cache.get(s).ids : new Set()));
+}
+
+const things = new Map();   // what was asked -> { at, ids: Set }
+/**
+ * 0.19.0 search with plain sentences: for each thing, the Set of photo ids. A thing = { labels: ['dog', 'cairn terrier'] (the reader's own
+ * labels, whole), not: ['hot dog'], words: ['receipt'] (written in the photo, whole), two: at least two of these words, many: at least this
+ * many words, noScreens: not a screenshot } - the photo fits when a label, a word, the two or the many do. Empty Sets without a reader.
+ */
+export async function findThings(list) {
+  const p = plugin();
+  if (!p) return list.map(() => new Set());
+  const ask = list.map((t) => ({ labels: t.labels || [], not: t.not || [], words: t.words || [], two: t.two || [], many: t.many || 0, noScreens: !!t.noScreens }));
+  const keys = ask.map((t) => JSON.stringify(t)), need = keys.map((k, i) => (things.has(k) && Date.now() - things.get(k).at < 15000 ? -1 : i)).filter((i) => i >= 0);
+  for (let at = 0; at < need.length; at += 12) {
+    const part = need.slice(at, at + 12);
+    let each = null;
+    if (typeof p.findThings === 'function') { try { each = (await p.findThings({ things: part.map((i) => ask[i]) })).each || null; } catch (e) { each = null; } }   // an older phone app has no findThings
+    for (const [n, i] of part.entries()) things.set(keys[i], { at: Date.now(), ids: each ? new Set((each[n] || []).map(String)) : await byWords(ask[i]) });
+  }
+  return keys.map((k) => things.get(k).ids);
+}
+/** The same from an older phone app, which only finds words (a little looser: it can't leave "hot dog" out). */
+async function byWords(t) {
+  const out = new Set();
+  const every = async (phrase) => { const each = await findEach(norm(phrase).split(' ').filter((w) => w.length >= 2)); if (!each || !each.length) return []; return [...each[0]].filter((id) => each.every((s) => s.has(id))); };
+  for (const l of [...t.labels, ...t.words]) for (const id of await every(l)) out.add(id);
+  if (t.two.length) { const n = new Map(); for (const w of t.two) for (const id of await every(w)) n.set(id, (n.get(id) || 0) + 1); for (const [id, c] of n) if (c >= 2) out.add(id); }
+  return out;
 }
 
 /** 12/06 look-alike duplicates from the picture fingerprints read so far -> { groups: [{ ids: [...], d }], compared } (null without a reader). */

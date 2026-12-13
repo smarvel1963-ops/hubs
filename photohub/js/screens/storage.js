@@ -13,6 +13,7 @@
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess, openSheet } from '../ui.js';
+import * as viewed from '../lib/viewed.js';
 import { canRead, getLibrarySummary, listMedia, thumbnailUrl } from '../native/media-library.js';
 import * as vs from '../lib/vault-store.js';
 import { rememberedStats, forgetAll } from '../native/web-library.js';
@@ -20,6 +21,7 @@ import { getNetwork, onNetworkChange, describeNetwork } from '../native/network.
 import { loadSettings, saveSettings } from '../lib/settings.js';
 import { formatBytes, formatCount } from '../lib/timeline.js';
 import * as account from '../lib/account.js';
+import * as cloudRead from '../lib/cloud-read.js';   // 0.19.0
 import * as runner from '../backup/runner.js';
 import { cachedUsage, showPrices, usedBytes } from './plan.js';           // 11/27 Storage & Plan (no prices in the Play app)
 import { warnLevel, GB, sizeText, priceText, bytesText } from '../lib/plans.js';
@@ -128,6 +130,8 @@ export async function render(root, params, ctx) {
       ${toggle('backupEnabled', 'cloudUp', 'Auto Backup', web ? 'Backs up the photos you pick, as soon as you pick them' : runner.hasBackground() ? 'Backs up new photos and videos - in the background too, about every hour' : 'Backs up new photos and videos while Photo Hub is open')}
       ${web ? '' : toggle('wifiOnly', 'wifi', 'Backup over Wi-Fi only', 'Never uses your mobile data')}
       ${toggle('keepFavoritesOnDevice', 'heart', 'Keep favorites on this phone', 'Hearted photos are backed up AND always stay on the phone')}
+      <label class="row" id="cloudReadRow" hidden><span class="ico">${icons.search}</span><span class="txt"><b>Read my cloud photos on this phone</b><span id="cloudReadLine"></span></span>
+        <span class="switch"><input type="checkbox" id="cloudReadOn"><i></i></span></label>
       <div class="row"><span class="ico">${icons.wifi}</span><span class="txt"><b>Right now</b><span id="netLine">${esc(describeNetwork(network))}</span></span></div>
     </section>
     <p class="note">Your backups go to Photo Hub's own cloud storage in the USA (Virginia), in a folder only your sign-in can open. Deleted
@@ -338,7 +342,7 @@ export async function render(root, params, ctx) {
     const line = root.querySelector('#remLine'), btn = root.querySelector('#forget');
     if (!alive || !line) return;
     line.textContent = r.count ? `Remembered on this phone: ${formatCount(r.count)} small ${r.count === 1 ? 'copy' : 'copies'} · ${formatBytes(r.bytes)}. Full size comes back when you pick a photo again.` : 'Photos you pick are remembered here as small copies, so they are waiting next time.';
-    if (r.count) { btn.hidden = false; btn.onclick = async () => { if (!confirm('Forget the photos Photo Hub remembers on this phone? Your hearts, albums, vault and cloud backups stay.')) return; await forgetAll(); ctx.setAccess(await ctx.refreshAccess()); ctx.rerender(); }; }
+    if (r.count) { btn.hidden = false; btn.onclick = async () => { if (!confirm('Forget the photos Photo Hub remembers on this phone? Your hearts, albums, vault and cloud backups stay.')) return; await forgetAll(); await viewed.forget(); ctx.setAccess(await ctx.refreshAccess()); ctx.rerender(); }; }
   }).catch(() => {});
   vs.hasCode().then((h) => { const n = root.querySelector('#vaultLine'); if (alive && n) n.textContent = !h ? 'Set your code' : vs.isOpen() ? 'Open now - Lock is inside' : 'Locked & private'; }).catch(() => {});   // 11/26 once a session
   if (canRead(ctx.access)) listMedia({ type: 'all', favoritesOnly: true, limit: 3, offset: 0 }).then(async (f) => {
@@ -352,6 +356,27 @@ export async function render(root, params, ctx) {
     if (input.dataset.key === 'backupEnabled' || input.dataset.key === 'wifiOnly') runner.kick();
     paint();
   });
+  // 0.19.0 the phone reads photos that are only in the cloud (search, Pets, People): how far it got, and the switch
+  const crRow = root.querySelector('#cloudReadRow'), crOn = root.querySelector('#cloudReadOn');
+  const paintRead = async () => {
+    const st = await cloudRead.status();
+    if (!alive) return;
+    crRow.hidden = !st;
+    if (!st) return;
+    crOn.checked = !st.off;
+    root.querySelector('#cloudReadLine').textContent = (st.off ? 'Off. ' : st.total ? `${formatCount(st.read)} of ${formatCount(st.total)} read. ` : '')
+      + 'So search, Pets and People find photos that are only in your cloud. Read on this phone from small copies, only while it charges on Wi-Fi.';
+  };
+  crOn.addEventListener('change', () => {
+    if (crOn.checked) { cloudRead.turn(true).catch(() => null).then(paintRead); return; }
+    crOn.checked = true;   // it stays on until "Stop and erase"
+    openSheet({
+      icon: 'search', title: 'Stop reading cloud photos?',
+      body: 'What Photo Hub read from the photos that are only in your cloud is erased from this phone: search, Pets and People then cover only the photos on this phone. Your photos stay just as they are.',
+      actions: [{ label: 'Stop and erase', primary: true, onClick: () => cloudRead.turn(false).catch(() => null).then(paintRead) }, { label: 'Keep it on' }],
+    });
+  });
+  paintRead();
   const ask = root.querySelector('#ask');
   if (ask) ask.addEventListener('click', async () => {
     const a = await askForPhotoAccess(ctx.access);
@@ -392,7 +417,7 @@ export async function render(root, params, ctx) {
   loadBg();
   const bgTimer = setInterval(loadBg, 60000);
   const stopStatus = runner.onStatus((st2) => { paint(st2); });
-  const stopAcct = account.onChange(() => paint());
+  const stopAcct = account.onChange(() => { paint(); paintRead(); });
   const stopNet = await onNetworkChange((n) => { network = n; paint(); });
   runner.kick();
   return () => { alive = false; clearInterval(bgTimer); stopStatus(); stopAcct(); stopNet(); };

@@ -105,6 +105,16 @@ export function albumName(id) { const a = albums.find((x) => x.id === id); retur
 const memberBySha = (a, sha) => a.members.find((k) => a.sha[k] === sha);
 const isIn = (a, i) => (i.cloud ? (a.cloud[i.sha256] || 0) > 0 || !!memberBySha(a, i.sha256) : a.members.includes(sigOf(i)));
 export function albumsWith(i) { return albums.filter((a) => isIn(a, i)).map((a) => a.id); }
+/** 0.19.0: fn(item) = true when it is in one of these albums (null = any album) - worked out once, for looking at a whole library. */
+export function inAlbums(ids = null) {
+  const keys = new Set(), shas = new Set();
+  for (const a of albums) {
+    if (ids && !ids.includes(a.id)) continue;
+    for (const m of a.members) { keys.add(m); if (a.sha[m]) shas.add(a.sha[m]); }
+    for (const [sha, t] of Object.entries(a.cloud)) if (t > 0) shas.add(sha);
+  }
+  return (i) => (i.cloud ? shas.has(i.sha256) : keys.has(sigOf(i)));
+}
 export function inAlbum(id, i) { const a = albums.find((x) => x.id === id); return !!a && isIn(a, i); }
 /** Puts the photo in the album or takes it out; returns true when it is now in. */
 export function toggleInAlbum(id, i) {
@@ -210,6 +220,12 @@ export function heartSig(s) { return hearts.has(s); }
 export function keptKeys() { const k = new Set(hearts); for (const a of albums) for (const m of a.members) k.add(m); return [...k]; }
 /** 11/25 Free Up Phone Space: only hearted photos ("Keep on phone") stay - album photos may go once safe in the cloud. */
 export function heartKeys() { return [...hearts]; }
+/** 0.19.0: [[from key, to key]]: the heart goes along when a photo's cloud copy takes over (lib/library.js). */
+export function moveHearts(list) {
+  let n = 0;
+  for (const [from, to] of list) if (hearts.delete(from)) { hearts.add(to); n++; }
+  if (n) save(HEARTS, [...hearts]);
+}
 /** 11/25 ...EXCEPT an album photo whose cloud copy the album does not know yet (album sync has not put its SHA-256 in): it stays on the
  *  phone, so an album can never lose a photo it could not show from the cloud. */
 /** 12/05 Phone only: a phone photo's cloud name, learned right before its phone copy goes - every album holding it then shows the cloud

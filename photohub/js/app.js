@@ -42,11 +42,13 @@ import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
 import * as cloudImages from './lib/cloud-images.js';
+import * as cloudRead from './lib/cloud-read.js';       // 0.19.0 the phone reads cloud-only photos too
+import * as viewed from './lib/viewed.js';
 import * as back from './lib/back.js';                 // 0.18.0 the phone's Back button
 import * as tour from './lib/tour.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.18.0';
+export const APP_VERSION = '0.19.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -197,6 +199,8 @@ async function start() {
   // 11/22 cloud backup: keeps going while Photo Hub is open (Auto Backup on + signed in); picked photos on the web version too
   window.addEventListener('photohub:picked', () => runner.kick());
   runner.start().catch(() => {});
+  viewed.since();            // 0.19.0 "photos I haven't looked at": counting starts the first time this version opens
+  cloudRead.start();
   cloudImages.ready().catch(() => {});   // 0.18.0 small copies kept on this phone belong to whoever is signed in - signed out: wiped
 }
 

@@ -6,6 +6,7 @@
 import * as web from './web-library.js';
 import { cloudThumbUrl } from '../lib/cloud-images.js';
 import * as mine from '../lib/mine.js';
+import { find as cloudFind } from '../lib/cloud-list.js';   // 0.19.0 one library: a photo that is only in the cloud
 import { whereCounts } from '../lib/album-view.js';   // 0.17.0 the Albums page's phone / cloud badges
 
 const cap = () => globalThis.Capacitor;
@@ -137,8 +138,11 @@ export function myAlbums() {
 /** 11/25 Pets: full items for these phone ids (phone app only; up to 500 at a time). */
 export async function getItems(ids) {
   if (!isNative() || !ids || !ids.length) return [];
-  if (typeof lib().getItems !== 'function') return [];
-  try { return (await lib().getItems({ ids: ids.map(String) })).items || []; } catch (e) { return []; }
+  // 0.19.0 one library: "c:<sha>" = a photo that is only in the cloud (the phone read its small copy)
+  const cloud = ids.filter((id) => String(id).startsWith('c:')).map((id) => cloudFind(String(id).slice(2))).filter(Boolean);
+  const here = ids.filter((id) => !String(id).startsWith('c:'));
+  if (!here.length || typeof lib().getItems !== 'function') return cloud;
+  try { const got = (await lib().getItems({ ids: here.map(String) })).items || []; return cloud.length ? got.concat(cloud) : got; } catch (e) { return cloud; }
 }
 
 export function hasFullFile(item) { return item && item.cloud ? false : isNative() ? true : web.hasFile(item); }
@@ -159,6 +163,45 @@ export async function getLibrarySummary() {
 export async function listAlbums() {
   if (!isNative()) return web.listAlbums();
   return lib().listAlbums();
+}
+
+// ---------- 0.19.0 ONE LIBRARY: the phone's whole photo list in a few answers (lib/library.js) ----------
+/** Changes whenever a photo on the phone does (Android's own change counter). '' = this app can't say. */
+export async function libraryStamp() {
+  if (!isNative()) return `web ${web.count()} ${web.version()}`;
+  if (typeof lib().libraryStamp !== 'function') return '';
+  try { return String((await lib().libraryStamp()).stamp || ''); } catch (e) { return ''; }
+}
+/** Every photo and video on the phone, newest first, as the same items listMedia gives. null = this app is older (ask 500 at a time). */
+export async function libraryIndex() {
+  if (!isNative() || typeof lib().libraryIndex !== 'function') return null;
+  const out = [];
+  try {
+    for (let off = 0, i = 0; i < 1000; i++) {
+      const r = await lib().libraryIndex({ offset: off, limit: 5000 });
+      if (!r || typeof r.ids !== 'string') return null;
+      const got = fromColumns(r);
+      for (const it of got) out.push(it);
+      off += got.length;
+      if (!r.hasMore || !got.length) break;
+    }
+  } catch (e) { return null; }
+  return out;
+}
+/** The phone's columns -> items. Numbers come as comma lists, names one per line: far less to send than 100,000 small objects. */
+export function fromColumns(r) {
+  if (!r.ids) return [];
+  const ids = r.ids.split(','), num = (k) => String(r[k] || '').split(','), names = String(r.names || '').split('\n');
+  const t = num('types'), d = num('dates'), k = num('taken'), a = num('added'), m = num('modified'), s = num('sizes'), w = num('widths'), h = num('heights'), o = num('turns'), u = num('lengths'), f = num('favs'), b = num('folders'), q = num('kinds');
+  const buckets = r.buckets || [], mimes = r.mimes || [];
+  return ids.map((id, i) => {
+    const video = t[i] === '1', fav = f[i] === '1', bk = buckets[Number(b[i])] || ['', ''];
+    const it = { id, type: video ? 'video' : 'image', mime: mimes[Number(q[i])] || '', size: Number(s[i]) || 0, width: Number(w[i]) || 0, height: Number(h[i]) || 0, orientation: Number(o[i]) || 0,
+      dateTaken: Number(k[i]) || 0, dateAdded: (Number(a[i]) || 0) * 1000, dateModified: (Number(m[i]) || 0) * 1000, date: Number(d[i]) || 0, name: names[i] || '', bucketId: bk[0], bucketName: bk[1],
+      durationMs: video ? Number(u[i]) || 0 : 0, uri: String(video ? r.videoUri : r.imageUri).replace('{id}', id), androidFav: fav };
+    it.favorite = fav || mine.isHearted(it);
+    return it;
+  });
 }
 
 export async function openAppSettings() {
@@ -236,14 +279,14 @@ export function isWebVersion() { return !isNative(); }
 // 11/24 SHARE (plan step 3, Scott "he will finish photo app"): the phone's own share menu - text, email, Facebook... Phone app: the
 // MediaLibrary plugin hands Android the original photos (nothing copied or sent by Photo Hub). Web version: the browser's share menu with
 // the picked files (only the ones picked this visit - a remembered small copy needs picking again).
-//   -> 'shared' | 'cancel' | 'nofile' (web: pick it again) | 'unsupported' (this browser can't share files) | 'failed'
+//   -> 'shared' | 'cancel' | 'cloud' (only in the cloud) | 'nofile' (web: pick it again) | 'unsupported' (this browser can't share files) | 'failed'
 export function canShare(item) {
   if (!item || item.cloud) return false;
   return isNative() || (web.hasFile(item) && typeof navigator !== 'undefined' && typeof navigator.share === 'function');
 }
 export async function shareItems(items) {
   const list = (items || []).filter((i) => i && !i.cloud);
-  if (!list.length) return 'nofile';
+  if (!list.length) return (items || []).some((i) => i && i.cloud) ? 'cloud' : 'nofile';
   if (isNative()) {
     try { await lib().share({ items: list.map((i) => ({ id: String(i.id), type: i.type })) }); return 'shared'; } catch (e) { return 'failed'; }
   }

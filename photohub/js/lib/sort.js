@@ -10,10 +10,14 @@
 //                 clear them from the phone - Android always asks first, nothing leaves the phone on its own).
 // Grouped by day and town; one tap (hold a photo, or "Send all") puts them in Family, Personal Info, Cool Stuff or any album.
 // Worked out here on the phone (or in the browser for the web version); nothing is sent anywhere.
+// 0.19.0 ONE LIBRARY (Scott 12/12): Unsorted also has the photos that are only in your cloud backup and not in any album, folder, heart or
+// tag (the Inbox stays this phone's new photos). A photo in one of your cloud folders (lib/folder-index.js) counts as sorted.
 
-import { isNative, listMedia } from '../native/media-library.js';
-import * as web from '../native/web-library.js';
-import { isHearted, albumsWith } from './mine.js';
+import * as library from './library.js';
+import * as folderIndex from './folder-index.js';
+import * as placeSync from './place-sync.js';
+import { shaOf } from './album-sync.js';
+import { isHearted, albumsWith, inAlbums } from './mine.js';
 import { tagsOf } from './tags.js';
 import * as places from './places.js';
 import { formatDayLabel } from './timeline.js';
@@ -31,13 +35,14 @@ export const arrived = (i) => Number(i && i.dateAdded) || (i && i.date) || 0;
 
 /** Not put anywhere by you (album / folder / heart / tag). */
 export function unassigned(i) {
-  if (!i || i.cloud || !(i.date > 0)) return false;
-  return !i.favorite && !isHearted(i) && !albumsWith(i).length && !tagsOf(i).length;
+  if (!i || (!i.cloud && !(i.date > 0))) return false;
+  return !i.favorite && !isHearted(i) && !albumsWith(i).length && !tagsOf(i).length && !folderIndex.peek().all.has(shaOf(i) || '');
 }
-/** In the Photo Inbox: unassigned and less than a week old. */
-export function inInbox(i, now = Date.now()) { return unassigned(i) && now - arrived(i) < INBOX_DAYS * DAY; }
-/** In To Sort: unassigned and a week old or more. */
-export function untouched(i, now = Date.now()) { return unassigned(i) && now - arrived(i) >= SORT_AFTER_DAYS * DAY; }
+const isNew = (i, now) => !i.cloud && now - arrived(i) < INBOX_DAYS * DAY;
+/** In the Photo Inbox: unassigned, on this phone and less than a week old. */
+export function inInbox(i, now = Date.now()) { return isNew(i, now) && unassigned(i); }
+/** In To Sort: unassigned and a week old or more (or only in the cloud). */
+export function untouched(i, now = Date.now()) { return !isNew(i, now) && unassigned(i); }
 /** When a photo leaves the Inbox for To Sort. */
 export const leavesOn = (i) => arrived(i) + INBOX_DAYS * DAY;
 /** "Wed, Dec 2" */
@@ -45,32 +50,29 @@ export function shortDay(ms) { const d = new Date(ms); return `${WEEKDAYS[d.getD
 
 const dayKey = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 
-async function scan(want, max) {
-  const now = Date.now(), out = [];
-  if (!isNative()) {
-    const all = (await web.listMedia({ type: 'all', offset: 0, limit: 100000 })).items || [];
-    for (const it of all.slice().sort((a, b) => arrived(b) - arrived(a))) { if (want(it, now)) { out.push(it); if (out.length > max) break; } }
-    return out;
-  }
-  for (let off = 0, page = 0; page < 400 && out.length <= max; page++) {
-    const r = await listMedia({ type: 'all', offset: off, limit: 500 });
-    const got = r.items || [];
-    for (const it of got) if (want(it, now)) out.push(it);
-    off += got.length;
-    if (!r.hasMore || !got.length) break;   // the whole library: the phone lists by date TAKEN, and an old photo can arrive today
+const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), new Promise((ok) => setTimeout(() => ok(null), ms))]);
+/** The whole library once (the same rules as unassigned() above, with the albums and folders worked out one time, not per photo). */
+async function scan(inbox) {
+  const now = Date.now(), { list } = await library.load();
+  if (!inbox) await within(folderIndex.load(), 8000);   // which cloud photos are in a folder (kept on the phone; only changed ones are read)
+  const inAlbum = inAlbums(), folders = folderIndex.peek().all, out = [];
+  for (const i of list) {
+    if (isNew(i, now) !== inbox || (!i.cloud && !(i.date > 0)) || i.favorite || isHearted(i) || inAlbum(i) || tagsOf(i).length) continue;
+    if (folders.size && folders.has(shaOf(i) || '')) continue;
+    out.push(i);
   }
   return out.sort((a, b) => arrived(b) - arrived(a));
 }
 
-/** To Sort, newest first: { items, more } (more = there are more than MAX_SHOWN). */
+/** To Sort, newest first: { items, more, total } (more = there are more than MAX_SHOWN). */
 export async function untouchedItems(max = MAX_SHOWN) {
-  const out = await scan(untouched, max);
-  return { items: out.slice(0, max), more: out.length > max };
+  const out = await scan(false);
+  return { items: out.slice(0, max), more: out.length > max, total: out.length };
 }
-/** The Photo Inbox, newest arrival first: { items, more }. */
+/** The Photo Inbox, newest arrival first: { items, more, total }. */
 export async function inboxItems(max = MAX_SHOWN) {
-  const out = await scan(inInbox, max);
-  return { items: out.slice(0, max), more: out.length > max };
+  const out = await scan(true);
+  return { items: out.slice(0, max), more: out.length > max, total: out.length };
 }
 
 /** The next time photos leave the Inbox: { at, n, total } - the earliest leaving day and how many leave that day (null when empty). */
@@ -91,6 +93,7 @@ export function leaveText(next, toCloud) {
 export async function groups(items) {
   const town = new Map();
   try { for (const x of await places.locatedItems()) town.set(String(x.item.id), x.l); } catch (e) { /* no places yet: by day only */ }
+  if (items.some((i) => i.cloud)) for (const x of (await within(placeSync.cloudLocated(), 4000)) || []) town.set(String(x.item.id), x.l);
   const by = new Map();
   for (const it of items) {
     const place = town.get(String(it.id)) || '';
@@ -111,8 +114,8 @@ async function cached(key, fn) {
   cache[key] = { at: Date.now(), v };
   return v;
 }
-/** How many wait in To Sort (Home / the Inbox link) - counted at most once a minute. -> { n, more } */
-export function count() { return cached('sort', async () => { const r = await untouchedItems(); return { n: r.items.length, more: r.more }; }); }
+/** How many wait in To Sort (Home / the Inbox link) - counted at most once a minute. -> { n, more } (0.19.0: n is all of them) */
+export function count() { return cached('sort', async () => ({ n: (await untouchedItems(0)).total, more: false })); }
 /** The Photo Inbox for Home: { n, more, next } - counted at most once a minute. */
-export function inboxCount() { return cached('inbox', async () => { const r = await inboxItems(); return { n: r.items.length, more: r.more, next: nextLeave(r.items) }; }); }
+export function inboxCount() { return cached('inbox', async () => { const r = await inboxItems(Infinity); return { n: r.total, more: false, next: nextLeave(r.items) }; }); }
 export function forgetCount() { for (const k of Object.keys(cache)) delete cache[k]; }

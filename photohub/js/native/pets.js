@@ -24,6 +24,9 @@ export const KINDS = [
   { key: 'other', label: 'Other pets', one: 'pet photo' },
 ];
 
+/** 0.19.0 search: the Set of photo ids of one kind. */
+export async function ids(kind = 'all') { const p = plugin(); return new Set(p ? ((await p.list({ kind })).ids || []).map(String) : []); }
+
 const cache = new Map();   // kind -> { at, items }
 /** The photos of one kind ('dog' | 'cat' | 'other' | 'all'), newest first, as full items. */
 export async function items(kind = 'all') {

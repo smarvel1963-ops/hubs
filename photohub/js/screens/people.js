@@ -9,18 +9,21 @@ import { icons } from '../icons.js';
 import { esc, askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead } from '../native/media-library.js';
 import * as faces from '../native/faces.js';
+import * as cloudRead from '../lib/cloud-read.js';
 import { formatCount } from '../lib/timeline.js';
 
+const LATER = 'photohub.peopleCloudLater';   // "Not now" to reading cloud photos (the consent version it was said to)
 const day = (ms) => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 
-/** The consent screen's words (CONSENT_VERSION 1). Change them = bump faces.CONSENT_VERSION. */
+/** The consent screen's words (CONSENT_VERSION 2, 0.19.0: also the photos that are only in the person's cloud). Change them = bump faces.CONSENT_VERSION. */
 export const CONSENT = {
   title: 'Find the people in your photos?',
   intro: 'Photo Hub can find the faces in your photos and put the photos of each person together, so you can give them a name and find "Mom" or "Jake" in a tap.',
   points: [
     ['Stays on this phone', 'Photo Hub reads the faces on your phone, mostly while it charges. Face records are never uploaded - not to your Photo Hub cloud, not to us, not to anyone - and they are not in your phone\'s backup or copied to a new phone.'],
+    ['Which photos', 'The photos on this phone and, when you are signed in to cloud backup, the photos that are only in your own cloud. For those, a small copy comes to your phone, is read there and is not kept.'],
     ['What it keeps', 'For each face: a set of numbers that describes it (a face template), where it is in the photo, a small picture of the face to show on People, and any name you give. Your photos are not changed.'],
-    ['How long', 'Until you turn People off - that erases all of it from this phone right away. Removing Photo Hub from the phone erases it too.'],
+    ['How long', 'Until you turn People off - that erases all of it from this phone right away. Removing Photo Hub from the phone erases it too. Signing out of cloud backup erases what was read from your cloud photos.'],
     ['Other people', 'Your photos have family and friends in them. Their faces get grouped too, so turn this on only if they would be OK with it.'],
     ['Your choice', 'People stays off unless you turn it on, and everything else in Photo Hub works the same either way.'],
   ],
@@ -55,8 +58,17 @@ export async function render(root, params, ctx) {
   if (!s.on) { consent(s); return stop; }
 
   // ---------------------------------------------------------------- People is on
+  // 0.19.0: agreed to the words from before cloud photos were read - asked again once; until then only this phone's photos are read
+  const cr = await cloudRead.status();
+  if (!alive) return stop;
+  const older = (s.consentVersion || 1) < faces.CONSENT_VERSION && !!cr && !cr.off;
+  if (older && params.agree === '1') { consent(s, true); return stop; }
+  const saidNo = () => { try { return localStorage.getItem(LATER) === String(faces.CONSENT_VERSION); } catch (e) { return false; } };
   let all = params.all === '1', showHidden = params.hidden === '1';
-  body.innerHTML = `<div class="note" id="pline"></div>
+  body.innerHTML = `${older && !saidNo() ? `<section class="card" id="askCloud"><b>People can read your cloud photos too</b>
+      <p class="note">Right now it only looks at the photos on this phone. The words you agreed to have changed, so please read them once.</p>
+      <button class="primary-btn" id="readNew">Read and decide</button> <button class="ghost-btn" id="noCloud">Not now</button></section>` : ''}
+    <div class="note" id="pline"></div>
     <div class="people-grid" id="pgrid"></div>
     <div class="chips" style="margin-top:14px">
       <button class="chip ${all ? 'on' : ''}" id="allBtn">Also people in 1-2 photos</button>
@@ -64,7 +76,15 @@ export async function render(root, params, ctx) {
     </div>
     <p class="small-note" style="margin-top:18px">People is on since ${esc(day(s.consentAt || Date.now()))}. Faces are read on this phone, mostly while it charges,
       and never leave it. A photo of someone can land in the wrong group - open the person and tap "Not this person".</p>
+    ${older ? '<button class="ghost-btn" id="readNew2" style="margin-top:8px" hidden>Read my cloud photos too</button>' : ''}
     <button class="ghost-btn" id="offBtn" style="margin-top:8px">Turn off People</button>`;
+  if (older) {
+    const again = body.querySelector('#readNew2');
+    again.hidden = !saidNo();
+    for (const b of body.querySelectorAll('#readNew, #readNew2')) b.addEventListener('click', () => ctx.go('#people?agree=1'));
+    const no = body.querySelector('#noCloud');
+    if (no) no.addEventListener('click', () => { try { localStorage.setItem(LATER, String(faces.CONSENT_VERSION)); } catch (e) { /* asked again next time */ } body.querySelector('#askCloud').remove(); again.hidden = false; });
+  }
   const line = body.querySelector('#pline'), grid = body.querySelector('#pgrid');
   faces.start();
   let shown = '';
@@ -72,9 +92,12 @@ export async function render(root, params, ctx) {
     s = await faces.status();
     if (!alive) return;
     if (!s.on) { ctx.rerender(); return; }
+    const c = s.cloud ? await cloudRead.status() : null;
+    if (!alive) return;
     line.textContent = s.error && !s.read ? 'People could not start on this phone yet - it tries again by itself.'
       : !s.lastRun || (!s.modelOk && !s.read) ? 'Getting ready - the first faces show up here in a few minutes. Keep your phone charging to go faster.'
       : s.total && s.read < s.total ? `Looking... ${formatCount(s.read)} of ${formatCount(s.total)} photos checked - this keeps going while your phone charges.`
+      : c && !c.off && c.read < c.total ? `This phone's photos are done. ${formatCount(c.read)} of ${formatCount(c.total)} cloud photos read so far - this goes on while your phone charges on Wi-Fi.`
       : '';
     const list = (await faces.people({ all }).catch(() => [])).filter((p) => (showHidden ? p.hidden : !p.hidden));
     if (!alive) return;
@@ -118,22 +141,25 @@ export async function render(root, params, ctx) {
   return stop;
 
   // ---------------------------------------------------------------- the consent screen (People is off)
-  function consent(st) {
+  // (again = People is on, and only the new words are agreed to: nothing is erased, "Not now" leaves it as it is)
+  function consent(st, again = false) {
     body.innerHTML = `<div class="consent">
       <div class="consent-ico">${icons.people}</div>
       <h2>${esc(CONSENT.title)}</h2>
       <p>${esc(CONSENT.intro)}</p>
       <ul>${CONSENT.points.map(([h, t]) => `<li><b>${esc(h)}.</b> ${esc(t)}</li>`).join('')}</ul>
-      <button class="primary-btn" id="turnOn">Turn on People</button>
+      ${again ? '<p><b>New:</b> People can also read the photos that are only in your cloud. Nothing you have now changes.</p>' : ''}
+      <button class="primary-btn" id="turnOn">${again ? 'Yes, read my cloud photos too' : 'Turn on People'}</button>
       <button class="ghost-btn" id="notNow">Not now</button>
-      <p class="small-note">${esc(CONSENT.agree)}${st.erasedAt ? ` People was turned off and its face data erased on ${esc(day(st.erasedAt))}.` : ''}</p>
+      <p class="small-note">${esc(again ? CONSENT.agree.replace('"Turn on People"', '"Yes, read my cloud photos too"') : CONSENT.agree)}${!again && st.erasedAt ? ` People was turned off and its face data erased on ${esc(day(st.erasedAt))}.` : ''}</p>
     </div>`;
     body.querySelector('#notNow').addEventListener('click', () => (history.length > 1 ? history.back() : ctx.go('#albums')));
     body.querySelector('#turnOn').addEventListener('click', async (e) => {
       const btn = e.currentTarget;   // (currentTarget is gone once the click is over - after the await)
       btn.disabled = true;
-      try { await faces.enable(); } catch (err) { btn.disabled = false; openSheet({ icon: 'info', title: 'People did not turn on', body: String((err && err.message) || err) }); return; }
-      if (alive) ctx.rerender();
+      try { if (again) await faces.agree(); else await faces.enable(); } catch (err) { btn.disabled = false; openSheet({ icon: 'info', title: again ? 'That did not save' : 'People did not turn on', body: String((err && err.message) || err) }); return; }
+      if (!alive) return;
+      if (again) history.length > 1 ? history.back() : ctx.go('#people'); else ctx.rerender();
     });
   }
 }

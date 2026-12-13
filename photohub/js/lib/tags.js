@@ -43,6 +43,12 @@ export function tagMany(items, tag) {
   if (n) { save(); changed(); }
   return n;
 }
+/** 0.19.0: [[from key, to key]]: the tags go along when a photo's cloud copy takes over (lib/library.js). */
+export function moveTags(list) {
+  let n = 0;
+  for (const [from, to] of list) if (tags[from]) { tags[to] = [...new Set([...(tags[to] || []), ...tags[from]])].sort().slice(0, 20); delete tags[from]; n++; }
+  if (n) { save(); changed(); }
+}
 /** Every tag with how many photos carry it, most used first. */
 export function allTags() {
   const count = new Map();

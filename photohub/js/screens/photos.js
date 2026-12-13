@@ -3,7 +3,11 @@
 // MediaStore; thumbnails load only for cells on (or near) the screen. Tap = full-size view (read from the phone).
 // Params: type=all|image|video, bucket=<album id>, fav=1, title=<header text>, album=<your album>, place=<town>, tag=<one of your tags>.
 // 11/24 TAGS (plan step 3): the viewer's Tags button, Tag / Remove tag on many at once, and a list per tag (lib/tags.js).
-// 12/06 find=<words>: every photo a search finds (Gallery's "See all" - lib/find.js).
+// 12/06 find=<words>: every photo a search finds (Gallery's "See all"). 0.19.0: a plain sentence (lib/ask.js), one line per "Search inside
+//   these"; off=<chips taken off>.
+// 0.19.0 ONE LIBRARY (Scott 12/12): All Photos, Videos and Favorites show the phone's photos and the ones only in your cloud together,
+//   each photo once (lib/library.js); month=YYYY-MM = one month of it. Only the part of the list near the screen is kept as pictures -
+//   the rest is an empty space of the same height - so 100,000 photos scroll like 1,000.
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -12,6 +16,7 @@ import { pending as vaultPending } from './vault.js';
 import { albumName, albumsWith, toggleInAlbum, createAlbum, renameAlbum, deleteAlbum, removeManyFromAlbum } from '../lib/mine.js';
 import { cloudFullUrl, cloudThumbUrl } from '../lib/cloud-images.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0 fast grids: what is on the screen loads first
+import * as library from '../lib/library.js';   // 0.19.0 the phone's photos and the cloud's, each once
 import { tagsOf, addTags, removeTag, tagMany, allTags, parseTags, taggedSnapItems } from '../lib/tags.js';
 import * as places from '../lib/places.js';
 import * as trips from '../lib/trips.js';
@@ -29,10 +34,14 @@ import { askDelete } from '../lib/delete.js';   // 11/29 Delete (Scott: "not eas
 import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 import { shaOf } from '../lib/album-sync.js';
 import * as F from '../lib/folders.js';
-import { findItems } from '../lib/find.js';   // 12/06 Photo search: every result (Gallery's "See all")
+import { ask, stepsOf } from '../lib/ask.js';   // 12/06 Photo search: every result (Gallery's "See all"); 0.19.0 plain sentences
+import { chipsHtml, notesHtml, noneHtml, paintFaces, listen as listenAsk } from './askbar.js';
+import * as viewed from '../lib/viewed.js';
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 
 const PAGE = 120;
+const BLOCK = 48;           // cells in one block (12 rows of 4)
+const KEEP_PX = 2500;       // a block this far from the screen is emptied (its height stays)
 
 export async function render(root, params, ctx) {
   marks.refresh();   // 12/05 the backed-up mark (painted on every grid once known - lib/backup-marks.js)
@@ -47,8 +56,10 @@ export async function render(root, params, ctx) {
   const eventId = params.event || null;   // 11/25: one big day (lib/events.js)
   const petKind = params.pet || null;     // 11/25: dogs / cats / other pets (native/pets.js, phone app)
   const personId = params.person || null; // 0.14.0: one person from People (native/faces.js, phone app)
-  const findText = (params.find || '').trim() || null;   // 12/06: every search result (Gallery's "See all" - lib/find.js)
-  const title = (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${findText}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
+  const findText = (params.find || '').trim() || null;   // 12/06: every search result (Gallery's "See all" - lib/ask.js)
+  const month = /^(\d{4}-\d\d|none)$/.test(params.month || '') ? params.month : '';   // 0.19.0 one month
+  const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !findText;   // 0.19.0 the one library
+  const title = (albumId && albumName(albumId)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
   const access = ctx.access;
 
   root.innerHTML = `<div class="screen">
@@ -56,13 +67,14 @@ export async function render(root, params, ctx) {
       <button class="icon-btn" id="back" aria-label="Back">${icons.back}</button>
       <h1>${esc(title)}</h1><span class="count" id="count"></span><button class="pill-btn" id="selBtn">Select</button>${albumId && !isHomeFolder(albumId) ? `<button class="pill-btn" id="albumEdit">Edit</button>` : ''}
     </div>
-    ${bucketId || albumId || placeKey || tagKey || tripId || findText ? '' : `<div class="chips">
+    ${bucketId || albumId || placeKey || tagKey || tripId || findText || month ? '' : `<div class="chips">
       <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
       <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
       <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
       ${access.favoritesSupported ? `<button class="chip ${fav ? 'on' : ''}" data-go="#photos?type=all&fav=1&title=Favorites">Favorites</button>` : ''}
     </div>`}
     <div id="banner"></div>
+    <div id="askbar"></div>
     <div id="list"></div>
     <div class="sentinel" id="sentinel"></div>
     <div id="status"></div>
@@ -78,12 +90,12 @@ export async function render(root, params, ctx) {
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
-  // 11/24 one tag's photos: the phone app reads its kept snapshots; the web version looks among the photos picked this visit
+  // 11/24 one tag's photos
+  // 0.19.0: from the one library, so a tagged cloud photo shows too (and remembered ones this phone won't list: "selected photos only")
   async function tagPage(off) {
-    let all = [];
-    if (access.web) {
-      for (let o = 0, more = true; more && o < 100000; ) { const r = await listMedia({ type: 'all', offset: o, limit: 500 }); all = all.concat((r.items || []).filter((i) => tagsOf(i).includes(tagKey))); o = r.offset + (r.items || []).length; more = r.hasMore && (r.items || []).length > 0; }
-    } else all = taggedSnapItems(tagKey);
+    const { list: every, byId: have } = await library.load();
+    const all = every.filter((i) => tagsOf(i).includes(tagKey));
+    if (!access.web && access.state !== 'granted') { all.push(...taggedSnapItems(tagKey).filter((i) => !have.has(String(i.id)))); all.sort((a, b) => b.date - a.date); }
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -103,13 +115,27 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
   let found = null;   // 12/06 the search's results, worked out once per visit
+  const offKeys = String(params.off || '').split('\n').filter(Boolean);   // 0.19.0 chips the person took off
   async function findPage(off) {
     if (!found) {
-      const r = await listMedia({ type: 'all', limit: 5000, offset: 0 }).catch(() => ({ items: [] }));
-      found = (await findItems(r.items || [], findText, { keep: (it) => (type === 'all' || it.type === type) && (!fav || it.favorite) })).list;
+      const r = await ask(findText, { off: offKeys, keep: (it) => (type === 'all' || it.type === type) && (!fav || library.isFav(it) || it.favorite) });
+      found = r.list;
+      const bar = root.querySelector('#askbar');
+      if (alive && bar) {
+        bar.innerHTML = chipsHtml(r) + (found.length ? notesHtml(r) : noneHtml(r));
+        paintFaces(bar);
+        listenAsk(bar, () => ({ r, text: findText, off: offKeys }), (text, o) => { history.replaceState(null, '', `#photos?${new URLSearchParams({ ...params, find: text, off: o.join('\n') })}`); ctx.rerender(); });
+      }
     }
     const page = found.slice(off, off + PAGE);
     return { items: page, offset: off, total: found.length, hasMore: off + page.length < found.length };
+  }
+  // 0.19.0 the one library, worked out once per visit (and again when the cloud's list comes in - below)
+  let lib = null;
+  async function libPage(off) {
+    if (!lib) { lib = library.pick((await library.load()).list, { type, fav, month }); }
+    const page = lib.slice(off, off + PAGE);
+    return { items: page, offset: off, total: lib.length, hasMore: off + page.length < lib.length };
   }
   async function eventPage(off) {
     const ev = await events.find(eventId); const all = ev ? ev.items : [];
@@ -131,7 +157,10 @@ export async function render(root, params, ctx) {
   });
 
   // ---------- no access yet ----------  (11/22: the web version opens one of your albums anyway - its photos come from the cloud)
-  if (!canRead(access) && !((albumId || tripId) && access.web)) {   // 11/25: a trip too (Trips from the cloud)
+  // 0.19.0 one library: without photo access (or before picking on the web) the photos in your cloud still show, with a line on top that asks
+  const cloudOnly = !canRead(access) && (whole || findText) ? (await library.load().catch(() => ({ list: [] }))).list.length > 0 : false;
+  if (!alive) return null;
+  if (!canRead(access) && !cloudOnly && !((albumId || tripId) && access.web)) {   // 11/25: a trip too (Trips from the cloud)
     const unavailable = access.state === 'unavailable';
     list.innerHTML = `<div class="empty"><div class="ico">${icons.image}</div>
       <b>${unavailable ? 'Your photos show up in the phone app' : 'See your photos here'}</b>
@@ -143,9 +172,14 @@ export async function render(root, params, ctx) {
       ctx.setAccess(a);
       if (canRead(a)) ctx.rerender();
     });
-    return () => { alive = false; };
+    const stopWait = whole || findText ? library.onChange(() => library.load().then((l) => { if (alive && l.list.length) ctx.rerender(); }).catch(() => {})) : null;   // the cloud's list came in
+    return () => { alive = false; if (stopWait) stopWait(); };
   }
 
+  if (cloudOnly && access.state !== 'unavailable') {
+    root.querySelector('#banner').innerHTML = `<div class="banner"><span style="flex:1">${access.web ? 'These are in your cloud backup. Pick photos from this device to see them here too.' : 'These are in your cloud backup. Allow photo access to see the ones on this phone too.'}</span><button id="more">${access.web ? 'Pick photos' : 'Allow'}</button></div>`;
+    root.querySelector('#more').addEventListener('click', async () => { const a = await askForPhotoAccess(ctx.access); ctx.setAccess(a); if (canRead(a)) ctx.rerender(); });
+  }
   if (access.state === 'limited') {
     root.querySelector('#banner').innerHTML = `<div class="banner"><span style="flex:1">Photo Hub can see only the photos you picked.</span><button id="more">Choose more</button></div>`;
     root.querySelector('#more').addEventListener('click', async () => {
@@ -156,7 +190,10 @@ export async function render(root, params, ctx) {
   }
 
   // ---------- timeline ----------
+  const picked = new Set();       // ids picked with Select (0.6.0)
   const byId = new Map();
+  let order = [];                 // 0.19.0 every photo loaded so far, in screen order (the pictures of far ones are not on the page)
+  const blocks = new Map();       // block element -> { items, off } (off = emptied, only its height is left)
   let offset = 0;
   let hasMore = true;
   let loading = false;
@@ -181,28 +218,68 @@ export async function render(root, params, ctx) {
     </button>`;
   }
 
+  // 0.19.0 a day is one or more blocks of BLOCK cells. A block far from the screen gives up its cells and keeps its height; it gets them
+  // back when it comes near again.
+  const blockIO = new IntersectionObserver((entries) => {
+    const w = list.clientWidth;   // measured before anything changes, so the page is not laid out again for every block
+    for (const en of entries) { if (en.isIntersecting) fillBlock(en.target); else emptyBlock(en.target, en.boundingClientRect.height, w); }
+  }, { rootMargin: `${KEEP_PX}px 0px` });
+  function putCells(grid, items) {
+    grid.insertAdjacentHTML('beforeend', items.map(cellHtml).join(''));
+    const cells = grid.children, from = cells.length - items.length;
+    items.forEach((it, i) => { const c = cells[from + i]; if (picked.has(String(it.id))) c.classList.add('sel'); thumbs.watch(c, it); });
+  }
+  function emptyBlock(grid, high, w) {
+    const b = blocks.get(grid);
+    if (!b || b.off || !b.items.length || !high) return;
+    if (grid.contains(document.activeElement)) return;
+    grid.style.height = `${high}px`;
+    for (const c of grid.children) thumbs.drop(c);
+    grid.replaceChildren(); b.off = true; b.w = w;
+  }
+  function fillBlock(grid) {
+    const b = blocks.get(grid);
+    if (!b || !b.off) return;
+    b.off = false; grid.style.height = '';
+    putCells(grid, b.items);
+  }
+  // the phone was turned: an emptied block's height goes by the new width
+  const onResize = () => { const w = list.clientWidth; for (const [grid, b] of blocks) if (b.off) { const rows = Math.ceil(b.items.length / 4); if (w && w !== b.w) { b.w = w; grid.style.height = `${rows * ((w - 9) / 4) + (rows - 1) * 3}px`; } } };
+  window.addEventListener('resize', onResize);
+  function newBlock(after) {
+    after.insertAdjacentHTML('afterend', '<div class="grid"></div>');
+    const grid = after.nextElementSibling;
+    blocks.set(grid, { items: [], off: false }); blockIO.observe(grid);
+    return grid;
+  }
   function appendItems(items) {
     const now = Date.now();
     for (const g of groupByDay(items, now)) {
-      let grid;
-      if (g.key === lastDay && lastGrid) {
-        grid = lastGrid;
-        lastDayN += g.items.length;
-      } else {
-        list.insertAdjacentHTML('beforeend', `<h3 class="day">${esc(g.label)}<span></span></h3><div class="grid"></div>`);
-        grid = list.lastElementChild;
-        lastDayCount = grid.previousElementSibling.querySelector('span');
+      if (g.key === lastDay && lastGrid) lastDayN += g.items.length;
+      else {
+        list.insertAdjacentHTML('beforeend', `<h3 class="day">${esc(g.label)}<span></span></h3>`);
+        lastDayCount = list.lastElementChild.querySelector('span');
+        lastGrid = newBlock(list.lastElementChild);
         lastDay = g.key;
-        lastGrid = grid;
         lastDayN = g.items.length;
       }
       lastDayCount.textContent = `${lastDayN}`;
-      grid.insertAdjacentHTML('beforeend', g.items.map(cellHtml).join(''));
-      for (const it of g.items) {
-        byId.set(it.id, it);
-        thumbs.watch(grid.querySelector(`[data-id="${CSS.escape(it.id)}"]`), it);
+      for (let i = 0; i < g.items.length;) {
+        let b = blocks.get(lastGrid);
+        if (b.items.length >= BLOCK) { lastGrid = newBlock(lastGrid); b = blocks.get(lastGrid); }
+        const part = g.items.slice(i, i + BLOCK - b.items.length);
+        fillBlock(lastGrid);
+        b.items.push(...part); putCells(lastGrid, part);
+        i += part.length;
       }
+      for (const it of g.items) { byId.set(String(it.id), it); order.push(it); }
     }
+  }
+  /** Start the list again (the cloud's photos came in while nothing was going on here). */
+  function startOver() {
+    thumbs.reset(); blockIO.disconnect(); blocks.clear(); byId.clear(); order = []; list.innerHTML = '';
+    offset = 0; hasMore = true; lastDay = null; lastGrid = null; lastDayCount = null; lastDayN = 0; lib = null;
+    return loadMore();
   }
 
   async function loadMore() {
@@ -210,12 +287,14 @@ export async function render(root, params, ctx) {
     loading = true;
     status.innerHTML = '<div class="loading">Loading photos...</div>';
     try {
-      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
+      const r = placeKey ? await placePage(offset) : tripId ? await tripPage(offset) : eventId ? await eventPage(offset) : petKind ? await petPage(offset) : personId ? await personPage(offset) : tagKey ? await tagPage(offset) : findText ? await findPage(offset) : whole ? await libPage(offset) : await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset, limit: PAGE });
       if (!alive) return;
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;
       root.querySelector('#count').textContent = `${formatCount(r.total)} ${r.total === 1 ? 'item' : 'items'}`;
-      if (offset === 0 && !r.items.length) {
+      if (findText && offset === 0 && !r.items.length) {
+        list.innerHTML = '';   // 0.19.0 the bar above says which part had no match
+      } else if (offset === 0 && !r.items.length) {
         list.innerHTML = `<div class="empty"><div class="ico">${icons.image}</div><b>Nothing here yet</b>${tagKey ? 'Open any photo and tap Tags to add this tag.' : albumId ? 'Hold any photo and send it here - or open it and tap "Add to album".' : fav ? (access.web ? 'Open a photo and tap the heart - it stays on your phone.' : 'Heart a photo in your phone\'s gallery and it shows up here.') : 'No photos or videos on this phone match.'}</div>`;
       } else {
         appendItems(r.items);
@@ -243,7 +322,6 @@ export async function render(root, params, ctx) {
 
   // ---------- 0.6.0 SELECT MANY: hold a photo (or tap Select) -> it highlights; tap more; then act on them all ----------
   let selecting = false, longFired = false, pressT = null, pressAt = null;
-  const picked = new Set();
   const selbar = root.querySelector('#selbar');
   function paintSel() {
     root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
@@ -305,13 +383,14 @@ export async function render(root, params, ctx) {
     if (longFired) { longFired = false; return; }   // the finger that started the selection lifting off
     if (selecting) { toggleCell(cell); return; }
     // 11/25 swipe: left / right pages through this screen's photos, loading more at the end
-    openViewer(byId.get(cell.dataset.id), { items: () => [...list.querySelectorAll('.cell')].map((c) => byId.get(c.dataset.id)), hasMore: () => hasMore, more: () => loadMore(),
+    openViewer(byId.get(cell.dataset.id), { items: () => order, hasMore: () => hasMore, more: () => loadMore(),
       from: albumId ? { album: albumId } : null, drop: (it) => dropCell(it) });
   });
   root.querySelector('#selBtn').addEventListener('click', () => setSelecting(!selecting));
   root.querySelector('#selX').addEventListener('click', () => setSelecting(false));
   root.querySelector('#selAll').addEventListener('click', () => {
-    list.querySelectorAll('.cell').forEach((c) => { picked.add(c.dataset.id); c.classList.add('sel'); });
+    for (const it of order) picked.add(String(it.id));   // every photo loaded so far (as before 0.19.0), also the ones far from the screen
+    list.querySelectorAll('.cell').forEach((c) => c.classList.add('sel'));
     paintSel();
   });
   const pickedItems = () => [...picked].map((id) => byId.get(id)).filter(Boolean);
@@ -324,7 +403,14 @@ export async function render(root, params, ctx) {
     if (n) note(`${formatCount(n)} moved to ${albumName(to)}`);
     return n;
   }
-  function dropCell(it) { if (!it) return; list.querySelector(`.cell[data-id="${CSS.escape(String(it.id))}"]`)?.remove(); picked.delete(String(it.id)); }
+  function dropCell(it) {
+    if (!it) return;
+    const id = String(it.id);
+    list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`)?.remove(); picked.delete(id);
+    order = order.filter((x) => x !== it && String(x.id) !== id);
+    if (lib) { const at = lib.findIndex((x) => String(x.id) === id); if (at >= 0) { lib = lib.filter((x, i) => i !== at); if (at < offset) offset--; } }   // 0.19.0: or it looks like a change from outside
+    for (const b of blocks.values()) { const i = b.items.findIndex((x) => String(x.id) === id); if (i >= 0) { b.items.splice(i, 1); break; } }
+  }
   // 11/26 (Scott: "doesn't give you drop downs to send them all to a particular place like the vault"): "Send to" opens the same menu
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
   // It took the place of "Add to album" (its albums are all in this menu).
@@ -335,7 +421,7 @@ export async function render(root, params, ctx) {
       onVault: () => setSelecting(false),
     });
   });
-  root.querySelector('#selShare').addEventListener('click', async () => { const r = await shareItems(pickedItems()); if (r === 'shared') setSelecting(false); shareNote(r); });
+  root.querySelector('#selShare').addEventListener('click', async () => { const items = pickedItems(), r = await shareItems(items); if (r === 'shared') setSelecting(false); shareNote(r, items); });
   root.querySelector('#selTag').addEventListener('click', async () => {
     const items = pickedItems();
     const text = await askText({ title: `Tag ${formatCount(items.length)} ${items.length === 1 ? 'photo' : 'photos'}`, label: 'A word or a few - like "beach" or "grandkids". Commas make more than one tag.', ok: 'Tag' });
@@ -366,8 +452,30 @@ export async function render(root, params, ctx) {
 
   await loadMore();
 
+  // 0.19.0 the cloud's list came in (or changed) while this screen is open: at the top with nothing going on it just shows; otherwise a line
+  // on top offers it, so the photos never jump under your finger
+  let waitT = null;
+  const stopLib = whole ? library.onChange(() => {
+    clearTimeout(waitT);
+    waitT = setTimeout(async () => {
+      const now = library.pick((await library.load().catch(() => ({ list: lib || [] }))).list, { type, fav, month });
+      if (!alive || !lib) return;
+      if (now.length === lib.length && now.every((x, i) => x.id === lib[i].id)) { root.querySelector('#libNew')?.remove(); return; }
+      if (window.scrollY < 200 && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) { startOver(); return; }
+      const more = now.length - lib.length, el = root.querySelector('#libNew') || document.createElement('div');
+      el.id = 'libNew'; el.className = 'banner';
+      el.innerHTML = `<span style="flex:1">${more > 0 ? `${formatCount(more)} more ${more === 1 ? 'photo is' : 'photos are'} here from your cloud.` : 'Your photos changed.'}</span><button>Show</button>`;
+      el.querySelector('button').addEventListener('click', () => { el.remove(); setSelecting(false); window.scrollTo(0, 0); startOver(); });
+      root.querySelector('#banner').appendChild(el);
+    }, 300);
+  }) : null;
+
   return () => {
     alive = false;
+    clearTimeout(waitT);
+    if (stopLib) stopLib();
+    window.removeEventListener('resize', onResize);
+    blockIO.disconnect();
     thumbs.stop();
     pageObserver.disconnect();
     document.querySelector('.viewer')?.remove();
@@ -394,13 +502,14 @@ export function openViewer(item, nav = null) {
     if (cloudUrl) { URL.revokeObjectURL(cloudUrl); cloudUrl = ''; }
     if (stopFull) { stopFull.abort(); stopFull = null; }
     cur = it;
+    viewed.note(it);   // 0.19.0 "photos I haven't looked at" (kept on this phone)
     const isVideo = it.type === 'video';
     const when = new Date(it.date);
     const dims = it.width && it.height ? `${it.width} x ${it.height}` : '';
     // 11/22: a picked photo (web version) can go into the Private Vault; picked videos play right here.
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
     const cloud = !!it.cloud;
-    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
+    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
       <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
       ${sendRow(it, places)}
@@ -476,7 +585,7 @@ export function openViewer(item, nav = null) {
     });
     const ta = body.querySelector('#toalbum');
     if (ta) ta.addEventListener('click', () => albumPicker(it));
-    const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = cloud ? '' : tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join(''); };
+    const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join(''); };
     paintTags();
     const sh = body.querySelector('#toshare');
     if (sh) sh.addEventListener('click', async () => shareNote(await shareItems([it])));
@@ -586,8 +695,11 @@ function tagSheet(item, done) {
   document.body.appendChild(back);
 }
 // 11/24 Share: what to say when the share menu could not open (nothing to say when it did or was closed)
-export function shareNote(r) {
-  if (r === 'nofile') note('Pick this photo again to share it full size');
+export function shareNote(r, items = []) {
+  const left = items.filter((i) => i && i.cloud).length;   // 0.19.0 cloud photos are in the same lists now
+  if (r === 'cloud') note(`${left === 1 ? 'This photo is' : 'These photos are'} only in your cloud - not shared. Only photos on this phone can be shared from here.`);
+  else if (r === 'shared' && left) note(`Shared without ${left === 1 ? 'one photo that is' : `${formatCount(left)} photos that are`} only in your cloud`);
+  else if (r === 'nofile') note('Pick this photo again to share it full size');
   else if (r === 'unsupported') note("This browser can't share photos - share it from your phone's gallery");
   else if (r === 'failed') note('Could not open the share menu - try again');
 }

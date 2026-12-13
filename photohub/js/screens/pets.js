@@ -16,7 +16,7 @@ export async function render(root, params, ctx) {
     <div class="note" id="pline"></div>
     <div class="album-grid" id="pgrid"></div>
     <p class="small-note" style="margin-top:18px">Photo Hub finds dogs, cats and other pets with Google's image labels, right on your phone -
-      your photos never leave it. It looks at each photo once, newest first, and keeps going in the background. It can miss a pet or two;
+      no photo is sent anywhere for it. It looks at each photo once, newest first, and keeps going in the background. It can miss a pet or two;
       it would rather miss one than show you the wrong photo.</p>
   </div>`;
   root.querySelector('#back').addEventListener('click', () => (history.length > 1 ? history.back() : ctx.go('#albums')));

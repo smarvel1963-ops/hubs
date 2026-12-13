@@ -46,7 +46,10 @@ export function sameDay(items, albums = albumList(), index = null) {
     let n = 0;
     for (const d of days) n += ix.byDay.get(d) || 0;
     // these photos themselves don't count (one already in this album, on one of these days)
-    for (const it of items) { const k = `n:${it.id}`, m = (a.meta || {})[k]; if (ix.members.has(k) && m && days.has(dayKey(m.d))) n--; }
+    for (const it of items) {
+      if (it.cloud) { const m = (a.cmeta || {})[it.sha256]; if ((a.cloud || {})[it.sha256] > 0 && m && days.has(dayKey(m.d))) n--; continue; }
+      const k = `n:${it.id}`, m = (a.meta || {})[k]; if (ix.members.has(k) && m && days.has(dayKey(m.d))) n--;
+    }
     if (n >= SAME_DAY_MIN && (!best || n > best.n)) best = { id: a.id, name: a.name || nameOf(a.id), n };
   }
   return best ? { id: best.id, name: best.name, why: `You put ${plural(best.n, 'other photo', 'other photos')} from this day in ${best.name}` } : null;
@@ -94,7 +97,8 @@ export async function suggestAll(groups) {
   for (const g of groups) { const s = sameDay(g.items, albums, index); if (s) out.set(g.key, s); else left.push(g); }
   if (!left.length || !search.available()) return out;
   // what the phone read in these photos and in up to PROFILE_MAX photos of every album with ALBUM_MIN or more phone photos
-  const phoneIds = (a) => (a.members || []).filter((k) => k.startsWith('n:')).map((k) => k.slice(2));
+  // 0.19.0: the ones only in the cloud too (the phone reads their small copies)
+  const phoneIds = (a) => [...Object.entries(a.cloud || {}).filter(([, t]) => t > 0).map(([sha]) => 'c:' + sha), ...(a.members || []).filter((k) => k.startsWith('n:')).map((k) => k.slice(2))];
   const big = albums.filter((a) => phoneIds(a).length >= ALBUM_MIN);
   const ids = [...new Set([...left.flatMap((g) => g.items.map((it) => String(it.id))), ...big.flatMap((a) => phoneIds(a).slice(-PROFILE_MAX))])];
   const about = await search.about(ids);

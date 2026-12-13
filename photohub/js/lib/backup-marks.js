@@ -12,8 +12,9 @@
 import * as runner from '../backup/runner.js';
 
 export const BADGE = '<span class="bk" title="Backed up">&#10003;</span>';
-const native = new Map();   // phone id -> Set of backed-up versions (modified, seconds)
+const native = new Map();   // phone id -> Map(backed-up version (modified, seconds) -> its SHA-256)
 const engine = new Map();   // photo id -> dateModified (ms) of the version the engine backed up (0 = any)
+const engineSha = new Map();   // 0.19.0 photo id -> that version's SHA-256
 let loaded = false, loading = null, lastAt = 0, lastDone = -1;
 const listeners = new Set();
 const REFRESH_MS = 20 * 1000;
@@ -35,6 +36,13 @@ export function isSafeId(id, dateModified) {
   return engine.has(id) && engine.get(id) === m;
 }
 export const ready = () => loaded;
+/** 0.19.0 One library (lib/library.js): every backed-up photo version - [phone id, version (seconds), sha256]. */
+export function* rows() {
+  for (const [id, m] of native) for (const [sec, sha] of m) if (sha) yield [id, sec, sha];
+  for (const [id, sha] of engineSha) yield [id, sec(engine.get(id)), sha];
+}
+/** How many versions are known (a cheap "did it change"). */
+export const known = () => { let n = engineSha.size; for (const m of native.values()) n += m.size; return n; };
 /** fn() after each change of the list. Returns a function that stops it. */
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
@@ -47,11 +55,12 @@ export function refresh({ force = false } = {}) {
       const d = await runner.doneList();
       native.clear();
       if (d && Array.isArray(d.ids)) d.ids.forEach((id, i) => {
-        const k = String(id), s = native.get(k) || new Set();
-        s.add(Number((d.mods || [])[i]) || 0); native.set(k, s);
+        const k = String(id), s = native.get(k) || new Map();
+        s.set(Number((d.mods || [])[i]) || 0, String((d.shas || [])[i] || '')); native.set(k, s);
       });
       engine.clear();
-      for (const r of runner.records()) if (r && r.status === 'backed_up' && r.verifiedAt) engine.set(String(r.id), Number(r.photo && r.photo.dateModified) || 0);
+      engineSha.clear();
+      for (const r of runner.records()) if (r && r.status === 'backed_up' && r.verifiedAt) { engine.set(String(r.id), Number(r.photo && r.photo.dateModified) || 0); if (r.sha256) engineSha.set(String(r.id), r.sha256); }
       loaded = true; lastAt = Date.now();
       paint(typeof document !== 'undefined' ? document : null);
       for (const fn of listeners) { try { fn(); } catch (e) { /* a screen that is gone */ } }

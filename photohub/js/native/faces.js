@@ -15,14 +15,16 @@ function plugin() {
 /** true when this phone app has People (0.14.0+). */
 export const available = () => !!plugin();
 /** The consent text's version - bumped if what the screen says changes, so the phone records which text was agreed to. */
-export const CONSENT_VERSION = 1;
+export const CONSENT_VERSION = 2;   // 2 (0.19.0): also the photos that are only in your own cloud
 
-const NONE = { on: false, consentAt: 0, total: 0, read: 0, faces: 0, people: 0, running: false, lastRun: 0, modelOk: false, error: '', erasedAt: 0 };
+const NONE = { on: false, consentAt: 0, total: 0, read: 0, faces: 0, people: 0, running: false, lastRun: 0, modelOk: false, error: '', erasedAt: 0, consentVersion: 1, cloud: false };
 export async function status() { const p = plugin(); if (!p) return NONE; try { return { ...NONE, ...(await p.status()) }; } catch (e) { return NONE; } }
 export async function start() { const p = plugin(); if (p) { try { await p.start(); } catch (e) { /* tried again next visit */ } } }
 
 /** From the consent screen's "Turn on People" button only. */
 export async function enable() { const p = plugin(); if (!p) throw new Error('People is in the Photo Hub phone app'); clear(); return p.enable({ consentVersion: CONSENT_VERSION }); }
+/** 0.19.0: People is already on, and the person agreed to the newer words (cloud photos too). Nothing is erased. */
+export async function agree() { const p = plugin(); if (!p) return null; clear(); return p.agree({ consentVersion: CONSENT_VERSION }); }
 /** People off: every face record and face picture on this phone is deleted. */
 export async function disable() { const p = plugin(); if (!p) return null; clear(); thumbs.clear(); return p.disable(); }
 
@@ -38,6 +40,16 @@ export async function people({ all = false } = {}) {
   const p = plugin();
   if (!p) return [];
   const v = ((await p.people({ all })).people || []).map((o) => ({ ...o, id: String(o.id), cover: o.cover ? String(o.cover) : '' }));
+  cache.set(k, { at: Date.now(), v });
+  return v;
+}
+
+/** 0.19.0 search: the Set of photo ids with this person. */
+export async function photoIds(person) {
+  const k = 'ids:' + person, f = fresh(k);
+  if (f) return f;
+  const p = plugin();
+  const v = new Set(p ? ((await p.photos({ person: String(person) })).ids || []).map(String) : []);
   cache.set(k, { at: Date.now(), v });
   return v;
 }
