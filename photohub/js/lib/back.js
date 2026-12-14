@@ -1,7 +1,7 @@
 // back.js - C:\MarvelApps\photohub\www\js\lib\back.js
 // THE PHONE'S BACK BUTTON (0.18.0 - Testers Community 12/03: "Back on the first screen asking before it leaves"). Before, Back closed Photo
 // Hub from any screen. MainActivity hands every Back press to window.phBack():
-//   1. something on top closes first: the tour, a sheet, the Send to menu, Fix, an open photo
+//   1. something on top closes first: the tour, the Marvel Bar, a sheet, the Send to menu, Fix, an open photo
 //   2. picking photos: stops picking
 //   3. another screen: the one you came from; from Gallery / Albums / Cloud / More: Home
 //   4. Home: "Leave Photo Hub?" - Back again there means Stay
@@ -27,6 +27,7 @@ export function moved() {
 
 // what can be on top, and how each one closes (its own Close / a tap beside it, so it answers "nothing picked" as usual)
 const LAYERS = [
+  ['#mbPanel:not(.hidden)', () => window.MarvelBar.close()],   // 0.28.0
   ['.sheet-backdrop', (n) => n.click()],
   ['.send-back', (n) => n.click()],
   ['.slideshow', (n) => n.querySelector('[data-x]')?.click()],   // 0.25.0

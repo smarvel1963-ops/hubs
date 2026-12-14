@@ -26,6 +26,7 @@ import * as marks from '../lib/backup-marks.js';
 import { cachedUsage } from './plan.js';
 import { cloudSync, phoneLine } from '../lib/sync-state.js';
 import { cloudCall } from '../backup/cloud-target.js';
+import * as bar from '../lib/bar.js';
 
 // 0.17.0 review 12/11: the Cloud Sync card between screens. settled = the last answer that was not "Checking..." (a pass re-checks every
 // 5 minutes - the card keeps saying what it knew instead of flickering). me = the cloud's own count, asked at most every 10 minutes
@@ -61,7 +62,7 @@ export async function render(root, params, ctx) {
       <div class="collage">${[0, 1, 2].map(() => `<div class="frame"><div class="pic">${icons.image}</div></div>`).join('')}</div>
     </header>
 
-    <button class="search2" data-go="#gallery?focus=1">${icons.search}<span>Search your photos...</span></button>
+    <div class="search2 askbox"><button id="askGo">${icons.search}<span>What would you like to do?</span></button><button id="askMic" aria-label="Say what you'd like to do">${icons.mic}</button></div>
 
     <div class="stat2" id="stat2">
       <button class="st-half" id="stPhone"><span class="st-ico">${icons.phone}</span><span class="st-txt"><b>On This Phone</b>
@@ -110,6 +111,7 @@ export async function render(root, params, ctx) {
   root.addEventListener('click', async (e) => {
     const t = e.target.closest('button');
     if (!t) return;
+    if (t.id === 'askGo' || t.id === 'askMic') { bar.open(t.id === 'askMic'); return; }   // 0.28.0 the Marvel Bar
     if (t.id === 'stRefresh') { refreshCloud(); return; }
     if (t.id === 'stPhone') {   // 0.17.0 On This Phone: your photos, or the same ask as "See your photos here"
       if (readable) { ctx.go('#gallery'); return; }
@@ -211,7 +213,7 @@ export async function render(root, params, ctx) {
     const set = (k, v) => { const n = root.querySelector(`[data-count="${k}"]`); if (n) n.textContent = v; };
     set('all', `${formatCount(s.photos.count + s.videos.count)} items`);
     set('video', `${formatCount(s.videos.count)} videos`);
-    set('fav', s.favorites === null || s.favorites === undefined ? 'Favorites: Android 11+' : `${formatCount(s.favorites)} on your phone`);
+    set('fav', s.favorites === null || s.favorites === undefined ? 'Favorites: Android 11+' : `${formatCount(s.favorites)} favorite${Number(s.favorites) === 1 ? '' : 's'}`);
   }).catch(() => {});
 
   // newest photos: the header + the collage + the Cloud tile; an older one for Memories; hearts for Favorites

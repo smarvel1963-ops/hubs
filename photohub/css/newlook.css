@@ -58,6 +58,12 @@ body { background: linear-gradient(180deg, #e7eeff 0%, #f6f4ff 45%, #f3f6ff 100%
 .search2 svg { width: 22px; height: 22px; color: var(--text); flex: none; }
 .search2.field { margin: 4px 0 12px; }
 .search2 input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--text); }
+/* 0.28.0 the Marvel Bar's line on Home (lib/bar.js): tap it to type, the mic to talk */
+.search2.askbox { padding: 0; gap: 0; overflow: hidden; }
+.askbox button { display: flex; align-items: center; gap: 10px; min-height: 48px; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.askbox #askGo { flex: 1; min-width: 0; padding: 0 4px 0 16px; }
+.askbox #askGo span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.askbox #askMic { flex: none; width: 52px; justify-content: center; padding: 0; }
 /* 12/06 Photo search: how far the phone has read, and the "Try" chips (screens/gallery.js) */
 .find-note { margin: -4px 4px 10px; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
 .trychips { align-items: center; margin-bottom: 8px; }
