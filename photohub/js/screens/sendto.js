@@ -32,8 +32,9 @@ export function closeSendMenu() { document.querySelectorAll('.send-back').forEac
 
 /**
  * Opens the menu by the point (x, y).
- * opts: { onSelectMore() - adds "Select more"; done(albumId) - after photos went into an album; onVault() - just before going to the
- *        vault with them; title - header text }
+ * opts: { onSelectMore() - adds "Select more"; done(albumId, sent) - after photos went into an album, or into a folder (albumId null, sent =
+ *        { folder: {id, p}, items: the ones that went in } - 0.28.1, so a photo can leave where it came from); onVault() - just before going to
+ *        the vault with them; title - header text; exclude - path of the folder they are in now, not offered }
  */
 export function sendMenu(items, at, opts = {}) {
   items = (items || []).filter(Boolean);
@@ -99,16 +100,16 @@ export function sendMenu(items, at, opts = {}) {
     }
     if (e.target.closest('[data-folder]')) {   // 11/28 Folders - the same as the PC's D: drive (Scott: "phone and d drive")
       done();
-      const backed = items.map((it) => ({ ...it, sha256: shaOf(it) })).filter((it) => it.sha256);
+      const sent = items.filter((it) => shaOf(it)), backed = sent.map((it) => ({ ...it, sha256: shaOf(it) }));
       if (!backed.length) { toast('A photo goes in a folder once it is backed up to your cloud - turn on Cloud Backup first'); return; }
       const F = await import('../lib/folders.js');
       const { pickFolder } = await import('./folders.js');
       try {
-        const to = await pickFolder(await F.list(true), { title: one ? 'Send to which folder?' : `Send ${backed.length} to which folder?` });
+        const to = await pickFolder(await F.list(true), { title: one ? 'Send to which folder?' : `Send ${backed.length} to which folder?`, exclude: opts.exclude || '' });
         if (!to) return;
         const n = await F.add(to.id, to.p, backed);
         toast(`${n} sent to "${to.p.split('/').pop()}"${backed.length < items.length ? ` - ${items.length - backed.length} not backed up yet` : ''}`);
-        if (opts.done) opts.done(null);
+        if (opts.done) opts.done(null, { folder: to, items: sent });
       } catch (er) { toast(er.message || String(er)); }
       return;
     }

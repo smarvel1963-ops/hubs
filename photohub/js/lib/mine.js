@@ -116,28 +116,30 @@ export function inAlbums(ids = null) {
   }
   return (i) => (i.cloud ? shas.has(i.sha256) : keys.has(sigOf(i)));
 }
+/** 0.28.1 A change made here is the latest word on that photo, also when another device's clock ran ahead: without this the other device's older
+ *  "in" could win at the next sync and bring a moved photo back. -> fn(names the album knows the photo by) = the time to write down */
+function latest(a) {
+  const lim = Date.now() + 86400000;   // a clock more than a day ahead counts as one day, like in the cloud (lib/album-merge.js)
+  const m = new Map(), put = (k, t) => { const n = Math.min(Math.abs(t || 0), lim - 1); if (k && n > (m.get(k) || 0)) m.set(k, n); };
+  for (const [k, t] of Object.entries(a.at)) { put(k, t); put(a.sha[k], t); }
+  for (const [sha, t] of Object.entries(a.cloud)) put(sha, t);
+  return (...names) => Math.max(Date.now(), ...names.map((n) => (m.get(n) || 0) + 1));
+}
 export function inAlbum(id, i) { const a = albums.find((x) => x.id === id); return !!a && isIn(a, i); }
 /** Puts the photo in the album or takes it out; returns true when it is now in. */
 export function toggleInAlbum(id, i) {
   const a = albums.find((x) => x.id === id); if (!a) return false;
-  const now = Date.now();
+  if (isIn(a, i)) { removeManyFromAlbum(id, [i]); return false; }
+  const now = latest(a);
   if (i.cloud) {   // a photo that is only in the cloud (in this album on another phone / the web)
-    const mem = memberBySha(a, i.sha256);
-    if (mem) {   // 11/25: a freed phone photo - taking it out takes the member out
-      a.members.splice(a.members.indexOf(mem), 1); a.at[mem] = now;
-      if ((a.cloud[i.sha256] || 0) > 0) a.cloud[i.sha256] = -now;
-      saveAlbums(); return false;
-    }
-    const inn = (a.cloud[i.sha256] || 0) > 0;
-    a.cloud[i.sha256] = inn ? -now : now;
-    if (!inn) a.cmeta[i.sha256] = a.cmeta[i.sha256] || metaOf(i);
-    saveAlbums(); return !inn;
+    a.cloud[i.sha256] = now(i.sha256); a.cmeta[i.sha256] = a.cmeta[i.sha256] || metaOf(i);
+    saveAlbums(); return true;
   }
-  const s = sigOf(i), at = a.members.indexOf(s);
-  if (at >= 0) a.members.splice(at, 1); else { a.members.push(s); keepSnap(i); a.meta[s] = metaOf(i); }
-  a.at[s] = now;
+  const s = sigOf(i);
+  a.members.push(s); keepSnap(i); a.meta[s] = metaOf(i);
   if (i.sha256 && !a.sha[s]) a.sha[s] = i.sha256;
-  saveAlbums(); return at < 0;
+  a.at[s] = now(s, a.sha[s]);
+  saveAlbums(); return true;
 }
 
 /** 0.6.0 select many: puts all these photos in the album (one save, one cloud sync). Returns how many were not in it before. */
@@ -162,15 +164,15 @@ export function addNewToAlbum(id, items) {
   wasFull = false;
   const a = albums.find((x) => x.id === id); if (!a) return [];
   const was = { members: a.members.slice(), at: { ...a.at }, meta: { ...a.meta }, sha: { ...a.sha }, cloud: { ...a.cloud }, cmeta: { ...a.cmeta } };
-  const now = Date.now(), inn = new Set(a.members), shas = new Set(a.members.map((k) => a.sha[k]).filter(Boolean)), put = [], snapped = [];
+  const now = latest(a), inn = new Set(a.members), shas = new Set(a.members.map((k) => a.sha[k]).filter(Boolean)), put = [], snapped = [];
   for (const i of items) {
     if (i.cloud) {
       if ((a.cloud[i.sha256] || 0) > 0 || shas.has(i.sha256)) continue;
-      a.cloud[i.sha256] = now; a.cmeta[i.sha256] = a.cmeta[i.sha256] || metaOf(i); put.push(i); continue;
+      a.cloud[i.sha256] = now(i.sha256); a.cmeta[i.sha256] = a.cmeta[i.sha256] || metaOf(i); put.push(i); continue;
     }
     const s = sigOf(i);
     if (inn.has(s)) continue;
-    a.members.push(s); inn.add(s); a.meta[s] = metaOf(i); a.at[s] = now; put.push(i);
+    a.members.push(s); inn.add(s); a.meta[s] = metaOf(i); a.at[s] = now(s, a.sha[s] || i.sha256); put.push(i);
     if (!i.web) { if (!snaps[s]) snapped.push(s); snaps[s] = snapOf(i); }
     if (i.sha256 && !a.sha[s]) a.sha[s] = i.sha256;
   }
@@ -183,26 +185,40 @@ export function addNewToAlbum(id, items) {
   saveAlbums();
   return put;
 }
-/** 0.6.0 select many: takes these photos out of the album (the photos themselves are never touched). Returns how many. */
-export function removeManyFromAlbum(id, items) {
+/** 0.28.1 What this album holds of this photo (every number, its cloud copy) -> fn() puts exactly that back (the Move to album sheet's way back). */
+export function holding(id, i) {
+  const a = albums.find((x) => x.id === id); if (!a || !isIn(a, i)) return () => {};
+  const s = i.cloud ? '' : sigOf(i), sha = i.cloud ? i.sha256 : a.sha[s] || i.sha256;
+  const keys = a.members.filter((k) => k === s || (sha && a.sha[k] === sha)), cloud = !!sha && (a.cloud[sha] || 0) > 0, cm = a.cmeta[sha];
+  return () => {
+    const b = albums.find((x) => x.id === id); if (!b) return;
+    const now = latest(b);
+    for (const k of keys) if (!b.members.includes(k)) { b.members.push(k); b.at[k] = now(k, sha); }
+    if (cloud && !((b.cloud[sha] || 0) > 0)) { b.cloud[sha] = now(sha); if (cm) b.cmeta[sha] = b.cmeta[sha] || cm; }
+    saveAlbums();
+  };
+}
+/** 0.6.0 select many: takes these photos out of the album (the photos themselves are never touched). Returns how many.
+ *  0.28.1 (Scott 12/15: "it should disappear from the album it came from"): a photo leaves in EVERY form the album has it - its number on this
+ *  phone, an older number of the same photo, its cloud copy. Before, the form that was left still showed it there.
+ *  twins false (Delete, the Organizer's Undo): another file on this phone with the very same content keeps its place. */
+export function removeManyFromAlbum(id, items, { twins = true } = {}) {
   const a = albums.find((x) => x.id === id); if (!a) return 0;
-  const now = Date.now();
-  let n = 0;
-  for (const i of items) {
-    if (i.cloud) {
-      let hit = false;
-      if ((a.cloud[i.sha256] || 0) > 0) { a.cloud[i.sha256] = -now; hit = true; }
-      const mem = memberBySha(a, i.sha256);   // 11/25: a freed phone photo shown from the cloud
-      if (mem) { a.members.splice(a.members.indexOf(mem), 1); a.at[mem] = now; hit = true; }
-      if (hit) n++;
-      continue;
-    }
-    const s = sigOf(i), at = a.members.indexOf(s);
-    if (at < 0) continue;
-    a.members.splice(at, 1); a.at[s] = now; n++;
+  const inn = new Set(a.members), shas = new Set(a.members.map((k) => a.sha[k]).filter(Boolean)), now = latest(a);
+  const hit = items.filter((i) => (i.cloud ? (a.cloud[i.sha256] || 0) > 0 || shas.has(i.sha256) : inn.has(sigOf(i))));
+  if (!hit.length) return 0;
+  const keys = new Set(), all = new Set(), clouds = new Set();   // all: every number of this content goes
+  for (const i of hit) {
+    const s = i.cloud ? '' : sigOf(i), sha = i.cloud ? i.sha256 : a.sha[s] || i.sha256;
+    if (s) keys.add(s);
+    if (sha) { clouds.add(sha); if (i.cloud || twins) all.add(sha); }
   }
-  if (n) saveAlbums();
-  return n;
+  for (const k of a.members) if (a.sha[k] && all.has(a.sha[k])) keys.add(k);
+  a.members = a.members.filter((k) => !keys.has(k));
+  for (const k of keys) a.at[k] = now(k, a.sha[k]);
+  for (const sha of clouds) if ((a.cloud[sha] || 0) > 0) a.cloud[sha] = -now(sha);
+  saveAlbums();
+  return hit.length;
 }
 
 /** Album photos that are only in the cloud (not on this phone / not picked this visit), as items the screens can show.

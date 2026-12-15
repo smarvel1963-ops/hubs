@@ -126,7 +126,7 @@ export async function render(root, params, ctx) {
       gone.add(c.key);
     }
     const n = did.reduce((a, [, l]) => a + l.length, 0), to = [...new Set(did.map(([id]) => albumName(id)))];
-    if (n) last = { text: `${photos(n)} put in ${to.length > 2 ? `${to.length} places` : to.join(' and ')}.`, undo: () => { for (const [id, l] of did) { fill.forgive(id, l); removeManyFromAlbum(id, l); } for (const c of list) gone.delete(c.key); } };
+    if (n) last = { text: `${photos(n)} put in ${to.length > 2 ? `${to.length} places` : to.join(' and ')}.`, undo: () => { for (const [id, l] of did) { fill.forgive(id, l); removeManyFromAlbum(id, l, { twins: false }); } for (const c of list) gone.delete(c.key); } };
     if (full) note(NO_ROOM);
     paintUndo(); drawSugg(); paintCount();
   }
@@ -158,7 +158,7 @@ export async function render(root, params, ctx) {
         const some = a.items.slice(0, ASK), yes = some.filter((it) => p.has(String(it.id))), no = some.filter((it) => !p.has(String(it.id)));
         const back = []; let inn = yes.length;
         if (a.key[0] === 'n') { back.push(alike.answer(a.id, yes, no)); named = named.filter((x) => x.key !== a.key); } else if (a.key[0] === 'g') { if (yes.length) back.push(groups.answer(a.id, yes, true)); if (no.length) back.push(groups.answer(a.id, no, false)); }
-        else { const now = addNewToAlbum(a.id, yes); if (lastAddFull()) { note(NO_ROOM); return; } inn = now.length; if (now.length) back.push(() => { fill.forgive(a.id, now); removeManyFromAlbum(a.id, now); }); if (no.length) back.push(fill.never(a.id, no)); }
+        else { const now = addNewToAlbum(a.id, yes); if (lastAddFull()) { note(NO_ROOM); return; } inn = now.length; if (now.length) back.push(() => { fill.forgive(a.id, now); removeManyFromAlbum(a.id, now, { twins: false }); }); if (no.length) back.push(fill.never(a.id, no)); }
         if (back.length) last = { tag: a.key[0] === 'n' ? a.id : '', text: `${a.name}: ${inn ? `${photos(inn)} in` : 'none in'}${no.length ? `, ${formatCount(no.length)} left out` : ''}.`, undo: () => { for (const f of back.reverse()) f(); if (a.key[0] === 'n') { named = named.filter((x) => x.key !== a.key); asks = asks.filter((x) => x.key !== a.key); } } };
         paintUndo(); paintCount(); if (a.key[0] === 'n') { asks = asks.filter((x) => x !== a); drawAsks(); loadNamed(a.id).catch(() => {}); } else loadAsks();
       }

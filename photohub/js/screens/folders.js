@@ -62,7 +62,8 @@ export function pickFolder(all, { title = 'Move to which folder?', exclude = '' 
         back.remove();
         const n = await askText({ title: 'New folder', label: 'Its name - like "Grandkids" or "Trips/Beach 2026" (a / makes it a folder inside another).', ok: 'Make folder' });
         if (!n) return done(null);
-        try { const id = await F.create(n); done({ id, p: F.cleanPath(n) }); } catch (er) { toast(er.message || String(er)); done(null); }
+        // 0.28.1 a name that is there already is that folder (a second one of the same name hid what went in)
+        try { const had = await F.find(n); done(had ? { id: had.id, p: had.p } : { id: await F.create(n), p: F.cleanPath(n) }); } catch (er) { toast(er.message || String(er)); done(null); }
       }
     });
     setTimeout(() => q.focus(), 50);
@@ -186,9 +187,12 @@ export async function render(root, params, ctx) {
       } else if (b.id === 'fsend' && picked.size) {
         const moving = pickedItems(), at = b.getBoundingClientRect();
         sendMenu(moving, { x: at.left + at.width / 2, y: at.top - 6 }, {
-          title: `Send ${moving.length.toLocaleString()} to`,
-          done: async (to) => {   // into an album: they leave this folder (a move)
-            if (to && me) { await F.remove(me.id, path, moving.map((x) => x.sha256)).catch((er) => toast(er.message || String(er))); toast(`${moving.length.toLocaleString()} moved to ${albumName(to)}`); }
+          title: `Send ${moving.length.toLocaleString()} to`, exclude: path,
+          done: async (to, sent) => {   // into an album, or (0.28.1) another folder: they leave this folder (a move)
+            const went = sent ? sent.items : moving, name = sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to);
+            if (me && !(sent && sent.folder.id === me.id)) {
+              try { await F.remove(me.id, path, went.map((x) => x.sha256)); toast(`${went.length.toLocaleString()} moved to ${name}`); } catch (er) { toast(`Not taken out of this folder: ${er.message || er}`); }
+            }
             stopPicking(); await refresh();
           },
           onVault: () => stopPicking(),
@@ -196,7 +200,7 @@ export async function render(root, params, ctx) {
       }
       else if (b.id === 'fnew') {
         const n = await askText({ title: 'New folder', label: path ? `A folder inside "${name}".` : 'Its name - like "Grandkids" or "Beach 2026".', ok: 'Make folder' });
-        if (n) { await F.create(path ? `${path}/${n}` : n); toast(`Made "${F.cleanPath(n)}"`); await refresh(); }
+        if (n) { const p = path ? `${path}/${n}` : n, had = await F.find(p); if (had) toast(`"${had.p.split('/').pop()}" is there already`); else { await F.create(p); toast(`Made "${F.cleanPath(n)}"`); } await refresh(); }
       } else if (b.id === 'fren') {
         const n = await askText({ title: 'Rename folder', label: 'Its new name (the same change happens on your PC).', value: name, ok: 'Rename' });
         if (n && F.cleanPath(n) !== name) {
@@ -216,6 +220,7 @@ export async function render(root, params, ctx) {
       } else if (b.id === 'fmove' && picked.size) {
         const to = await pickFolder(await F.list(true), { exclude: path });
         if (!to) return;
+        if (to.id === me.id) { toast(`Already in "${name}"`); return; }   // 0.28.1 this folder's own name typed under New folder
         const moving = items.filter((x) => picked.has(x.sha256));
         toast('Moving...');
         await F.add(to.id, to.p, moving);

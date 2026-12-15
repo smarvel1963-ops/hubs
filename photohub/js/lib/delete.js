@@ -103,7 +103,7 @@ async function run(items, phone, shas, folder, own) {
       await forget(s).catch(() => null);   // first, so a small copy on its way up can't land after the delete
       try { await cloudCall(account, '/v1/photos/' + s, { method: 'DELETE' }); cloud++; } catch (e) { unforget(s); /* counted below */ }
     }
-    for (const a of mine.albumList()) mine.removeManyFromAlbum(a.id, items);
+    for (const a of mine.albumList()) mine.removeManyFromAlbum(a.id, items, { twins: false });
     if (folder && folder.id && shas.length) await F.remove(folder.id, folder.p, shas).catch(() => null);
     const note = shas.length && cloud < shas.length ? ` (${formatCount(shas.length - cloud)} cloud ${shas.length - cloud === 1 ? 'copy' : 'copies'} couldn't be reached - try again later)` : '';
     const keptNote = kept ? ` - ${formatCount(kept)} kept (Android was told No)` : '';

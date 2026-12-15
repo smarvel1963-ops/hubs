@@ -54,6 +54,8 @@ export async function save(id, change) {
   const ch = cleanDoc(change);
   for (let i = 0; i < 6; i++) {
     const { doc: cur, ver } = await get(id);
+    // 0.28.1 what you do now is the latest word, also when the PC's clock ran ahead of this phone's (or a photo moved out would stay)
+    if (cur && i === 0) for (const [sha, t] of Object.entries(ch.m)) { const c = cur.m[sha] || 0; if (c * t < 0 && Math.abs(c) >= Math.abs(t)) ch.m[sha] = Math.sign(t) * (Math.abs(c) + 1); }
     const doc = tidy(cur ? merge(cur, ch) : ch);
     if (cur && same(doc, tidy(cur))) return doc;
     const bytes = new TextEncoder().encode(JSON.stringify(doc));
@@ -70,6 +72,9 @@ export async function save(id, change) {
 
 const metaOf = (it) => ({ d: Number(it.fileDate ?? it.date) || 0, v: it.type === 'video' ? 1 : 0, n: String(it.name || '').slice(0, 120) });
 
+/** 0.28.1 The folder with this name (big or small letters are the same, as on the PC), or null. */
+export async function find(path) { const p = cleanPath(path).toLowerCase(); return (p && (await list(true)).find((f) => f.p.toLowerCase() === p)) || null; }
+
 /** Makes a folder (path like "Trips/Beach 2026"). -> id */
 export async function create(path) {
   const p = cleanPath(path);
@@ -84,7 +89,8 @@ export async function add(id, path, items) {
   const now = Date.now(), m = {}, meta = {};
   for (const it of items) if (it && /^[0-9a-f]{64}$/.test(it.sha256 || '')) { m[it.sha256] = now; meta[it.sha256] = metaOf(it); }
   if (!Object.keys(m).length) return 0;
-  await save(id, { p: path, m, meta });
+  const d = await save(id, { p: path, m, meta });
+  if (d.g > 0) { changed(); throw new Error(`"${path.split('/').pop()}" was deleted on another device - pick another folder`); }   // 0.28.1: nothing went in, so nothing may leave its album
   return Object.keys(m).length;
 }
 

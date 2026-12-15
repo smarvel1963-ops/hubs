@@ -31,7 +31,7 @@ import { askText, openSheet as sheet } from '../ui.js';
 import { groupByDay, formatDayLabel, formatBytes, formatDuration, formatCount } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
 import { sendMenu } from './sendto.js';
-import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum } from '../lib/mine.js';
+import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum, inAlbums, holding } from '../lib/mine.js';
 import { noteSend, rank } from '../lib/send-use.js';
 import { paintStrip } from '../lib/select-strip.js';
 import { askDelete } from '../lib/delete.js';   // 11/29 Delete (Scott: "not easy to delete one")
@@ -361,13 +361,14 @@ export async function render(root, params, ctx) {
   root.querySelector('#show').addEventListener('click', () => { setSelecting(false); openSlideshow(everyItem(), { title: `${root.querySelector('.subbar h1').textContent}${howMany > SHOW_MAX ? ` - the newest ${formatCount(SHOW_MAX)}` : ''}` }); });
   let howMany = 0;
 
+  let leftHere = 0;   // photos that left this album while it is open
   async function loadMore() {
     if (loading || !hasMore || !alive) return;
     loading = true;
     status.innerHTML = '<div class="loading">Loading photos...</div>';
     try {
-      const r = await pageAt(offset);
-      if (!alive) return;
+      let r;
+      for (;;) { const was = leftHere; r = await pageAt(offset); if (!alive) return; if (leftHere === was) break; }   // 0.28.1 a photo moved out while this page was coming: ask again from the new place, or one is skipped
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;
       howMany = r.total;
@@ -439,7 +440,7 @@ export async function render(root, params, ctx) {
     const one = byId.get(cell.dataset.id);
     sendMenu([one], { x, y }, {
       onSelectMore: () => { setSelecting(true); if (!picked.has(cell.dataset.id)) toggleCell(cell); },
-      done: (to) => { if (albumId) { leaveAlbum([one], to); ctx.rerender(); } },
+      done: (to, sent) => { if (albumId) { leaveAlbum([one], to, sent); ctx.rerender(); } },
     });
   }
   const cancelPress = () => { clearTimeout(pressT); pressT = null; };
@@ -466,7 +467,8 @@ export async function render(root, params, ctx) {
     if (selecting) { toggleCell(cell); return; }
     // 11/25 swipe: left / right pages through this screen's photos, loading more at the end
     openViewer(byId.get(cell.dataset.id), { items: () => order, hasMore: () => hasMore, more: () => loadMore(),
-      from: albumId ? { album: albumId } : null, drop: (it) => dropCell(it) });
+      from: albumId ? { album: albumId } : null, drop: (it) => dropCell(it),
+      closed: () => { if (alive && albumId) dropLeft(); } });
   });
   root.querySelector('#selBtn').addEventListener('click', () => setSelecting(!selecting));
   if (pairing) { setSelecting(true); for (const id of ['#selShare', '#selTag', '#selDel', '#selAll', '#selBtn']) root.querySelector(id).hidden = true; }
@@ -480,19 +482,42 @@ export async function render(root, params, ctx) {
   // 11/29 (Scott: "anything that moves to another folder needs to leave current one"): from inside an album, sending photos to a
   // different album takes them out of this one - a move, not a copy. (A phone folder in the Gallery is the phone's own: a photo
   // there stays on the phone; only Photo Hub's albums and folders move.)
-  function leaveAlbum(items, to) {
-    if (!albumId || !to || to === albumId || !items.length) return 0;
-    const n = removeManyFromAlbum(albumId, items);
-    if (n) note(`${formatCount(n)} moved to ${albumName(to)}`);
+  // 0.28.1 sent = they went into a folder (sendto.js): the same move. One that is not backed up can't go in a folder yet, so it stays here.
+  function leaveAlbum(items, to, sent = null) {
+    const went = sent ? sent.items : items;
+    if (!albumId || (!to && !sent) || to === albumId || !went.length) return 0;
+    const n = removeManyFromAlbum(albumId, went), stay = items.length - went.length;
+    if (n) note(`${formatCount(n)} moved to ${sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to)}${stay ? ` - ${formatCount(stay)} not backed up yet ${stay === 1 ? 'stays' : 'stay'} here` : ''}`);
     return n;
+  }
+  // 0.28.1 a photo taken out of this album while it was open full screen (its lit button tapped) is gone from the page behind it too
+  function dropLeft() {
+    const still = inAlbums([albumId]);
+    for (const it of order.slice()) if (!still(it)) dropCell(it);
+    if (!order.length) ctx.rerender();   // nothing left: the page says so
   }
   function dropCell(it) {
     if (!it) return;
-    const id = String(it.id);
+    const id = String(it.id), had = order.length;
     list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`)?.remove(); picked.delete(id);
     order = order.filter((x) => x !== it && String(x.id) !== id);
+    // 0.28.1 the album is one shorter: so is its count, and the next page starts one earlier (or a photo would be skipped). Not for "Phone only":
+    // that photo is still in the album, as its cloud copy.
+    if (albumId && order.length < had && !inAlbum(albumId, it)) { leftHere++; if (years) years = years.filter((x) => String(x.id) !== id); offset = Math.max(0, offset - 1); howMany = Math.max(0, howMany - 1); root.querySelector('#count').textContent = `${formatCount(howMany)} ${howMany === 1 ? 'item' : 'items'}`; }
     if (lib) { const at = lib.findIndex((x) => String(x.id) === id); if (at >= 0) { lib = lib.filter((x, i) => i !== at); if (at < offset) offset--; } }   // 0.19.0: or it looks like a change from outside
-    for (const b of blocks.values()) { const i = b.items.findIndex((x) => String(x.id) === id); if (i >= 0) { b.items.splice(i, 1); break; } }
+    for (const [grid, b] of blocks) { const i = b.items.findIndex((x) => String(x.id) === id); if (i >= 0) { b.items.splice(i, 1); dayLess(grid); break; } }
+  }
+  // 0.28.1 the day over it counts one less; a day with nothing left goes too
+  function dayLess(grid) {
+    let h = grid; while (h && !h.matches('.day')) h = h.previousElementSibling;
+    if (!h) return;
+    const grids = []; for (let g = h.nextElementSibling; g && blocks.has(g); g = g.nextElementSibling) grids.push(g);
+    const n = grids.reduce((s, g) => s + blocks.get(g).items.length, 0), last = grids.includes(lastGrid);
+    if (last) lastDayN = n;
+    if (n) { h.querySelector('span').textContent = `${n}`; return; }
+    for (const g of grids) { blockIO.unobserve(g); blocks.delete(g); g.remove(); }
+    h.remove();
+    if (last) { lastDay = null; lastGrid = null; lastDayCount = null; }
   }
   // 11/26 (Scott: "doesn't give you drop downs to send them all to a particular place like the vault"): "Send to" opens the same menu
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
@@ -509,7 +534,7 @@ export async function render(root, params, ctx) {
     }
     const r = e.currentTarget.getBoundingClientRect();
     sendMenu(pickedItems(), { x: r.left + r.width / 2, y: r.top - 6 }, {
-      done: (to) => { const items = pickedItems(); setSelecting(false); if (albumId) { leaveAlbum(items, to); ctx.rerender(); } },
+      done: (to, sent) => { const items = pickedItems(); setSelecting(false); if (albumId) { leaveAlbum(items, to, sent); ctx.rerender(); } },
       onVault: () => setSelecting(false),
     });
   });
@@ -621,7 +646,8 @@ export function openViewer(item, nav = null) {
   const body = v.firstElementChild;
   let cur = item, cloudUrl = '', stopFull = null;   // 0.18.0 stopFull: the full photo still coming from the cloud (stopped when you swipe on)
   const gone = new Set();   // 11/29 moved away or deleted while the viewer is open: no longer in the swipe order
-  const list = () => (nav && nav.items ? nav.items().filter((x) => x && !gone.has(x)) : [cur]);
+  const keyOf = (x) => `${x.cloud ? 'c' : 'p'}${x.id}`;   // 0.28.1 by name: a folder read again behind the photo has new copies of the same list
+  const list = () => (nav && nav.items ? nav.items().filter((x) => x && !gone.has(keyOf(x))) : [cur]);
   // 11/27 ranked: the Send to row's order is set when the photo opens and stays put while you swipe (buttons never jump under your thumb)
   const places = sendPlaces();
   const at = () => { const l = list(); const i = l.indexOf(cur); return i >= 0 ? i : l.findIndex((x) => x.id === cur.id && !!x.cloud === !!cur.cloud); };
@@ -638,7 +664,7 @@ export function openViewer(item, nav = null) {
     // 11/22: a picked photo (web version) can go into the Private Vault; picked videos play right here.
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
     const cloud = !!it.cloud;
-    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} Albums</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} Add to album</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) || canFixVideo(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
+    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) || canFixVideo(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
       <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
       ${sendRow(it, places)}
@@ -687,11 +713,14 @@ export function openViewer(item, nav = null) {
     // each - tap again to take it back out (the photo itself never moves) - plus the Private Vault and More (your albums, New album).
     const vs = body.querySelector('.vsend');
     if (vs) vs.addEventListener('click', (e) => {
+      if (gone.has(keyOf(it))) return;   // 0.28.1 a quick second tap: it is on its way already (it would come out of the new album too)
       const f = e.target.closest('[data-hf]');
       if (f) {
         const id = isHomeFolder(f.dataset.hf) ? ensureAlbum(f.dataset.hf) : f.dataset.hf;
         if (!id || !albumName(id)) return;
-        const on = toggleInAlbum(id, it);
+        // 0.28.1 inside an album or a folder a tap is a move, also when the photo is in that place already (it was in both): it leaves this one
+        const fr = nav && nav.from, move = !!fr && (fr.album ? fr.album !== id && inAlbum(fr.album, it) : !!fr.folder);
+        const on = (move && inAlbum(id, it)) || toggleInAlbum(id, it);
         if (on) noteSend(id);   // 11/27 ranked by use (taking it back out is not a send)
         f.classList.toggle('on', on);
         f.setAttribute('aria-pressed', on ? 'true' : 'false');
@@ -706,15 +735,16 @@ export function openViewer(item, nav = null) {
       if (m) {
         const r = m.getBoundingClientRect();
         sendMenu([it], { x: r.left + r.width / 2, y: r.top - 6 }, {
-          title: 'Send to',
-          done: (to) => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed();
-            if (leaveFrom(it, to)) { note(`Moved to ${albumName(to)}`); leave(it, 450); } else moveOn(it); },
+          title: 'Send to', exclude: nav && nav.from && nav.from.folder ? nav.from.folder.p : '',
+          done: (to, sent) => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed();
+            if (leaveFrom(it, to, sent)) { note(`Moved to ${sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to)}`); leave(it, 450); } else moveOn(it); },
           onVault: () => close(),
         });
       }
     });
     const ta = body.querySelector('#toalbum');
-    if (ta) ta.addEventListener('click', () => albumPicker(it));
+    if (ta) ta.addEventListener('click', () => !gone.has(keyOf(it)) && albumPicker(it, { from: nav && nav.from, leaveFrom: (to) => leaveFrom(it, to), closed: (left) => { repaintRow(); if (left) leave(it, 0); } }));
+    const repaintRow = () => { for (const b of body.querySelectorAll('.vsend [data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed(); };
     const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join('') + (!cloud && !isVideo && looks.available() ? `<button class="vlike" data-like>${icons.search} Photos like this one</button>` : ''); };
     body.querySelector('#vtags').addEventListener('click', (e) => { if (e.target.closest('[data-like]')) { close(); location.hash = `#alike?id=${encodeURIComponent(it.id)}`; } });
     paintTags();
@@ -742,19 +772,27 @@ export function openViewer(item, nav = null) {
   function moveOn(sent) { setTimeout(() => { if (v.isConnected && cur === sent && sw && nav) sw.next(); }, 450); }
   // 11/29 MOVE (Scott: "anything that moves to another folder needs to leave current one"): opened from an album or a folder, a photo
   // sent somewhere else leaves that album / folder. -> true when it left.
-  function leaveFrom(it, to) {
+  function leaveFrom(it, to, sent = null) {   // 0.28.1 sent: it went into a folder (sendto.js)
     const fr = nav && nav.from;
-    if (!fr || !to) return false;
+    if (!fr || (!to && !sent)) return false;
     if (fr.album) { if (fr.album === to) return false; return removeManyFromAlbum(fr.album, [it]) > 0; }
-    if (fr.folder && fr.folder.id) { const s = shaOf(it) || it.sha256; if (!s) return false; F.remove(fr.folder.id, fr.folder.p, [s]).catch((e) => note(`Not taken out of the folder: ${e.message || e}`)); return true; }
+    if (fr.folder && fr.folder.id) { if (sent && sent.folder.id === fr.folder.id) return false; const s = shaOf(it) || it.sha256; if (!s) return false; F.remove(fr.folder.id, fr.folder.p, [s]).catch((e) => note(`Not taken out of the folder: ${e.message || e}`)); return true; }
     return false;
   }
   // a photo that left this list (moved / deleted): the next one slides in (the one before at the end; the viewer closes when none are left)
   function leave(it, wait) {
-    const l = list(), i = l.indexOf(it), nx = i >= 0 ? (l[i + 1] || l[i - 1] || null) : null;
-    gone.add(it);
-    if (nav && nav.drop) nav.drop(it);
-    setTimeout(() => { if (!v.isConnected || cur !== it) return; if (nx) draw(nx); else close(); }, wait);
+    const l = list(), i = l.findIndex((x) => keyOf(x) === keyOf(it)), off = [it];
+    if (nav && nav.from && nav.from.album) { const still = inAlbums([nav.from.album]); for (const x of l) if (x !== it && !still(x)) off.push(x); }   // 0.28.1 the same photo a second time left with it
+    for (const x of off) gone.add(keyOf(x));
+    const ok = (x) => !gone.has(keyOf(x)), before = i > 0 ? l.slice(0, i).filter(ok).pop() : null;
+    let nx = i >= 0 ? l.slice(i + 1).find(ok) : null;
+    if (nav && nav.drop) for (const x of off) nav.drop(x);
+    const here = () => v.isConnected && cur === it;
+    setTimeout(async () => {
+      if (!here()) return;
+      if (!nx && i >= 0 && nav) { if (nav.more && nav.hasMore && nav.hasMore()) await nav.more(); const r = list(); nx = r[before ? r.findIndex((x) => keyOf(x) === keyOf(before)) + 1 : 0]; if (!here()) return; }   // 0.28.1 it was the last one loaded: the next page has the next one
+      if (nx || before) draw(nx || before); else close();
+    }, wait);
   }
 
   draw(item);
@@ -843,26 +881,53 @@ export function note(text) {
 }
 
 // YOUR OWN ALBUMS (11/22): tick the albums this photo goes in; "New album" makes one and puts the photo in it.
-function albumPicker(item) {
+// 0.28.1 MOVE (Scott 12/15: "When you move a photo to another album, it should disappear from the album it came from"): opened from an album or
+// a folder, the first tick takes the photo out of that one - its own tick goes off right there. Tick it again and it is in both; take the new
+// tick off again and the photo is back where it was. opts: { from: {album} | {folder}, leaveFrom(to) -> true when it left, closed(left) }
+function albumPicker(item, { from = null, leaveFrom = () => false, closed = () => {} } = {}) {
   const back = document.createElement('div');
   back.className = 'sheet-backdrop';
+  const home = from && from.album && inAlbum(from.album, item) ? from.album : '', folder = !home && from && from.folder ? from.folder : null;
+  const put = [];              // albums ticked on this sheet
+  let moved = false, stay = false, putBack = null;
+  const ticked = (id) => {     // a new tick: the photo leaves where it was opened from, once
+    noteSend(id); put.push(id);
+    if (!stay && home && id !== home && inAlbum(home, item)) { putBack = holding(home, item); moved = leaveFrom(id); }
+  };
+  const unticked = (id) => {   // the only new tick is off again: back where it was
+    if (put.includes(id)) put.splice(put.indexOf(id), 1);
+    if (moved && !put.length && home && !inAlbum(home, item)) { putBack(); moved = false; }
+  };
+  const end = () => {
+    back.remove();
+    const to = put.filter((id) => inAlbum(id, item)).pop();
+    if (folder && to) moved = leaveFrom(to);
+    const left = folder ? moved && !!to : !!home && !inAlbum(home, item);
+    if (left) note(to ? `Moved to ${albumName(to)}` : `Taken out of ${albumName(home)} - the photo itself stays where it is`);
+    closed(left);
+  };
   const draw = () => {
     // 11/27: the 3 home folders always first (made on first use), then your own albums
     const all = myAlbums(), inn = new Set(albumsWith(item));
     const mine = [...HOME_FOLDERS.map((f) => ({ total: 0, ...(all.find((a) => a.id === f.id) || {}), id: f.id, name: f.name })), ...all.filter((a) => !isHomeFolder(a.id))];
-    back.innerHTML = `<div class="sheet"><div class="grab"></div><h2>Add to album</h2>
+    back.innerHTML = `<div class="sheet"><div class="grab"></div><h2>${home || folder ? 'Move to album' : 'Add to album'}</h2>
+      ${home || folder ? `<p class="pick-note">It leaves ${home ? esc(albumName(home)) : `the folder "${esc(folder.p.split('/').pop())}"`} when you pick another album.${home ? ' To keep it in both, tick that one again.' : ''}</p>` : ''}
       <div class="album-pick">${mine.length ? mine.map((a) => `<button data-a="${esc(a.id)}" class="${inn.has(a.id) ? 'on' : ''}"><span class="box">${inn.has(a.id) ? icons.check : ''}</span><span class="nm">${esc(a.name)}</span><span class="ct">${a.total}</span></button>`).join('') : '<p class="note">No albums yet - make your first one.</p>'}</div>
       <div class="actions"><button class="primary-btn" data-new>+ New album</button><button class="ghost-btn" data-done>Done</button></div></div>`;
   };
   draw();
   back.addEventListener('click', async (e) => {
-    if (e.target === back || e.target.closest('[data-done]')) { back.remove(); return; }
+    if (e.target === back || e.target.closest('[data-done]')) { end(); return; }
     const a = e.target.closest('[data-a]');
-    if (a) { const id = isHomeFolder(a.dataset.a) ? ensureAlbum(a.dataset.a) : a.dataset.a; if (id && toggleInAlbum(id, item)) noteSend(id); draw(); return; }   // 11/27 counts toward the ranked order
+    if (a) {
+      const id = isHomeFolder(a.dataset.a) ? ensureAlbum(a.dataset.a) : a.dataset.a;
+      if (id) { const on = toggleInAlbum(id, item); if (id === home) { stay = on; moved = false; } else if (on) ticked(id); else unticked(id); }   // 11/27 a tick counts toward the ranked order
+      draw(); return;
+    }
     if (e.target.closest('[data-new]')) {
       back.remove();
       const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' });
-      if (n) { const id = createAlbum(n); toggleInAlbum(id, item); }
+      if (n) { const id = createAlbum(n); if (toggleInAlbum(id, item)) ticked(id); }
       document.body.appendChild(back); draw();
     }
   });

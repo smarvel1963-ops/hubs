@@ -24,12 +24,27 @@ const st = { last: 0, error: '', running: false };
 export function status() { return { ...st }; }
 
 const metaOf = (i) => ({ d: Number(i.fileDate ?? i.date) || 0, v: i.type === 'video' ? 1 : 0, n: String(i.name || '').slice(0, 120) });
-const markOf = (a, key) => (a.at[key] ? (a.members.includes(key) ? a.at[key] : -a.at[key]) : undefined);
-function setMark(a, key, t) {
-  const i = a.members.indexOf(key);
-  if (t > 0 && i < 0) a.members.push(key);
-  if (t < 0 && i >= 0) a.members.splice(i, 1);
-  a.at[key] = Math.abs(t);
+// 0.28.1 ONE PHOTO, SEVERAL NUMBERS (the same file twice on this phone, or an older number of it): to the other devices it is one photo. It is
+// in the album while any of its numbers is in, and a "moved out" from another device takes every number out - before, only one of them left and
+// the photo still showed. inn = the album's members as a Set.
+function markOf(a, keys, inn) {
+  const top = (l) => l.reduce((n, k) => Math.max(n, Math.abs(a.at[k] || 0)), 0), here = keys.filter((k) => inn.has(k));
+  const t = top(here.length ? here : keys);
+  return t ? (here.length ? t : -t) : undefined;
+}
+function setMark(a, keys, inn, t) {
+  const here = keys.filter((k) => inn.has(k)), last = keys[keys.length - 1];
+  for (const k of here.length && t < 0 ? here : [here[0] || last]) {
+    if (t > 0 && !inn.has(k)) { a.members.push(k); inn.add(k); }
+    if (t < 0 && inn.has(k)) { a.members.splice(a.members.indexOf(k), 1); inn.delete(k); }
+    a.at[k] = Math.abs(t);
+  }
+}
+/** sha -> the numbers (keys) this album knows that photo by */
+function keysOf(a) {
+  const m = new Map();
+  for (const [k, s] of Object.entries(a.sha)) if (s) { const l = m.get(s); if (l) l.push(k); else m.set(s, [k]); }
+  return m;
 }
 function learnShas(a) {
   for (const key of Object.keys(a.at)) {
@@ -52,12 +67,13 @@ export function toDoc() {
   const doc = { v: 1, albums: {}, meta: {} };
   for (const a of albums) {
     learnShas(a);
-    const m = {};
-    for (const [key, t] of Object.entries(a.at)) {
-      const sha = a.sha[key];
-      if (!sha || !t) continue;
-      m[sha] = pick(m[sha], a.members.includes(key) ? t : -t);
-      if (!doc.meta[sha]) {
+    const m = {}, inn = new Set(a.members);
+    for (const [sha, all] of keysOf(a)) {
+      const keys = all.filter((k) => a.at[k]), t = markOf(a, keys, inn);
+      if (!t) continue;
+      m[sha] = t;
+      for (const key of keys) {
+        if (doc.meta[sha]) break;
         const snap = mine.snapFor(key);
         const meta = a.meta[key] || (snap ? metaOf(snap) : null);
         if (meta) doc.meta[sha] = meta;
@@ -96,24 +112,25 @@ export function apply(cloud) {
     }
     if (ca.nt > a.nameAt || (ca.nt === a.nameAt && ca.n > a.name)) { a.name = ca.n; a.nameAt = ca.nt; }
     learnShas(a);
-    const keyBySha = new Map(Object.entries(a.sha).map(([k, s]) => [s, k]));
+    const bySha = keysOf(a), inn = new Set(a.members);
     for (const [sha, t] of Object.entries(ca.m)) {
       if (a.swap && a.swap[sha]) { a.cloud[sha] = pick(a.cloud[sha], -a.swap[sha]); continue; }   // the old copy of a re-sent photo
-      let key = keyBySha.get(sha);
-      if (!key) {
+      let keys = bySha.get(sha);
+      if (!keys) {
         const found = lookups.itemsForSha(sha)[0];   // the same photo is on this phone / picked this visit
         if (found) {
-          key = mine.sigOf(found);
+          const key = mine.sigOf(found);
           a.sha[key] = sha;
-          keyBySha.set(sha, key);
+          keys = [key]; bySha.set(sha, keys);
           mine.keepSnapFor(found);
           if (!a.meta[key]) a.meta[key] = metaOf(found);
         }
       }
-      if (key) {
-        let win = pick(markOf(a, key), t);
+      if (keys) {
+        const was = markOf(a, keys, inn);
+        let win = pick(was, t);
         if (a.cloud[sha] !== undefined) { win = pick(win, a.cloud[sha]); delete a.cloud[sha]; delete a.cmeta[sha]; }   // now found here
-        if (win !== markOf(a, key)) setMark(a, key, win);
+        if (win !== was) setMark(a, keys, inn, win);
       } else {
         const w = pick(a.cloud[sha], t);
         a.cloud[sha] = w;
