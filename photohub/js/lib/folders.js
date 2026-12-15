@@ -8,6 +8,8 @@
 import * as account from './account.js';
 import { cloudBase } from '../backup/cloud-target.js';
 import { cleanDoc, merge, tidy, same, members, cleanPath, newId, FOLDER_ID } from './folder-merge.js';
+import * as cloudList from './cloud-list.js';
+import * as rough from './rough.js';
 
 export { members, cleanPath };
 let cache = { at: 0, list: null };
@@ -68,6 +70,26 @@ export async function save(id, change) {
     return doc;
   }
   throw new Error('That folder kept changing - please try again');
+}
+
+/** 0.28.2 The photos in a folder as items the grid and the viewer can show, the newest first (lib/timeline.js newest). A photo has the same day here
+ *  as everywhere else: the one in your cloud's list (for a photo put in on the PC the folder only knows the file's own time, which can be the day it was
+ *  copied), or the year you gave an old print. */
+export function itemsOf(doc) {
+  return rough.apply(members(doc).map((sha) => {
+    const m = doc.meta[sha] || {}, c = cloudList.find(sha);
+    return { cloud: true, id: sha, sha256: sha, type: m.v ? 'video' : 'image', name: m.n || (c && c.name) || '', date: (c && c.date > 0 ? c.date : m.d) || 0 };
+  })).sort(rough.newest);
+}
+/** Brings in what this phone remembers of the cloud's list for itemsOf() - at most a moment, the folder opens anyway. */
+export const ready = (ms = 1500, also = null) => Promise.race([Promise.allSettled([cloudList.get(), also]), new Promise((ok) => setTimeout(ok, ms))]);
+/** fn() when the cloud's list was not here before and came in (from the cloud, or from this phone when that took longer than ready() waits). -> stop() */
+export function onListed(fn) {
+  let had = cloudList.ready(), on = true;
+  const look = () => { const now = cloudList.ready(); if (on && now && !had) fn(); had = now; };
+  if (!had) cloudList.get().then(look).catch(() => null);
+  const stop = cloudList.onChange((what) => { if (what !== 'busy') look(); });
+  return () => { on = false; stop(); };
 }
 
 const metaOf = (it) => ({ d: Number(it.fileDate ?? it.date) || 0, v: it.type === 'video' ? 1 : 0, n: String(it.name || '').slice(0, 120) });

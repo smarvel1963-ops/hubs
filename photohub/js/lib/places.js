@@ -11,6 +11,7 @@
 import { isNative, listMedia, requestLocation as askLocation } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { gpsFromFile } from './exif-gps.js';
+import { newest } from './timeline.js';   // 0.28.2
 
 const TILE = 5;   // degrees per town file
 const BATCH = 100;
@@ -244,7 +245,7 @@ export async function list() {
 
 /** One place's photos, newest first. */
 export async function items(key) {
-  return (await located()).filter((x) => x.p === key).map((x) => x.item).sort((a, b) => (b.date || 0) - (a.date || 0));
+  return (await located()).filter((x) => x.p === key).map((x) => x.item).sort(newest);
 }
 /** The place's name ("Little Rock, AR"), from what is remembered. */
 export async function label(key) {

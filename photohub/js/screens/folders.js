@@ -14,6 +14,8 @@ import { icons } from '../icons.js';
 import { esc, askText, openSheet } from '../ui.js';
 import * as account from '../lib/account.js';
 import * as F from '../lib/folders.js';
+import * as rough from '../lib/rough.js';
+import * as library from '../lib/library.js';
 import { cloudThumbUrl, readyThumb } from '../lib/cloud-images.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0: pictures load where you are looking, not all 120 at once
 import { openViewer } from './photos.js';
@@ -96,13 +98,18 @@ export async function render(root, params, ctx) {
     return () => { alive = false; };
   }
 
-  let all = [], me = null, doc = null, items = [];
+  let all = [], me = null, doc = null, items = [], late = false;
   async function load(fresh) {
+    const known = path ? F.ready(1500, rough.count() ? library.load().then(() => setTimeout(lineUp)) : null) : null;   // 0.28.2 a year given to the photo on this phone counts here too
     all = await F.list(fresh);
     me = all.find((f) => f.p === path) || null;
     doc = me ? (await F.get(me.id)).doc : null;
-    items = doc ? F.members(doc).map((sha) => { const m = doc.meta[sha] || {}; return { cloud: true, id: sha, sha256: sha, type: m.v ? 'video' : 'image', name: m.n || '', date: m.d || 0 }; })
-      .sort((a, b) => (b.date || 0) - (a.date || 0)) : [];
+    if (doc) await known;
+    const was = new Map(items.map((x, i) => [x.sha256, i]));
+    late = false; items = doc ? F.itemsOf(doc) : [];   // the newest first (0.28.2 lib/folders.js)
+    if (was.size && document.querySelector('.viewer')) {   // an open photo keeps its place in the line; what is new waits at the end until it is closed
+      items = items.filter((x) => was.has(x.sha256)).sort((a, b) => was.get(a.sha256) - was.get(b.sha256)).concat(items.filter((x) => !was.has(x.sha256))); late = true;
+    }
   }
   function drawSubs() {
     const subs = F.children(all, path);
@@ -134,7 +141,17 @@ export async function render(root, params, ctx) {
     paintStrip($('#selStrip'), picking ? pickedItems() : [], (sha) => { picked.delete(sha); drawSel(); });
   }
   const pickedItems = () => items.filter((x) => picked.has(x.sha256));
-  const stopPicking = () => { picking = false; picked.clear(); drawSel(); };
+  const stopPicking = () => { picking = false; picked.clear(); if (late) lineUp(); drawSel(); };
+  // 0.28.2 a photo got another day (About when in the viewer, the cloud's list came in): the photos line up again - never behind an open photo or
+  // while you are picking, then right after that
+  function lineUp() {
+    if (!alive || !doc || !items.length) return;
+    if (picking || document.querySelector('.viewer')) { late = true; return; }
+    late = false;
+    const here = new Set(items.map((x) => x.sha256)), was = items;
+    items = F.itemsOf(doc).filter((x) => here.has(x.sha256));
+    if (items.some((x, i) => x.sha256 !== was[i].sha256)) drawGrid();
+  }
   async function refresh(fresh = true) {
     try { await load(fresh); } catch (e) { $('#subs').innerHTML = `<div class="note">${esc(e.message || e)}</div>`; return; }
     if (!alive) return;
@@ -160,7 +177,7 @@ export async function render(root, params, ctx) {
   grid.addEventListener('pointermove', (e) => { if (pressT && pressAt && Math.hypot(e.clientX - pressAt[0], e.clientY - pressAt[1]) > 10) cancelPress(); });
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) grid.addEventListener(ev, cancelPress);
   grid.addEventListener('contextmenu', (e) => { if (e.target.closest('.cell[data-sha]')) e.preventDefault(); });   // never the browser's own menu on a hold
-  const dropItem = (x) => { items = items.filter((y) => y !== x); picked.delete(x.sha256); root.querySelector(`.cell[data-sha="${x.sha256}"]`)?.remove(); $('#fcount').textContent = items.length ? count(items.length) : ''; };
+  const dropItem = (x) => { items = items.filter((y) => y.sha256 !== x.sha256); picked.delete(x.sha256); root.querySelector(`.cell[data-sha="${x.sha256}"]`)?.remove(); $('#fcount').textContent = items.length ? count(items.length) : ''; };
 
   root.addEventListener('click', async (e) => {
     const go = e.target.closest('[data-go]');
@@ -171,7 +188,7 @@ export async function render(root, params, ctx) {
       if (picking) { picked.has(cell.dataset.sha) ? picked.delete(cell.dataset.sha) : picked.add(cell.dataset.sha); drawSel(); return; }
       const it = items.find((x) => x.sha256 === cell.dataset.sha);
       openViewer(it, { items: () => items.slice(0, shown), hasMore: () => items.length > shown, more: () => { shown += PAGE; drawGrid(); },
-        from: me ? { folder: { id: me.id, p: path } } : null, drop: dropItem });   // 11/29 sent to an album from here = it leaves this folder
+        from: me ? { folder: { id: me.id, p: path } } : null, drop: dropItem, closed: () => { if (late) lineUp(); } });   // 11/29 sent to an album from here = it leaves this folder
       return;
     }
     const b = e.target.closest('button');
@@ -231,5 +248,6 @@ export async function render(root, params, ctx) {
     } catch (er) { toast(er.message || String(er)); }
   });
   const stopF = F.onChange(() => { if (alive && !document.querySelector('.sheet-backdrop')) refresh(); });
-  return () => { alive = false; thumbs.stop(); stopF(); };
+  const stopR = rough.onChange(lineUp), stopL = F.onListed(lineUp);
+  return () => { alive = false; thumbs.stop(); stopF(); stopR(); stopL(); };
 }

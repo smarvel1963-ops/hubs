@@ -9,6 +9,7 @@
 
 import * as places from './places.js';
 import * as placeSync from './place-sync.js';
+import { newest } from './timeline.js';   // 0.28.2
 
 export const AWAY_KM = 50, GAP_DAYS = 2, MIN_PHOTOS = 3;
 const DAY = 86400000;
@@ -55,7 +56,7 @@ export async function list() {
     const by = new Map();
     for (const x of g.list) by.set(x.l, (by.get(x.l) || 0) + 1);
     const towns = [...by].sort((a, b) => b[1] - a[1]).map(([l]) => l);
-    const items = g.list.map((x) => x.item).sort((a, b) => b.date - a.date);
+    const items = g.list.map((x) => x.item).sort(newest);
     return { id: `${new Date(g.start).toISOString().slice(0, 10)}-${slug(towns[0])}`, name: towns.length > 1 ? `${towns[0]} + ${towns.length - 1} more` : towns[0],
       towns, start: g.start, end: g.end, when: dateRange(g.start, g.end), count: items.length, cover: items[Math.floor(items.length / 2)], items,
       cloud: items.filter((i) => i.cloud).length };

@@ -12,6 +12,8 @@
 // tap Lock or when Photo Hub is closed (the key was only ever in memory, so a closed app - or one Android shut - opens locked).
 // 12/06 FINGERPRINT (lib/vault-bio.js): the phone app can open it with a fingerprint instead of the typed code - unlockKnown() below.
 
+import { newest } from './timeline.js';   // 0.28.2
+
 const DB = 'photohub-vault', VER = 1, ROUNDS = 250000, CHECK = 'photohub-vault-ok';
 const LS_TRIES = 'photohub.vault.tries';
 // the cloud copy's notes on this phone (lib/vault-cloud.js): which account + lock this vault is kept under, removals still to send to it,
@@ -176,7 +178,7 @@ export async function list() {
     if (r.thumb) { try { thumbUrl = URL.createObjectURL(new Blob([await open(key, r.thumb)], { type: 'image/jpeg' })); } catch (e) { thumbUrl = ''; } }
     out.push({ id: r.id, type: r.type, size: r.size, added: r.added, durationMs: r.durationMs, name: meta.name || '', mime: meta.mime || '', date: meta.date || r.added, thumbUrl });
   }
-  return out.sort((a, b) => b.date - a.date);
+  return out.sort(newest);
 }
 
 /** The full photo / video, opened, as an object URL (the caller revokes it). */

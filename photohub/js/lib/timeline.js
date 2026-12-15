@@ -6,6 +6,43 @@ const MS_DAY = 24 * 60 * 60 * 1000;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** Is there a date to go by? (A year before 1970 is a number below 0; a photo without a date has 0. rough: lib/rough.js) */
+export const hasDate = (it) => !!it.rough || it.date > 0;
+const digit = (c) => c > 47 && c < 58;
+/** Two names without their endings: small and big letters the same, a number in it as a number (9 before 10). (Written out: the browser's own way
+ *  to do this took a phone seconds on a library where many photos have the same time.) */
+function byName(x, y) {
+  const ex = x.lastIndexOf('.') > 0 ? x.lastIndexOf('.') : x.length, ey = y.lastIndexOf('.') > 0 ? y.lastIndexOf('.') : y.length;
+  let i = 0, j = 0;
+  while (i < ex && j < ey) {
+    let c = x.charCodeAt(i), d = y.charCodeAt(j);
+    const nc = digit(c), nd = digit(d);
+    if (nc && nd) {
+      while (i < ex && x.charCodeAt(i) === 48) i++;
+      while (j < ey && y.charCodeAt(j) === 48) j++;
+      let a = i, b = j;
+      while (i < ex && digit(x.charCodeAt(i))) i++;
+      while (j < ey && digit(y.charCodeAt(j))) j++;
+      if (i - a !== j - b) return (i - a) - (j - b);
+      for (; a < i; a++, b++) { const n = x.charCodeAt(a) - y.charCodeAt(b); if (n) return n; }
+      continue;
+    }
+    if (nc !== nd) return nc ? -1 : 1;
+    if (c > 64 && c < 91) c += 32;
+    if (d > 64 && d < 91) d += 32;
+    if (c !== d) return c - d;
+    i++; j++;
+  }
+  return (ex - i) - (ey - j) || (x < y ? -1 : x > y ? 1 : 0);   // "IMG_12" before "IMG_12 fixed"
+}
+/** 0.28.2 THE ORDER OF EVERY LIST OF PHOTOS (Scott 12/15: "from most recent to oldest", in every album and folder): the newest first, the ones
+ *  without a date last. Photos of the very same moment - a burst, or files that were copied together and have only the copy's time - go by their
+ *  name, the highest number first (a camera counts up: IMG_0012 was taken after IMG_0011). Before, those stood in no order at all. */
+export function newest(a, b) {
+  const x = hasDate(a), y = hasDate(b);
+  return (x && y ? b.date - a.date : (y ? 1 : 0) - (x ? 1 : 0)) || byName(String(b.name || ''), String(a.name || '')) || byName(String(b.id ?? ''), String(a.id ?? ''));
+}
+
 function pad(n) {
   return String(n).padStart(2, '0');
 }

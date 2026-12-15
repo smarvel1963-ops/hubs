@@ -12,6 +12,8 @@
 //             swap: {old sha256: when} - 0.6.0: a photo that went up again as its true original; the old copy leaves the album }
 //   deleted albums: 'photohub.albums.gone' = {id: when deleted} - deleting an album never deletes a photo.
 
+import { newest } from './timeline.js';
+
 const HEARTS = 'photohub.hearts', ALBUMS = 'photohub.albums', SNAPS = 'photohub.snaps', GONE = 'photohub.albums.gone';
 const load = (k, d) => { try { const v = JSON.parse(localStorage.getItem(k)); return v == null ? d : v; } catch (e) { return d; } };
 const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; /* private mode, or this phone's room for lists is full */ } };
@@ -62,7 +64,7 @@ export function toggleHeart(i) {
   return hearts.has(s);
 }
 /** Phone app: the hearted photos (snapshots), newest first. */
-export function heartedItems() { return snapItems([...hearts]).sort((a, b) => b.date - a.date); }
+export function heartedItems() { return snapItems([...hearts]).sort(newest); }
 
 // ---------- your own albums ----------
 export function albumList() { return albums; }
@@ -221,13 +223,17 @@ export function removeManyFromAlbum(id, items, { twins = true } = {}) {
   return hit.length;
 }
 
+/** 0.28.2 fn(sha256) -> the photo in the cloud's own list, or null (native/media-library.js hands it in). A photo that came into an album from a folder
+ *  made on the PC brought the day it was copied; the cloud's list knows the day it was taken. */
+let listed = () => null;
+export function setListed(fn) { listed = fn; }
 /** Album photos that are only in the cloud (not on this phone / not picked this visit), as items the screens can show.
  *  present(key) says whether a member key is on hand here; a member that is not, but whose cloud name is known, shows from the cloud. */
 export function cloudItems(id, present = () => true) {
   const a = albums.find((x) => x.id === id); if (!a) return [];
-  const out = new Map();
+  const out = new Map(), dayIn = (sha) => { const c = listed(sha); return c && c.date > 0 ? c.date : 0; };
   const add = (sha, m) => { if (!out.has(sha)) out.set(sha, { id: 'c:' + sha, cloud: true, sha256: sha, type: m && m.v ? 'video' : 'image', mime: '',
-    name: (m && m.n) || '', date: (m && m.d) || 0, dateModified: 0, size: 0, favorite: false, bucketId: 'cloud', bucketName: 'In the cloud' }); };
+    name: (m && m.n) || '', date: dayIn(sha) || (m && m.d) || 0, dateModified: 0, size: 0, favorite: false, bucketId: 'cloud', bucketName: 'In the cloud' }); };
   for (const [sha, t] of Object.entries(a.cloud)) if (t > 0) add(sha, a.cmeta[sha]);
   // 11/25 review: members from before 11/22 have no meta - their kept snapshot still knows the date, name and photo / video
   const fromSnap = (x) => (x ? { d: Number(x.date) || 0, v: x.type === 'video' ? 1 : 0, n: x.name || '' } : null);
@@ -241,7 +247,7 @@ export function albumItems(id, onPhone = null) {
   const a = albums.find((x) => x.id === id); if (!a) return [];
   const local = snapItems(a.members).filter((x) => !onPhone || onPhone(`n:${x.id}`));
   const have = new Set(local.map((x) => `n:${x.id}`));
-  return local.concat(cloudItems(id, (k) => have.has(k))).sort((x, y) => y.date - x.date);
+  return local.concat(cloudItems(id, (k) => have.has(k))).sort(newest);
 }
 
 // ---------- album-sync only ----------

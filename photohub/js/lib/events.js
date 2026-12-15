@@ -5,6 +5,7 @@
 
 import * as special from './special-days.js';
 import * as dayNames from './day-names.js';   // 0.26.0 the name you gave a big day
+import { newest } from './timeline.js';   // 0.28.2
 import * as library from './library.js';   // 0.19.0 the phone's photos and the ones only in the cloud, each once
 
 export const MIN_PHOTOS = 20;
@@ -32,7 +33,7 @@ export async function list({ fresh = false } = {}) {
   const out = [];
   for (const [k, items] of by) {
     if (items.length < MIN_PHOTOS && !dayNames.nameFor(k)) continue;   // 0.26.0 a day with a name stays, also after a clean-up
-    items.sort((a, b) => b.date - a.date);
+    items.sort(newest);
     const videos = items.filter((x) => x.type === 'video').length;
     out.push({ id: k, name: dayName(new Date(items[0].date)), own: dayNames.nameFor(k), special: special.nameOf(items[0].date),   // 0.23.0 "Christmas 2023", "Mom's birthday 2024"
       count: items.length, photos: items.length - videos, videos,

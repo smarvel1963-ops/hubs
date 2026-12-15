@@ -5,6 +5,7 @@
 // is turned off. The web version has no People (it says so).
 
 import { isNative, getItems } from './media-library.js';
+import { newest } from '../lib/timeline.js';   // 0.28.2
 
 const cap = () => globalThis.Capacitor;
 function plugin() {
@@ -72,7 +73,7 @@ export async function items(person) {
   const ids = ((await p.photos({ person: first || '' })).ids || []).map(String).filter((id) => sets.every((s) => s.has(id)));
   const out = [];
   for (let i = 0; i < ids.length; i += 500) out.push(...(await getItems(ids.slice(i, i + 500)).catch(() => [])));
-  out.sort((a, b) => b.date - a.date);
+  out.sort(newest);
   cache.set(k, { at: Date.now(), v: out });
   return out;
 }

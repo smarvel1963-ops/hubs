@@ -6,7 +6,7 @@
 //   'photohub.rough' = { photo key (lib/mine.js sigOf): '1985' | '1985-06' | '1980s' }
 
 import { sigOf } from './mine.js';
-import { formatDayLabel } from './timeline.js';
+import { formatDayLabel, newest } from './timeline.js';
 
 const KEY = 'photohub.rough', MAX = 20000;
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -25,10 +25,7 @@ export const labelOf = (r) => (r.dec ? `The ${r.y}s` : `About ${r.m ? `${MONTHS[
 export const spanOf = (r) => (r.dec ? [new Date(r.y, 0, 1).getTime(), new Date(r.y + 10, 0, 1).getTime()] : r.m ? [new Date(r.y, r.m - 1, 1).getTime(), new Date(r.y, r.m, 1).getTime()] : [new Date(r.y, 0, 1).getTime(), new Date(r.y + 1, 0, 1).getTime()]);
 /** Where it goes in the line of photos: the middle of that time, never later than this morning (this month, this year): the same all day, so a list does not look changed. */
 export const dateOf = (r) => { const [a, b] = spanOf(r); return Math.max(a, Math.min(new Date().setHours(0, 0, 0, 0), Math.round((a + b) / 2))); };
-/** Is there a date to go by? (A year before 1970 is a number below 0; a photo without a date has 0.) */
-export const hasDate = (it) => !!it.rough || it.date > 0;
-/** The order of every list of photos: the newest first, the ones without a date last. */
-export function newest(a, b) { const x = hasDate(a), y = hasDate(b); return x && y ? b.date - a.date : (y ? 1 : 0) - (x ? 1 : 0); }
+export { hasDate, newest } from './timeline.js';   // 0.28.2 the one order of every list of photos
 
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return new Map(Object.entries(v && typeof v === 'object' ? v : {}).filter(([, c]) => parse(c))); } catch (e) { return new Map(); } };
 let map = read(), n = 0;
@@ -43,8 +40,17 @@ function store() {
 }
 export const count = () => map.size;
 export const roughKeys = () => [...map.keys()];
+/** 0.28.2 A photo that is on this phone and in the cloud is one photo: opened from a cloud folder it has the year it was given on the phone, and the
+ *  other way round. fn(sha256) -> the keys of the phone photos it is (lib/library.js knows). */
+let phoneKeys = () => [];
+export function setPhoneKeys(fn) { phoneKeys = fn; }
+/** The key a photo's year is kept under. */
+function keyOf(it) {
+  const k = sigOf(it);
+  return !it.cloud || !map.size || map.has(k) ? k : phoneKeys(it.sha256).find((x) => map.has(x)) || k;
+}
 /** The rough date of a photo, or null. */
-export function roughOf(it) { if (!it || !map.size) return null; const c = map.get(sigOf(it)); return c ? parse(c) : null; }
+export function roughOf(it) { if (!it || !map.size) return null; const c = map.get(keyOf(it)); return c ? parse(c) : null; }
 /** "About 1985", or the day like everywhere else. */
 export const dayOf = (it) => { const r = roughOf(it); return r ? labelOf(r) : formatDayLabel(fileDate(it)); };
 /** The date the photo's own file says (also when the library shows it under a rough one). */
@@ -60,7 +66,7 @@ export function apply(items) {
   });
 }
 /** The same for a list that did not come from the library (an album, a folder, a person): in the order of their years. */
-export const inYears = (items) => (items.some((it) => it.rough || map.has(sigOf(it))) ? apply(items).sort(newest) : items);
+export const inYears = (items) => (items.some((it) => it.rough || roughOf(it)) ? apply(items).sort(newest) : items);
 let many = false;
 /** Why set() kept nothing, in plain words. */
 export const whyNot = () => (many ? `Photo Hub can keep ${MAX.toLocaleString('en-US')} rough dates, and this would be more.` : 'Your phone could not keep it - is its storage full?');
@@ -68,16 +74,17 @@ export const whyNot = () => (many ? `Photo Hub can keep ${MAX.toLocaleString('en
 export function set(items, r) {
   many = false;
   const code = r ? codeOf(r) : ''; if (r && !parse(code)) return null;
-  const was = new Map(map), keys = [...new Set((items || []).filter(Boolean).map(sigOf))]; if (!keys.length) return null;
-  for (const k of keys) if (code) map.set(k, code); else map.delete(k);
+  const was = new Map(map), keys = [...new Set((items || []).filter(Boolean).map(keyOf))]; if (!keys.length) return null;
+  for (const k of keys) { movedTo.delete(k); if (code) map.set(k, code); else map.delete(k); }
   many = !!code && map.size > MAX;
   if (many || !store()) { map = was; return null; }
-  return () => { const now = new Map(map); for (const k of keys) if (was.has(k)) map.set(k, was.get(k)); else map.delete(k); if (!store()) map = now; };
+  return () => { const now = new Map(map); for (const k of keys) { let at = k; while (movedTo.has(at)) at = movedTo.get(at); if (was.has(k)) map.set(at, was.get(k)); else map.delete(at); } if (!store()) map = now; };
 }
 /** A new copy of a photo (Fix) belongs in the same year. */
 export function copyTo(from, to) { const r = to && roughOf(from); if (r) set([to], r); }
 /** [[from key, to key]]: goes along when a photo's cloud copy takes over, and back (lib/library.js). */
-export function moveRough(moves) { let c = 0; for (const [a, b] of moves) if (map.has(a)) { const v = map.get(a); map.delete(a); if (!map.has(b)) map.set(b, v); c++; } if (c) store(); }
+export function moveRough(moves) { let c = 0; for (const [a, b] of moves) if (a !== b && map.has(a)) { const v = map.get(a); map.delete(a); if (!map.has(b)) map.set(b, v); movedTo.delete(b); movedTo.set(a, b); c++; } if (c) store(); }
+const movedTo = new Map();   // 0.28.2 where a year went this visit: Undo finds it there
 
 /** Can a search date (lib/ask-dates.js) be about this rough date? Only when it covers all of it: "1985" and "before 1990" yes, "June 3" no. */
 export function inDate(d, r) {

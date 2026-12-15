@@ -6,6 +6,7 @@
 //   'photohub.tags' = { key: ['beach', 'grandkids'] }   - tags are lower-case, 1-30 letters, numbers, spaces or dashes, at most 20 a photo.
 
 import { sigOf, keepSnapFor, snapFor } from './mine.js';
+import { newest } from './timeline.js';   // 0.28.2
 
 const TAGS = 'photohub.tags';
 const load = () => { try { const v = JSON.parse(localStorage.getItem(TAGS)); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } };
@@ -63,7 +64,7 @@ export function taggedKeys() { return Object.keys(tags).filter((k) => tags[k] &&
 export function keysWith(tag) { return Object.keys(tags).filter((k) => tags[k].includes(tag)); }
 /** Phone app: the tagged photos as items (from the kept snapshots), newest first. */
 export function taggedSnapItems(tag) {
-  return keysWith(tag).filter((k) => k.startsWith('n:')).map((k) => snapFor(k)).filter(Boolean).sort((a, b) => b.date - a.date);
+  return keysWith(tag).filter((k) => k.startsWith('n:')).map((k) => snapFor(k)).filter(Boolean).sort(newest);
 }
 
 function changed() { try { globalThis.dispatchEvent(new Event('photohub:tags')); } catch (e) { /* no window (tests) */ } }

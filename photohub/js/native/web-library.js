@@ -46,7 +46,7 @@ function loadRemembered() {
         dateModified: r.lastModified, bucketId: r.bucketId, bucketName: r.bucketName, favorite: mine.heartSig(r.sig), durationMs: r.durationMs || null,
         width: r.width || 0, height: r.height || 0 });
     }
-    items.sort((a, b) => b.date - a.date);
+    items.sort(newest);
   })();
   return loaded;
 }
@@ -84,6 +84,7 @@ export async function forgetAll() {
 }
 // HEARTS + YOUR OWN ALBUMS (Scott 11/22) live in lib/mine.js now - shared with the phone app. Same keys on the phone as before.
 import * as mine from '../lib/mine.js';
+import { newest } from '../lib/timeline.js';   // 0.28.2
 import { whereCounts } from '../lib/album-view.js';   // 0.17.0 the Albums page's phone / cloud badges
 const sigOf = (i) => `${i.name}|${i.size}|${i.lastModified}`;
 export function listMyAlbums() {
@@ -167,7 +168,7 @@ export async function addFiles(list) {
       favorite: mine.heartSig(sig), durationMs: null, width: 0, height: 0 });
     added.push(items[items.length - 1]);
   }
-  items.sort((a, b) => b.date - a.date);
+  items.sort(newest);
   changes++;
   if (added.length) rememberNew(added);   // small copies saved in the background
   // 11/22 cloud: tell the backup runner new full-size photos are here (it backs them up when Auto Backup is on)
@@ -182,7 +183,7 @@ function filtered({ type = 'all', bucketId = null, favoritesOnly = false, albumI
   // 11/22: an album's photos that are not picked this visit (or were put in on the phone) show from the cloud
   const picked = new Set(items.map(sigOf));
   const cloud = mine.cloudItems(albumId, (k) => picked.has(k)).filter((i) => type === 'all' || i.type === type);
-  return here.concat(cloud).sort((x, y) => y.date - x.date);
+  return here.concat(cloud).sort(newest);
 }
 
 export async function listMedia(opts = {}) {

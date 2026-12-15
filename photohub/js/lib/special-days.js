@@ -7,6 +7,7 @@
 //   items(key, year?)                   -> its photos, newest first         nameOf(ms) -> "Christmas 2023" | "Mom's birthday 2023" | ''
 // A photo counts by its own date taken, nothing is guessed from what is in it. Nothing is sent anywhere.
 
+import { newest } from './timeline.js';   // 0.28.2
 import * as library from './library.js';
 import { HOLIDAYS, onHoliday } from './ask-dates.js';
 import { norm } from '../native/search.js';
@@ -72,7 +73,7 @@ async function work() {
   cache = { list: all, edits: now, by };
   return by;
 }
-export async function items(key, year = 0) { return ((await work()).get(key) || []).filter((x) => !year || x.y === Number(year)).map((x) => x.it).sort((a, b) => b.date - a.date); }
+export async function items(key, year = 0) { return ((await work()).get(key) || []).filter((x) => !year || x.y === Number(year)).map((x) => x.it).sort(newest); }
 /** The years there are photos from, the newest first (New Year's Eve counts for the new year). */
 export async function years(key) { return [...new Set(((await work()).get(key) || []).map((x) => x.y))].sort((a, b) => b - a); }
 export function titleOf(key) { if (HOLIDAYS[key]) return HOLIDAYS[key].name; const b = birthdays().find((x) => `b:${x.id}` === key); return b ? `${own(b.name)} birthday` : ''; }

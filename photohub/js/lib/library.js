@@ -12,7 +12,7 @@ import { isNative, libraryIndex, libraryStamp, listMedia, getAccess, canRead } f
 import * as web from '../native/web-library.js';
 import * as cloudList from './cloud-list.js';
 import * as marks from './backup-marks.js';
-import { isHearted, heartKeys, moveHearts } from './mine.js';
+import { isHearted, heartKeys, moveHearts, sigOf } from './mine.js';
 import { taggedKeys, moveTags } from './tags.js';
 import { pairKeys, movePairs } from './pairs.js';   // 0.25.0
 import { forgottenByCloud } from './cloud-images.js';
@@ -38,6 +38,14 @@ cloudList.onChange((what) => { if (what === 'busy') return; cloudV++; checkedAt 
 forgottenByCloud((shas, back) => (back ? cloudList.back(shas) : cloudList.removed(shas)));   // deleted here, or the cloud said it is not there any more
 marks.onChange(() => { const n = marks.known(); if (n !== marksN) { marksN = n; checkedAt = 0; } });
 rough.onChange(() => { checkedAt = 0; tellScreens(); });
+// 0.28.2 which phone photos a cloud photo is, for the year given to an old print (lib/rough.js)
+let twins = new Map(), twinsN = -2;
+rough.setPhoneKeys((sha) => {
+  if (twinsN !== marksN) { twins = new Map(); for (const [id, sec, s] of marks.rows()) { const l = twins.get(s); if (l) l.push([String(id), sec]); else twins.set(s, [[String(id), sec]]); } twinsN = marksN; }
+  const out = [], c = cloudList.find(sha);   // the same test as merge(): that version, or the same name - a phone gives an old number to a new photo now and then
+  for (const [id, sec] of twins.get(sha) || []) { const it = kept && kept.byId.get(id); if (it && !it.cloud && (Math.round((Number(it.dateModified) || 0) / 1000) === sec || (c && c.name && c.name === it.name))) out.push(sigOf(it)); }
+  return out;
+});
 /** Something on this phone just changed (a delete, new picks): look again on the next load. */
 export function changed() { checkedAt = 0; keptKey = ''; phoneStamp = ''; }
 

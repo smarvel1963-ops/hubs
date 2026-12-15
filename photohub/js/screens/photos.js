@@ -124,7 +124,7 @@ export async function render(root, params, ctx) {
   async function tagPage(off) {
     const { list: every, byId: have } = await library.load();
     const all = every.filter((i) => tagsOf(i).includes(tagKey));
-    if (!access.web && access.state !== 'granted') { all.push(...taggedSnapItems(tagKey).filter((i) => !have.has(String(i.id)))); all.sort((a, b) => b.date - a.date); }
+    if (!access.web && access.state !== 'granted') { all.push(...taggedSnapItems(tagKey).filter((i) => !have.has(String(i.id)))); all.sort(library.newest); }
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -179,18 +179,24 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: lib.length, hasMore: off + page.length < lib.length };
   }
   // 0.26.0 a phone folder or an album with photos under a rough year in it: the whole list in hand, so they stand in that year here too
+  // 0.28.2 an album always: its line can change while it is open (the cloud's list comes in), and pages cut from two different lines would skip some photos and show others twice
   let years = null;
   async function ownPage(off) {
     if (years === null || off === 0) {
       years = false;
-      const has = rough.count() ? (await library.load().catch(() => ({ list: [] }))).list.some((it) => it.rough && (albumId ? inAlbum(albumId, it) : bucketId ? it.bucketId === bucketId : false)) : false;
+      if (albumId) {
+        await F.ready();   // its cloud photos stand on the day the cloud's list says
+        if (rough.count()) await library.load().catch(() => null);
+        years = rough.inYears((await listMedia({ type, albumId, offset: 0, limit: 1e6 })).items || []);
+      }
+      const has = bucketId && rough.count() ? (await library.load().catch(() => ({ list: [] }))).list.some((it) => it.rough && it.bucketId === bucketId) : false;
       if (has) {
         const all = [];
-        for (let o = 0; alive;) { const r = await listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset: o, limit: 500 }), got = r.items || []; all.push(...got); o += got.length; if (!r.hasMore || !got.length) break; }
+        for (let o = 0; alive;) { const r = await listMedia({ type, bucketId, favoritesOnly: fav, offset: o, limit: 500 }), got = r.items || []; all.push(...got); o += got.length; if (!r.hasMore || !got.length) break; }
         years = rough.apply(all).sort(library.newest);
       }
     }
-    if (!years) return listMedia({ type, bucketId, favoritesOnly: fav, albumId, offset: off, limit: PAGE });
+    if (!years) return listMedia({ type, bucketId, favoritesOnly: fav, offset: off, limit: PAGE });
     const page = years.slice(off, off + PAGE);
     return { items: page, offset: off, total: years.length, hasMore: off + page.length < years.length };
   }
@@ -503,7 +509,12 @@ export async function render(root, params, ctx) {
     order = order.filter((x) => x !== it && String(x.id) !== id);
     // 0.28.1 the album is one shorter: so is its count, and the next page starts one earlier (or a photo would be skipped). Not for "Phone only":
     // that photo is still in the album, as its cloud copy.
-    if (albumId && order.length < had && !inAlbum(albumId, it)) { leftHere++; if (years) years = years.filter((x) => String(x.id) !== id); offset = Math.max(0, offset - 1); howMany = Math.max(0, howMany - 1); root.querySelector('#count').textContent = `${formatCount(howMany)} ${howMany === 1 ? 'item' : 'items'}`; }
+    if (albumId && order.length < had && !inAlbum(albumId, it)) {
+      leftHere++; howMany = Math.max(0, howMany - 1);
+      if (years) { const still = inAlbums([albumId]); years = years.filter((x, i) => String(x.id) !== id && (i < offset || still(x))); howMany = years.length; }   // 0.28.2 a second copy of it further down, not on the page yet, left too
+      offset = Math.max(0, offset - 1);
+      root.querySelector('#count').textContent = `${formatCount(howMany)} ${howMany === 1 ? 'item' : 'items'}`;
+    }
     if (lib) { const at = lib.findIndex((x) => String(x.id) === id); if (at >= 0) { lib = lib.filter((x, i) => i !== at); if (at < offset) offset--; } }   // 0.19.0: or it looks like a change from outside
     for (const [grid, b] of blocks) { const i = b.items.findIndex((x) => String(x.id) === id); if (i >= 0) { b.items.splice(i, 1); dayLess(grid); break; } }
   }

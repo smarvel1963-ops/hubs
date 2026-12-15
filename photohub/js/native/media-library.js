@@ -6,8 +6,10 @@
 import * as web from './web-library.js';
 import { cloudThumbUrl } from '../lib/cloud-images.js';
 import * as mine from '../lib/mine.js';
+import { newest } from '../lib/timeline.js';   // 0.28.2
 import { find as cloudFind } from '../lib/cloud-list.js';   // 0.19.0 one library: a photo that is only in the cloud
 import { whereCounts } from '../lib/album-view.js';   // 0.17.0 the Albums page's phone / cloud badges
+mine.setListed((sha) => cloudFind(sha));   // 0.28.2 an album's cloud photos stand on the day the cloud's list says
 
 const cap = () => globalThis.Capacitor;
 
@@ -122,7 +124,7 @@ async function nativeFavorites() {
     }
   } catch (e) { /* older Android: no favorites flag */ }
   for (const it of mine.heartedItems()) if (!byId.has(it.id)) byId.set(it.id, { ...it, favorite: true });
-  return [...byId.values()].sort((a, b) => b.date - a.date);
+  return [...byId.values()].sort(newest);
 }
 
 /** Turns a photo's heart on / off (both versions). */

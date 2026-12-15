@@ -9,11 +9,11 @@ import { esc } from '../ui.js';
 import { fullImageUrl, hasFullFile, thumbnailUrl, bigThumbUrl } from '../native/media-library.js';
 import { keepOn } from '../native/shell.js';
 import { cloudThumbUrl } from '../lib/cloud-images.js';
-import { formatCount } from '../lib/timeline.js';
+import { formatCount, newest } from '../lib/timeline.js';
 import { dayOf, roughOf } from '../lib/rough.js';
 
 const KEY = 'photohub.slideSeconds', TIMES = [3, 5, 8], BIG = 25e6;   // BIG = pixels
-export const order = (items) => items.filter((it) => it && it.type !== 'video').slice().sort((a, b) => (a.date || 0) - (b.date || 0));
+export const order = (items) => items.filter((it) => it && it.type !== 'video').slice().sort((a, b) => newest(b, a));   // the same order as the lists, backwards
 
 /** items = a list, or a promise of one. */
 export async function openSlideshow(items, { title = '' } = {}) {

@@ -14,6 +14,7 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.28.2': ['Your albums, and the folders in your cloud, line up with the newest photo first, by the day it was taken. Photos with the very same time used to stand in a mixed order, most of all in folders that came from a computer. Now they go by the number in their name.'],
   '0.28.1': ['Moving a photo to another album or folder takes it out of the one it came from, every way you do it: Send to, Move to album, Folder, one photo or many. Want it in both? Tick the old album again.',
     'Repaired: a moved photo could stay in its old album, or come back later, when it was also in your cloud backup.'],
   '0.28.0': ['"What would you like to do?" on Home: type or say a few letters and Photo Hub shows hints - an album, a trip, a town, a person, or the page you need. One tap takes you there. It can look in your photos too: "find beach 2019". What you type stays on your phone.'],
