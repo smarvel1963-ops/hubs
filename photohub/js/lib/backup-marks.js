@@ -15,7 +15,7 @@ export const BADGE = '<span class="bk" title="Backed up">&#10003;</span>';
 const native = new Map();   // phone id -> Map(backed-up version (modified, seconds) -> its SHA-256)
 const engine = new Map();   // photo id -> dateModified (ms) of the version the engine backed up (0 = any)
 const engineSha = new Map();   // 0.19.0 photo id -> that version's SHA-256
-let loaded = false, loading = null, lastAt = 0, lastDone = -1;
+let loaded = false, loading = null, lastAt = 0, lastDone = -1, lastPhase = '';
 const listeners = new Set();
 const REFRESH_MS = 20 * 1000;
 
@@ -36,6 +36,7 @@ export function isSafeId(id, dateModified) {
   return engine.has(id) && engine.get(id) === m;
 }
 export const ready = () => loaded;
+runner.setKept((id, dateModified) => { const n = native.get(String(id)); return (n && n.get(sec(dateModified))) || null; });   // 0.29.0 the cloud name of a photo that went up with Photo Hub closed
 /** 0.19.0 One library (lib/library.js): every backed-up photo version - [phone id, version (seconds), sha256]. */
 export function* rows() {
   for (const [id, m] of native) for (const [sec, sha] of m) if (sha) yield [id, sec, sha];
@@ -62,6 +63,7 @@ export function refresh({ force = false } = {}) {
       engineSha.clear();
       for (const r of runner.records()) if (r && r.status === 'backed_up' && r.verifiedAt) { engine.set(String(r.id), Number(r.photo && r.photo.dateModified) || 0); if (r.sha256) engineSha.set(String(r.id), r.sha256); }
       loaded = true; lastAt = Date.now();
+      runner.keptChanged();   // 0.29.0
       paint(typeof document !== 'undefined' ? document : null);
       for (const fn of listeners) { try { fn(); } catch (e) { /* a screen that is gone */ } }
     } finally { loading = null; }
@@ -81,5 +83,5 @@ export function paint(root) {
 // a backup pass that backed photos up: read the list again (throttled), so marks appear while you look
 runner.onStatus((s) => {
   const n = s && s.summary ? s.summary.backedUp : -1;
-  if (s && (s.phase === 'done' || n !== lastDone)) { lastDone = n; refresh({ force: s.phase === 'done' }).catch(() => null); }
+  if (s && (s.phase === 'done' || n !== lastDone || s.phase !== lastPhase)) { lastDone = n; lastPhase = s.phase; refresh({ force: s.phase === 'done' || s.phase === 'idle' }).catch(() => null); }   // idle = somebody else signed in, or nobody
 });

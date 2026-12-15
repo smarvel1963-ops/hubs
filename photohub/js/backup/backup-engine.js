@@ -131,6 +131,7 @@ export class BackupEngine {
    * @param {object} o.target       a StorageTarget (see storage-target.js)
    * @param {{load(): Promise<object|null>, save(state): Promise<void>}} o.store  the journal
    * @param {() => object} [o.getSettings]  -> { backupEnabled, wifiOnly, keepFavoritesOnDevice }
+   * @param {() => Iterable<string>} [o.getFirst]  -> ids of photos that go before the others (0.29.0 moved photos)
    * @param {() => object} [o.getNetwork]   -> { connected, type: 'wifi'|'cellular'|'none'|'unknown' }
    */
   constructor({
@@ -139,6 +140,7 @@ export class BackupEngine {
     store,
     getSettings = () => DEFAULT_ENGINE_SETTINGS,
     getNetwork = () => ({ connected: false, type: 'none' }),
+    getFirst = () => [],
     now = () => Date.now(),
     sleep = defaultSleep,
     maxAttempts = DEFAULT_MAX_ATTEMPTS,
@@ -155,6 +157,7 @@ export class BackupEngine {
     this._store = store;
     this._getSettings = getSettings;
     this._getNetwork = getNetwork;
+    this._first = getFirst;
     this._now = now;
     this._sleep = sleep;
     this._maxAttempts = Math.max(1, maxAttempts | 0);
@@ -332,7 +335,15 @@ export class BackupEngine {
     }
     this._running = true;
     try {
-      for (const rec of this._eligible()) {
+      const due = this._eligible(), tried = new Set(); let at = 0;
+      const ready = (r) => r.status === STATUS.QUEUED || (r.status === STATUS.FAILED && !r.needsAttention && r.nextTryAt !== null && r.nextTryAt <= this._now());
+      const next = () => {
+        for (const id of this._first()) { const r = tried.has(String(id)) ? null : this._state.records[String(id)]; if (r && ready(r)) return r; }   // 0.29.0 photos that were moved go first, also one moved while this runs
+        while (at < due.length) { const r = due[at++]; if (!tried.has(String(r.id)) && this._state.records[r.id] === r && r.status !== STATUS.BACKED_UP) return r; }
+        return null;
+      };
+      for (let rec = next(); rec; rec = next()) {
+        tried.add(String(rec.id));
         const stop = this.whyNotRunning();
         if (stop) { rep.stoppedEarly = stop; break; }
         rep.attempted++;

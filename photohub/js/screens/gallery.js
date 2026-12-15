@@ -13,6 +13,7 @@
 
 import { icons } from '../icons.js';
 import * as search from '../native/search.js';
+import { whenWords as chargeWords } from '../lib/cloud-read.js';
 import { ask } from '../lib/ask.js';
 import { chipsHtml, notesHtml, noneHtml, paintFaces, listen as listenAsk } from './askbar.js';
 import * as rough from '../lib/rough.js';   // 0.26.0
@@ -181,7 +182,7 @@ export async function render(root, params, ctx) {
     if (!alive) return;
     const cloud = c && !c.off && c.total > 0 && c.read < c.total ? c : null;   // 0.19.0 photos that are only in the cloud
     findNote.hidden = false;
-    findNote.textContent = cloud ? `Photo Hub has read ${s.read < s.total ? `${formatCount(s.read)} of ${formatCount(s.total)} photos on this phone` : `the ${formatCount(s.total)} photos on this phone`} and ${formatCount(cloud.read)} of ${formatCount(cloud.total)} that are only in your cloud. It reads the rest while your phone charges on Wi-Fi.`
+    findNote.textContent = cloud ? `Photo Hub has read ${s.read < s.total ? `${formatCount(s.read)} of ${formatCount(s.total)} photos on this phone` : `the ${formatCount(s.total)} photos on this phone`} and ${formatCount(cloud.read)} of ${formatCount(cloud.total)} that are only in your cloud. It reads the rest while your phone ${chargeWords()}.`
       : !s.total && !s.read ? 'Photo Hub is starting to read your photos, so you can search for things in them ("dog", "beach") and words written in them. It reads while your phone charges.'
       : s.read < s.total ? `Photo Hub has read ${formatCount(s.read)} of ${formatCount(s.total)} photos so far - it reads the rest while your phone charges.`
       : 'Search finds things in your photos ("dog", "beach", "car") and words written in them (signs, receipts, papers).';

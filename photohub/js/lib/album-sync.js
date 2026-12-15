@@ -17,7 +17,7 @@ import * as mine from './mine.js';
 let lookups = { shaForKey: () => null, itemsForSha: () => [] };
 export function setLookups(l) { lookups = { ...lookups, ...l }; }
 /** 11/28 Folders: the cloud name (SHA-256) of a photo - known once it is backed up - or null. */
-export function shaOf(item) { if (!item) return null; if (item.cloud) return item.sha256 || null; return lookups.shaForKey(mine.sigOf(item)) || null; }
+export function shaOf(item) { if (!item) return null; if (item.cloud) return item.sha256 || null; return lookups.shaForKey(mine.sigOf(item), item.dateModified) || null; }
 
 const st = { last: 0, error: '', running: false };
 /** { last (ms), error, running } for the Cloud page. */
@@ -144,7 +144,9 @@ export function apply(cloud) {
 
 let busy = null, again = false, timer = null;
 /** Sync a moment from now (changes made close together go up as one). */
-export function soon(ms = 2000) { clearTimeout(timer); timer = setTimeout(() => { sync(); }, ms); }
+export function soon(ms = 2000) { clearTimeout(timer); timer = setTimeout(() => { timer = null; sync(); }, ms); }
+/** 0.29.0 Photo Hub is being left: a change that waits its two seconds goes now. */
+export function flush() { if (!timer) return busy; clearTimeout(timer); timer = null; return sync(); }
 
 /** Send this phone's albums and take back the cloud's. Resolves when done (never throws - the error is in status()). */
 export function sync() {

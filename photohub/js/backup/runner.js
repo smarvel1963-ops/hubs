@@ -19,7 +19,7 @@ import { CloudTarget, cloudBase } from './cloud-target.js';
 import { IndexedDBStateStore } from './idb-store.js';
 import { MemoryStateStore } from './state-store.js';
 import * as account from '../lib/account.js';
-import { isNative, listMedia, fullImageUrl, getAccess } from '../native/media-library.js';
+import { isNative, listMedia, itemsByIds, fullImageUrl, getAccess } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { getNetwork, onNetworkChange } from '../native/network.js';
 import { loadSettings } from '../lib/settings.js';
@@ -27,7 +27,8 @@ import * as albumSync from '../lib/album-sync.js';
 import * as placeSync from '../lib/place-sync.js';   // 11/25 Trips from the cloud
 import * as places from '../lib/places.js';
 import * as cloudList from '../lib/cloud-list.js';   // 0.19.0 the one kept list of your cloud photos
-import { sigOf } from '../lib/mine.js';
+import { sigOf, onAlbumsEdited, unsentMembers, albumHead } from '../lib/mine.js';
+import { moves, setLookup as setMovesLookup } from '../lib/moves.js';   // 0.29.0 moves that wait for their photo to be backed up
 import * as smallBackup from './small-backup.js';   // 0.18.0 a small copy next to every new backup
 import { back as thumbBack } from '../lib/cloud-images.js';
 
@@ -125,8 +126,9 @@ function makeEngine() {
     store: isNative() ? new IndexedDBStateStore(account.current() ? account.current().uid : 'nobody') : new MemoryStateStore(),
     getSettings: () => (isPaused() ? { ...settings(), backupEnabled: false } : nowOnce ? { ...settings(), backupEnabled: true } : settings()),
     getNetwork: () => network,
+    getFirst: firstIds,
     onEvent: (type, data) => {
-      if (type === 'backed_up' && data) { tellBackground(data.id); noteSha(data.id); smallFor(data); }
+      if (type === 'backed_up' && data) { tellBackground(data.id); noteSha(data.id); smallFor(data); arrived(data.id); }
       if (type === 'backed_up' || type === 'failed') { st.summary = engine.summary(); notify(true); }
     },
   });
@@ -153,6 +155,9 @@ async function scan() {
   st.tooBig = all.length - fits.length;
   tooBigIds = all.filter((it) => Number(it.size) > MAX_BYTES).map((it) => String(it.id));
   await engine.addPhotos(fits);
+  firstKept = null; notHere = new Set([...firstIds()].filter((id) => !engine.record(id) && !tooBigIds.includes(id)));   // 0.29.0 not on this phone (any more): looking again finds nothing new
+  // 0.29.0 a move of a photo that was deleted from the phone before it was backed up can't happen any more (only when Photo Hub sees every photo)
+  if (isNative() && all.length) { const a = await getAccess().catch(() => null); if (a && a.state === 'granted') moves.prune((k) => (k.startsWith('n:') ? byId.has(k.slice(2)) : null)); }
 }
 
 // ---------- 0.6.0 ORIGINALS: once Photo Hub may read the original files, re-read every backed-up photo ONE time (per account) ----------
@@ -167,13 +172,20 @@ async function originalsOnce() {
 }
 
 // ---------- 11/22 ALBUM SYNC: which cloud photo (SHA-256) a phone photo is, and the other way round ----------
-function shaForKey(key) {
-  if (!engine) return null;
-  const id = String(key).startsWith('n:') ? String(key).slice(2) : keyToId.get(key);
+function shaForKey(key, mod = 0) {
+  const phone = String(key).startsWith('n:'), id = phone ? String(key).slice(2) : keyToId.get(key);
   if (id === undefined || id === null) return null;
-  const r = engine.record(id);
-  return r && r.status === 'backed_up' && r.sha256 ? r.sha256 : null;
+  const r = engine && engine.record(id);
+  if (r && r.status === 'backed_up' && r.sha256) return r.sha256;
+  // 0.29.0 backed up with Photo Hub closed: the phone's own list knows it, also before the next pass here looked (on mobile data that can be hours)
+  const m = phone && keptOk && account.current() ? mod || (byId.get(id) || {}).dateModified : 0;
+  return m ? kept(id, m) || null : null;
 }
+let kept = () => null, keptOk = false;
+/** lib/backup-marks.js keeps the phone's list: fn(id, dateModified) -> the cloud name of that version, or null. */
+export function setKept(fn) { kept = fn; }
+/** ... and read it again: what it knows now can move now. */
+export function keptChanged() { keptOk = true; firstKept = null; if (moves.count().ready) nudge({ look: false }); }   // (no backup pass from here: the end of a pass brings this too)
 function addSha(sha, id) { const l = shaToIds.get(sha) || []; if (!l.includes(String(id))) l.push(String(id)); shaToIds.set(sha, l); }
 function itemsForSha(sha) {
   if (!engine) return [];
@@ -181,6 +193,86 @@ function itemsForSha(sha) {
   return (shaToIds.get(sha) || []).map((id) => byId.get(id)).filter(Boolean);
 }
 function noteSha(id) { if (!shaToIds || !engine) return; const r = engine.record(id); if (r && r.sha256) addSha(r.sha256, id); }
+
+// ---------- 0.29.0 MOVED PHOTOS GO FIRST, AND THEIR MOVE FOLLOWS RIGHT AWAY (Scott 12/15: "it needs to happen soon as settings allow") ----------
+let notHere = new Set();   // ids of moved photos the last look at the phone did not find
+let firstKept = null;   // ids: photos whose move to a folder waits, then album photos that are not backed up yet
+function firstIds() {
+  if (!firstKept) {
+    const out = new Set();
+    for (const k of moves.keys()) { const id = idOfKey(k); if (id !== undefined) out.add(String(id)); }
+    for (const a of Object.values(unsentMembers((k) => !!shaForKey(k)))) for (const m of a.m) { const id = idOfKey(m[0]); if (id !== undefined) out.add(String(id)); }
+    firstKept = out;
+  }
+  return firstKept;
+}
+let movesT = null, movesDue = 0, movesAt = 0, albumT = null, albumAt = 0;
+const MOVES_EVERY = 20000, ALBUMS_EVERY = 60000;   // while many go up: their folder / album is written this often, not once a photo
+/** A photo just reached the cloud: its move is carried out, and the cloud's album gets it - not only when the whole backup is done. */
+function arrived(id) {
+  if (!firstIds().has(String(id))) return;
+  firstKept.delete(String(id));
+  const c = moves.count();
+  if (c.ready) {
+    const due = Date.now() + (c.ready >= c.n ? 300 : Math.max(1500, movesAt + MOVES_EVERY - Date.now()));
+    if (!movesT || due < movesDue) { clearTimeout(movesT); movesDue = due; movesT = setTimeout(() => { movesT = null; movesAt = Date.now(); moves.run(); }, due - Date.now()); }   // sooner is fine, never later
+  }
+  if (!albumT) albumT = setTimeout(() => { albumT = null; albumAt = Date.now(); albumSync.sync(); }, Math.max(1500, albumAt + ALBUMS_EVERY - Date.now()));
+}
+/** Something was moved: what can go goes now, what still has to be backed up goes to the front of the line. */
+let nudgeT = null, nudgeLook = false, nudgeMoved = false;
+const idOfKey = (k) => (String(k).startsWith('n:') ? String(k).slice(2) : keyToId.get(k));
+/** A photo that came to this phone after a running backup looked at it (just taken, then moved): the backup learns about it now. */
+async function newOnes() {
+  const miss = [...firstIds()].filter((id) => !engine.record(id) && !tooBigIds.includes(id) && !notHere.has(id)).slice(0, 500);
+  if (!miss.length) return;
+  const got = (await itemsByIds(miss).catch(() => [])).filter((it) => it && it.id !== undefined), big = got.filter((it) => Number(it.size) > MAX_BYTES);
+  for (const it of got) byId.set(String(it.id), it);
+  tooBigIds.push(...big.map((it) => String(it.id)));
+  if (engine && got.length > big.length) await engine.addPhotos(got.filter((it) => !big.includes(it)));
+}
+/** look: also start a backup when something moved still has to go up. moved: somebody moved something just now. */
+function nudge({ look = true, moved = false } = {}) {
+  firstKept = null; nudgeLook = nudgeLook || look; nudgeMoved = nudgeMoved || moved;
+  clearTimeout(nudgeT);
+  nudgeT = setTimeout(async () => {
+    nudgeT = null; const look = nudgeLook, fresh = nudgeMoved; nudgeLook = nudgeMoved = false;
+    if (moves.count().ready) await moves.run();
+    if (look && engine) {
+      // a moved photo that did not go up before gets a new chance right now
+      if (fresh) await engine.retry(moves.keys().map(idOfKey).filter((id) => { const r = id !== undefined && engine.record(id); return r && r.status === 'failed'; })).catch(() => 0);
+      if (running && isNative()) await newOnes().catch(() => null);
+      if (engine && !running && [...firstIds()].some((id) => { const r = engine.record(id); return r ? r.status === 'queued' : !tooBigIds.includes(id) && !notHere.has(id); })) kick();
+    } else if (look && moves.count().n) kick();
+    tellMoves();
+  }, 1200);
+}
+/** Why waiting moves wait, in plain words: "... follow by themselves <this>". ready: the photos are in the cloud already, only the folder has to take them. */
+export function waitWords(one = false, ready = false) {
+  const s = settings(), they = one ? 'it is' : 'they are';
+  if (!account.available() || !account.current()) return 'once you are signed in';
+  if (!network.connected || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 'as soon as you are online';
+  if (ready) return `as soon as your cloud takes ${one ? 'it' : 'them'}`;
+  if (!s.backupEnabled) return `once ${they} backed up (Auto Backup is off - the switch is on the Cloud page)`;
+  if (isPaused()) return 'when backup starts again (it is paused now)';
+  if (s.wifiOnly !== false && network.type !== 'wifi') return 'as soon as you are on Wi-Fi';
+  return `as soon as ${they} backed up`;
+}
+/** Can this photo still be backed up from here? (not over the size limit; in a browser: its file was picked this visit) */
+export const canBackUp = (it) => !!it && !it.cloud && (isNative() ? !(Number(it.size) > MAX_BYTES) : web.hasFile(it));
+let movesTold = '';
+/** Hands the waiting moves to the phone, which carries them out with Photo Hub closed (android MovesCore.java). */
+async function tellMoves(leaving = false) {
+  const p = bg(), u = account.available() ? account.current() : null; if (!p || !u) return;
+  const list = moves.forPhone(), albums = {};
+  for (const [id, a] of Object.entries(unsentMembers((k) => !!shaForKey(k)))) { const m = a.m.filter((x) => x[0].startsWith('n:')).sort((x, y) => y[1] - x[1]).slice(0, 2000).map((x) => ({ id: Number(x[0].slice(2)) || 0, t: x[1], d: x[2], v: x[3], n: x[4] })); if (m.length) albums[id] = { n: a.n, nt: a.nt, c: a.c, m }; }
+  for (const b of list) if (b.fa && !albums[b.fa]) { const h = albumHead(b.fa); if (h) albums[b.fa] = { ...h, m: [] }; }
+  const any = list.length > 0 || Object.values(albums).some((a) => a.m.length), plan = JSON.stringify({ uid: u.uid, moves: list, albums: any ? albums : {} });
+  try {
+    if (plan !== movesTold) { await p.setMoves({ plan }); movesTold = plan; }
+    if (leaving && any) await p.runNow();   // the phone starts it at the first moment the settings allow - on Wi-Fi only: when Wi-Fi is there
+  } catch (e) { /* an older app build: they go when Photo Hub is open */ }
+}
 
 // ---------- 0.4.0 BACKGROUND BACKUP (android BackupWorker): keeps going about every hour with the app closed ----------
 // The phone app tells the native side whether Auto Backup is on (and Wi-Fi only), and which photos it already backed up so the
@@ -197,7 +289,8 @@ async function bgConfigure() {
   const want = { enabled: !!(s.backupEnabled && account.current() && st.phase !== 'not_allowed'), wifiOnly: s.wifiOnly !== false, cloudUrl: cloudBase(), pausedUntil: pausedUntil() };
   const key = JSON.stringify(want);
   if (key === bgSent) return;
-  try { await p.configure(want); bgSent = key; } catch (e) { /* tried again next pass */ }
+  bgSent = key;   // before the answer: a switch that is tapped back meanwhile must be told too
+  try { await p.configure(want); } catch (e) { if (bgSent === key) bgSent = ''; /* tried again next pass */ }
 }
 function tellBackground(id) {
   const p = bg(); if (!p || !engine) return;
@@ -267,15 +360,26 @@ export function kick({ now = false } = {}) {
       again = false;
       try { await pass(); } catch (e) { phase('unreachable', (e && e.message) || String(e)); }
       await bgConfigure();
+      firstKept = null;
+      await moves.run();        // 0.29.0 the folders get what was waiting (never throws)
       await albumSync.sync();   // never throws
+      await tellMoves();
       placeSync.soon(1000);     // 11/25: places of newly backed-up photos go to the cloud (Trips from the cloud)
     } while (again);
   })().finally(() => { running = null; nowOnce = false; });
   return running;
 }
 
+/** 0.29.0 A move was put in the waiting list (screens/sendto.js, folders.js): start on it. */
+export function moved() { nudge({ moved: true }); }
+/** 0.29.0 Auto Backup or Wi-Fi only / mobile data was switched: the phone hears it NOW - a pass that is going on can take hours, and Photo Hub may be
+ *  closed before it ends (the same as pause()). */
+export function settingsChanged() { bgConfigure(); return kick(); }
+
 /** Sign-out, or the Auto Backup switch turned off: forget this session's engine so the next sign-in starts clean. */
-export function reset() { smallBackup.owner(null); engine = null; target = null; shaToIds = null; keyToId.clear(); st.summary = null; st.me = null; phase('idle'); }
+export function reset() {
+  const p = bg(); if (p && p.setMoves) p.setMoves({ plan: '' }).catch(() => null);   // 0.29.0 nobody is signed in: nothing waits on the phone
+  smallBackup.owner(null); engine = null; target = null; shaToIds = null; keyToId.clear(); firstKept = null; movesTold = ''; keptOk = false; notHere = new Set(); st.summary = null; st.me = null; phase('idle'); }
 
 /** Called once by app.js. */
 export async function start() {
@@ -283,13 +387,19 @@ export async function start() {
   started = true;
   albumSync.setLookups({ shaForKey, itemsForSha });
   albumSync.start();
+  setMovesLookup(shaForKey);
+  moves.onChange(() => { firstKept = null; });
+  onAlbumsEdited(() => nudge());
   placeSync.setLookups({ shaForKey, itemsForSha });
   places.onChange((ps) => { if (ps.done && !ps.running) placeSync.soon(); });   // Places read new photos: send their places
   await account.init();
   let seen = account.current() ? account.current().uid : null;
   account.onChange((u) => { const id = u ? u.uid : null; if (id === seen) return; seen = id; reset(); kick(); });
   onNetworkChange((n) => { network = n; if (n.connected) kick(); }).catch(() => null);
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') kick(); });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { kick(); return; }
+    albumSync.flush(); moves.run(); tellMoves(true);   // 0.29.0 Photo Hub is being left: what can go goes now, the phone does the rest
+  });
   setInterval(() => { if (document.visibilityState === 'visible') kick(); }, EVERY_MS);
   wakeAtEnd();   // 12/06 a pause set on an earlier visit still ends on time
   kick();

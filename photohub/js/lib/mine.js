@@ -203,10 +203,11 @@ export function holding(id, i) {
 /** 0.6.0 select many: takes these photos out of the album (the photos themselves are never touched). Returns how many.
  *  0.28.1 (Scott 12/15: "it should disappear from the album it came from"): a photo leaves in EVERY form the album has it - its number on this
  *  phone, an older number of the same photo, its cloud copy. Before, the form that was left still showed it there.
- *  twins false (Delete, the Organizer's Undo): another file on this phone with the very same content keeps its place. */
-export function removeManyFromAlbum(id, items, { twins = true } = {}) {
+ *  twins false (Delete, the Organizer's Undo): another file on this phone with the very same content keeps its place.
+ *  at (0.29.0 leaveSince): the moment this was asked for, when that was earlier than now. */
+export function removeManyFromAlbum(id, items, { twins = true, at = 0 } = {}) {
   const a = albums.find((x) => x.id === id); if (!a) return 0;
-  const inn = new Set(a.members), shas = new Set(a.members.map((k) => a.sha[k]).filter(Boolean)), now = latest(a);
+  const inn = new Set(a.members), shas = new Set(a.members.map((k) => a.sha[k]).filter(Boolean)), now = at ? () => at : latest(a);
   const hit = items.filter((i) => (i.cloud ? (a.cloud[i.sha256] || 0) > 0 || shas.has(i.sha256) : inn.has(sigOf(i))));
   if (!hit.length) return 0;
   const keys = new Set(), all = new Set(), clouds = new Set();   // all: every number of this content goes
@@ -222,6 +223,27 @@ export function removeManyFromAlbum(id, items, { twins = true } = {}) {
   saveAlbums();
   return hit.length;
 }
+
+/** 0.29.0 A move made earlier (lib/moves.js): these leave the album, but not one that was put in again after that. It is written down with the time
+ *  it was made: when somebody put the photo back on another device since, that comes in at the next sync and counts. */
+export function leaveSince(id, items, t) {
+  const a = albums.find((x) => x.id === id); if (!a) return 0;
+  const put = (i) => { const k = i.cloud ? '' : sigOf(i), s = i.sha256 || (k && a.sha[k]) || ''; let n = k ? a.at[k] || 0 : 0; if (s) { n = Math.max(n, a.cloud[s] || 0); for (const m of a.members) if (a.sha[m] === s) n = Math.max(n, a.at[m] || 0); } return n; };
+  return removeManyFromAlbum(id, items.filter((i) => put(i) <= t), { at: t });
+}
+/** 0.29.0 The album photos the cloud's albums don't have yet because they are not backed up: they go up first, and the phone tells the cloud about them
+ *  with Photo Hub closed too. sent(key) -> true when its cloud name is known. -> { albumId: { n, nt, c, m: [[key, when, day, video, name]] } } */
+export function unsentMembers(sent = () => false) {
+  const out = {};
+  for (const a of albums) {
+    const m = [];
+    for (const k of a.members) { if (a.sha[k] || sent(k)) continue; const x = a.meta[k], s = x ? null : snaps[k]; m.push([k, a.at[k] || a.created || 1, x ? x.d : s ? Number(s.date) || 0 : 0, (x ? x.v : s && s.type === 'video') ? 1 : 0, x ? x.n : s ? s.name || '' : '']); }
+    if (m.length) out[a.id] = { n: a.name, nt: a.nameAt, c: a.created, m };
+  }
+  return out;
+}
+/** 0.29.0 An album's name as the cloud keeps it: { n, nt, c }, or null. */
+export function albumHead(id) { const a = albums.find((x) => x.id === id); return a ? { n: a.name, nt: a.nameAt, c: a.created } : null; }
 
 /** 0.28.2 fn(sha256) -> the photo in the cloud's own list, or null (native/media-library.js hands it in). A photo that came into an album from a folder
  *  made on the PC brought the day it was copied; the cloud's list knows the day it was taken. */

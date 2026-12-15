@@ -11,6 +11,7 @@ import { canRead, isNative } from '../native/media-library.js';
 import * as faces from '../native/faces.js';
 import * as pets from '../native/pets.js';
 import * as papers from '../native/papers.js';
+import * as lab from '../native/lab.js';
 import * as cleanup from '../native/cleanup.js';
 import * as shell from '../native/shell.js';
 import { albumList, createAlbum, ensureAlbum, HOME_FOLDERS } from './mine.js';
@@ -48,6 +49,7 @@ const PAGES = [
   ['organize', 'sparkles', 'Organizer', 'organize, sort my photos, tidy, suggestions', '#organize'],
   ['sort', 'inbox', 'Unsorted Photos', 'unsorted, to sort, not in an album', '#sort'],
   ['inbox', 'inbox', 'Photo Inbox', 'new photos, latest, just added, downloads', '#inbox'],
+  ['lab', 'wand', 'Restore Lab', 'repair, broken, damaged, corrupted, restore, fix a photo, fix a video, won\'t open, won\'t play, half gray', '#lab', () => lab.available()],   // 0.29.0
   ['papers', 'folder', 'Papers & Files', 'papers, receipts, bills, documents, manuals, files, scan', '#papers', () => papers.available()],
   ['folders', 'folder', 'Folders', 'my computer, pc, d drive, computer folders', '#folders'],
   ['cloud', 'cloud', 'Cloud Backup', 'cloud, back up, sync, sign in, google, storage, save my photos', '#storage'],

@@ -38,6 +38,8 @@ import { askDelete } from '../lib/delete.js';   // 11/29 Delete (Scott: "not eas
 import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
 import { shaOf } from '../lib/album-sync.js';
 import * as F from '../lib/folders.js';
+import { moves } from '../lib/moves.js';   // 0.29.0 moves that wait until their photo is backed up
+import * as runner from '../backup/runner.js';
 import { ask, stepsOf } from '../lib/ask.js';   // 12/06 Photo search: every result (Gallery's "See all"); 0.19.0 plain sentences
 import { chipsHtml, notesHtml, noneHtml, paintFaces, listen as listenAsk } from './askbar.js';
 import * as viewed from '../lib/viewed.js';
@@ -101,7 +103,7 @@ export async function render(root, params, ctx) {
     </div>`}
     <div id="banner"></div>
     <div id="askbar"></div>
-    <div id="suggest"></div>
+    <div id="suggest"></div>${albumId ? '<p class="note" id="mvHere" hidden></p>' : ''}
     <div id="list"></div>
     <div class="sentinel" id="sentinel"></div>
     <div id="status"></div>
@@ -445,6 +447,7 @@ export async function render(root, params, ctx) {
     if (selecting) { if (!picked.has(cell.dataset.id)) toggleCell(cell); return; }
     const one = byId.get(cell.dataset.id);
     sendMenu([one], { x, y }, {
+      from: albumId ? { album: albumId } : null,
       onSelectMore: () => { setSelecting(true); if (!picked.has(cell.dataset.id)) toggleCell(cell); },
       done: (to, sent) => { if (albumId) { leaveAlbum([one], to, sent); ctx.rerender(); } },
     });
@@ -488,12 +491,13 @@ export async function render(root, params, ctx) {
   // 11/29 (Scott: "anything that moves to another folder needs to leave current one"): from inside an album, sending photos to a
   // different album takes them out of this one - a move, not a copy. (A phone folder in the Gallery is the phone's own: a photo
   // there stays on the phone; only Photo Hub's albums and folders move.)
-  // 0.28.1 sent = they went into a folder (sendto.js): the same move. One that is not backed up can't go in a folder yet, so it stays here.
+  // 0.28.1 sent = they went into a folder (sendto.js): the same move. 0.29.0 one that is not backed up yet follows by itself (lib/moves.js), and is here until then.
   function leaveAlbum(items, to, sent = null) {
     const went = sent ? sent.items : items;
     if (!albumId || (!to && !sent) || to === albumId || !went.length) return 0;
-    const n = removeManyFromAlbum(albumId, went), stay = items.length - went.length;
-    if (n) note(`${formatCount(n)} moved to ${sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to)}${stay ? ` - ${formatCount(stay)} not backed up yet ${stay === 1 ? 'stays' : 'stay'} here` : ''}`);
+    const n = removeManyFromAlbum(albumId, went);
+    if (!sent) moves.drop(albumId, went);
+    if (n && !sent) note(`${formatCount(n)} moved to ${albumName(to)}`);   // (a folder: sendto.js says it)
     return n;
   }
   // 0.28.1 a photo taken out of this album while it was open full screen (its lit button tapped) is gone from the page behind it too
@@ -545,6 +549,7 @@ export async function render(root, params, ctx) {
     }
     const r = e.currentTarget.getBoundingClientRect();
     sendMenu(pickedItems(), { x: r.left + r.width / 2, y: r.top - 6 }, {
+      from: albumId ? { album: albumId } : null,
       done: (to, sent) => { const items = pickedItems(); setSelecting(false); if (albumId) { leaveAlbum(items, to, sent); ctx.rerender(); } },
       onVault: () => setSelecting(false),
     });
@@ -615,6 +620,16 @@ export async function render(root, params, ctx) {
   }
   if (fav && whole && type === 'all' && !month && !chapter && !heartsDone) suggestHearts();
 
+  // 0.29.0 photos of this album that go to a folder once they are backed up (lib/moves.js): said here, and gone from the page when they went
+  function paintWaiting(went = true) {
+    const el = root.querySelector('#mvHere'), v = albumId ? moves.view({ album: albumId }) : null; if (!el) return;
+    el.hidden = !v.n;
+    if (v.n) el.textContent = `${v.n === 1 ? '1 photo here goes' : `${formatCount(v.n)} photos here go`} to ${v.to.length === 1 ? `"${v.to[0].name}"` : 'your folders'} ${runner.waitWords(v.n === 1, v.ready)}.`;
+    if (went && order.length && !document.querySelector('.viewer')) dropLeft();
+  }
+  const stopMoves = albumId ? moves.onChange(() => { if (alive) paintWaiting(); }) : null;
+  paintWaiting(false);
+
   await loadMore();
 
   // 0.19.0 the cloud's list came in (or changed) while this screen is open: at the top with nothing going on it just shows; otherwise a line
@@ -639,6 +654,7 @@ export async function render(root, params, ctx) {
     alive = false;
     clearTimeout(waitT);
     if (stopLib) stopLib();
+    if (stopMoves) stopMoves();
     window.removeEventListener('resize', onResize);
     blockIO.disconnect();
     thumbs.stop();
@@ -746,7 +762,7 @@ export function openViewer(item, nav = null) {
       if (m) {
         const r = m.getBoundingClientRect();
         sendMenu([it], { x: r.left + r.width / 2, y: r.top - 6 }, {
-          title: 'Send to', exclude: nav && nav.from && nav.from.folder ? nav.from.folder.p : '',
+          title: 'Send to', exclude: nav && nav.from && nav.from.folder ? nav.from.folder.p : '', from: (nav && nav.from) || null,
           done: (to, sent) => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed();
             if (leaveFrom(it, to, sent)) { note(`Moved to ${sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to)}`); leave(it, 450); } else moveOn(it); },
           onVault: () => close(),
@@ -785,9 +801,9 @@ export function openViewer(item, nav = null) {
   // sent somewhere else leaves that album / folder. -> true when it left.
   function leaveFrom(it, to, sent = null) {   // 0.28.1 sent: it went into a folder (sendto.js)
     const fr = nav && nav.from;
-    if (!fr || (!to && !sent)) return false;
-    if (fr.album) { if (fr.album === to) return false; return removeManyFromAlbum(fr.album, [it]) > 0; }
-    if (fr.folder && fr.folder.id) { if (sent && sent.folder.id === fr.folder.id) return false; const s = shaOf(it) || it.sha256; if (!s) return false; F.remove(fr.folder.id, fr.folder.p, [s]).catch((e) => note(`Not taken out of the folder: ${e.message || e}`)); return true; }
+    if (!fr || (!to && !sent) || (sent && !sent.items.length)) return false;   // 0.29.0 it waits for its backup: it is here until then
+    if (fr.album) { if (fr.album === to) return false; if (!sent) moves.drop(fr.album, [it]); return removeManyFromAlbum(fr.album, [it]) > 0; }
+    if (fr.folder && fr.folder.id) { if (sent && sent.folder.id === fr.folder.id) return false; const s = shaOf(it) || it.sha256; if (!s) return false; F.remove(fr.folder.id, fr.folder.p, [s]).catch((e) => (F.noNet(e) && moves.add({ to: null, from: fr, items: [{ ...it, sha256: s }] }) ? runner.moved() : note(`Not taken out of the folder: ${e.message || e}`))); return true; }
     return false;
   }
   // a photo that left this list (moved / deleted): the next one slides in (the one before at the end; the viewer closes when none are left)

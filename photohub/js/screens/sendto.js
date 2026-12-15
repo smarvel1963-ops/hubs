@@ -19,13 +19,22 @@ import { shaOf } from '../lib/album-sync.js';
 import * as account from '../lib/account.js';
 import * as pairs from '../lib/pairs.js';   // 0.25.0 before & after
 import { openRough } from './rough.js';   // 0.26.0 about when was this?
+import * as labPhone from '../native/lab.js';   // 0.29.0 Restore Lab
+import { moves } from '../lib/moves.js';        // 0.29.0 a move that waits until its photo is backed up
+import * as runner from '../backup/runner.js';
 
-function toast(text) {
+function toast(text, ms = 2600) {
   const t = document.createElement('div');
   t.className = 'toast';
   t.textContent = text;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
+  setTimeout(() => t.remove(), ms);
+}
+/** 0.29.0 What happened to photos sent to a folder: n went in, w follow by themselves (Scott 12/15: "soon as settings allow"). */
+export function folderWords(name, n, w, verb = 'sent') {
+  const a = n ? `${n.toLocaleString()} ${verb} to "${name}"` : '';
+  if (!w) return a;
+  return n ? `${a}. ${w.toLocaleString()} more ${w === 1 ? 'goes' : 'go'} there ${runner.waitWords(w === 1)}` : `${w === 1 ? 'It goes' : `${w.toLocaleString()} go`} to "${name}" ${runner.waitWords(w === 1)}`;
 }
 
 export function closeSendMenu() { document.querySelectorAll('.send-back').forEach((n) => n.remove()); }
@@ -33,7 +42,8 @@ export function closeSendMenu() { document.querySelectorAll('.send-back').forEac
 /**
  * Opens the menu by the point (x, y).
  * opts: { onSelectMore() - adds "Select more"; done(albumId, sent) - after photos went into an album, or into a folder (albumId null, sent =
- *        { folder: {id, p}, items: the ones that went in } - 0.28.1, so a photo can leave where it came from); onVault() - just before going to
+ *        { folder: {id, p}, items: the ones that went in, waiting: how many follow by themselves (0.29.0 lib/moves.js) } - 0.28.1, so a photo can
+ *        leave where it came from); from - { album: id } or { folder: {id, p} }: where the ones that follow leave then; onVault() - just before going to
  *        the vault with them; title - header text; exclude - path of the folder they are in now, not offered }
  */
 export function sendMenu(items, at, opts = {}) {
@@ -44,6 +54,7 @@ export function sendMenu(items, at, opts = {}) {
   const inn = one ? new Set(albumsWith(one)) : new Set();
   const mine = myAlbums().filter((a) => !isHomeFolder(a.id));
   const toVault = items.filter((it) => !it.cloud && hasFullFile(it));
+  const toLab = labPhone.available() ? items.filter((it) => !it.cloud && !it.web) : [];   // 0.29.0 looked at and, when damaged, repaired
   const row = (id, icon, name, extra = '') => `<button class="sm-row" role="menuitem" data-a="${esc(id)}">${icons[icon] || icons.image}
       <span>${esc(name)}</span>${inn.has(id) ? `<i class="sm-in">${icons.check}</i>` : extra}</button>`;
   const back = document.createElement('div');
@@ -57,6 +68,7 @@ export function sendMenu(items, at, opts = {}) {
       ${account.available() && account.current() ? `<button class="sm-row" role="menuitem" data-folder>${icons.folder}<span>Folder...</span></button>` : ''}
       ${toVault.length ? `<button class="sm-row" role="menuitem" data-vault>${icons.lock}<span>Private Vault${toVault.length < items.length ? ` (${toVault.length} of ${items.length})` : ''}</span></button>` : ''}
       ${items.length === 2 && !items.some((x) => x.type === 'video') ? `<button class="sm-row" role="menuitem" data-pair>${icons.copies}<span>Before &amp; after</span></button>` : ''}
+      ${toLab.length ? `<button class="sm-row" role="menuitem" data-lab>${icons.wand}<span>Restore Lab${toLab.length < items.length ? ` (${toLab.length} of ${items.length})` : ''}</span></button>` : ''}
       <button class="sm-row" role="menuitem" data-when>${icons.clock}<span>About when...</span></button>
       ${opts.onSelectMore ? `<button class="sm-row" role="menuitem" data-sel>${icons.check}<span>Select more</span></button>` : ''}
     </div>`;
@@ -90,6 +102,13 @@ export function sendMenu(items, at, opts = {}) {
       if (n) { const id = createAlbum(n); const k = addManyToAlbum(id, items); if (lastAddFull()) { dropNew(id); toast(NO_ROOM); return; } if (k) noteSend(id); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id); }
       return;
     }
+    if (e.target.closest('[data-lab]')) {
+      done();
+      const k = labPhone.lab().add(toLab); if (k < toLab.length) toast(k ? `The Restore Lab takes 200 at a time. The first ${k} are in it.` : 'The Restore Lab is full for now. Look at the ones in it first.');
+      if (opts.onVault) opts.onVault();   // the same as going to the vault: picking is over, an open photo closes
+      location.hash = '#lab';
+      return;
+    }
     if (e.target.closest('[data-vault]')) {
       done();
       noteSend('vault');
@@ -100,16 +119,21 @@ export function sendMenu(items, at, opts = {}) {
     }
     if (e.target.closest('[data-folder]')) {   // 11/28 Folders - the same as the PC's D: drive (Scott: "phone and d drive")
       done();
-      const sent = items.filter((it) => shaOf(it)), backed = sent.map((it) => ({ ...it, sha256: shaOf(it) }));
-      if (!backed.length) { toast('A photo goes in a folder once it is backed up to your cloud - turn on Cloud Backup first'); return; }
+      const sent = items.filter((it) => shaOf(it)), backed = sent.map((it) => ({ ...it, sha256: shaOf(it) })), later = items.filter((it) => !shaOf(it) && runner.canBackUp(it)), not = items.length - sent.length - later.length;
+      const cant = not ? (later.some((it) => it.web) || items.some((it) => it.web) ? `${not === 1 && one ? 'This photo' : not} can't go in a folder yet - pick ${not === 1 ? 'it' : 'them'} again first` : `${not === 1 && one ? 'This one' : not} can't be backed up (over 95 MB), so ${not === 1 ? 'it stays' : 'they stay'} where ${not === 1 ? 'it is' : 'they are'}`) : '';
+      if (!backed.length && !later.length) { toast(cant, 4200); return; }
       const F = await import('../lib/folders.js');
       const { pickFolder } = await import('./folders.js');
       try {
-        const to = await pickFolder(await F.list(true), { title: one ? 'Send to which folder?' : `Send ${backed.length} to which folder?`, exclude: opts.exclude || '' });
+        const to = await pickFolder(await F.choices(), { title: one ? 'Send to which folder?' : `Send ${backed.length + later.length} to which folder?`, exclude: opts.exclude || '' });
         if (!to) return;
-        const n = await F.add(to.id, to.p, backed);
-        toast(`${n} sent to "${to.p.split('/').pop()}"${backed.length < items.length ? ` - ${items.length - backed.length} not backed up yet` : ''}`);
-        if (opts.done) opts.done(null, { folder: to, items: sent });
+        let n = 0, late = [];
+        if (backed.length) try { n = await F.add(to.id, to.p, backed); } catch (er) { if (!F.noNet(er)) throw er; late = backed; }   // 0.29.0 no internet: the move is kept and goes when there is
+        const w = late.length || later.length ? moves.add({ to, from: opts.from || null, items: [...late, ...later] }) : 0, over = late.length || later.length ? moves.cut() : 0;
+        if (w) runner.moved();
+        if (!n && !w) { toast('Nothing was moved: this phone has no room for more waiting moves'); return; }
+        toast([folderWords(to.p.split('/').pop(), n, w, opts.from ? 'moved' : 'sent'), over ? `${over.toLocaleString()} more ${over === 1 ? 'stays where it is' : 'stay where they are'}: this phone has no room for more waiting moves` : '', cant].filter(Boolean).join('. '), w || cant || over ? 4800 : 2600);
+        if (opts.done) opts.done(null, { folder: to, items: n ? sent : [], waiting: w });
       } catch (er) { toast(er.message || String(er)); }
       return;
     }

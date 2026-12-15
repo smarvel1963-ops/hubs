@@ -20,7 +20,7 @@ const WHY = {
   TOO_LONG: ['This video is too long', 'Photo Hub can fix videos up to 10 minutes. A longer one would keep your phone busy and hot for a long time.'],
   TOO_BIG: ['This video is too big', 'Photo Hub can fix videos up to 4K.'],
   PHONE_FULL: ['Your phone is nearly full', 'The fixed video is a new copy, so it needs room. Free up some space first (Cloud page, Clean Up).'],
-  UNREADABLE: ['This video can\'t be read', 'A camera writes the list of where everything is at the very end. When a recording was cut off before that - a dead battery, a full card - no app on the phone can play it, and Photo Hub can\'t make that list up. If it plays somewhere else, or a backup plays, use that copy.'],
+  UNREADABLE: ['This video can\'t be read', 'A camera writes the list of where everything is at the very end. When a recording was cut off before that - a dead battery, a full card - no app on the phone can play it. The Restore Lab on Home can often put it back together: send this video there with the "Send to" button.'],
 };
 const img = (url) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This video could not be shown')); i.src = url; });
 

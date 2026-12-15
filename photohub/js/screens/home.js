@@ -16,6 +16,7 @@ import { esc, askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead, listMedia, getLibrarySummary, thumbnailUrl, myAlbums } from '../native/media-library.js';
 import { HOME_FOLDERS, ensureAlbum } from '../lib/mine.js';
 import * as sorting from '../lib/sort.js';
+import * as labPhone from '../native/lab.js';   // 0.29.0 Restore Lab
 import * as account from '../lib/account.js';
 import { formatCount } from '../lib/timeline.js';
 import { onThisDay } from './memories.js';
@@ -92,6 +93,8 @@ export async function render(root, params, ctx) {
     <div id="inboxWarn"></div>
     ${readable ? `<button class="row org-row" data-go="#organize"><span class="ico">${icons.sparkles}</span>
         <span class="txt"><b>Organizer</b><span id="orgN">Photo Hub suggests a place - you say OK</span></span>${icons.chevron}</button>` : ''}
+    ${readable && labPhone.available() ? `<button class="row org-row lab-row" data-go="#lab"><span class="ico">${icons.wand}</span>
+        <span class="txt"><b>Restore Lab</b><span id="labN">${esc(labPhone.lab().line())}</span></span>${icons.chevron}</button>` : ''}
 
     <div id="memStrip"></div>
 
@@ -186,7 +189,8 @@ export async function render(root, params, ctx) {
   paintCloud();
   const offStatus = runner.onStatus(paintCloud);
   const offAcct = account.onChange(paintNow);
-  const stop = () => { alive = false; offStatus(); offAcct(); cloudCard.painters.delete(paintNow); };
+  const offLab = readable && labPhone.available() ? labPhone.lab().onChange(() => { const n = root.querySelector('#labN'); if (alive && n) n.textContent = labPhone.lab().line(); }) : () => {};   // 0.29.0
+  const stop = () => { alive = false; offLab(); offStatus(); offAcct(); cloudCard.painters.delete(paintNow); };
   if (readable) getLibrarySummary().then((s) => { const n = root.querySelector('#stPhoneN'); if (alive && n) n.textContent = phoneLine(s); }).catch(() => {});
 
   const bellDot = (memToday) => hasNew(memToday).then((n) => { const d = root.querySelector('#bell .dot'); if (alive && d) d.hidden = !n; }).catch(() => {});

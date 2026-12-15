@@ -23,6 +23,7 @@ html[data-look="night"] .primary-btn { background: var(--fill); box-shadow: 0 0 
 html[data-look="night"] .pill-btn:not(.danger):not(.heart-btn) { background: rgba(77, 163, 255, 0.18); color: #cfe4ff; }
 html[data-look="night"] .ghost-btn { color: var(--muted); }
 html[data-look="night"] .switch i { background: #2a3658; }
+html[data-look="night"] .switch input:checked + i { background: var(--ok); }   /* 0.29.0 a switch that is on was dark at night */
 html[data-look="night"] .cell, html[data-look="night"] .tl-cell { background: #1a2440; }
 html[data-look="night"] .section-title { color: var(--muted); }
 html[data-look="night"] .note, html[data-look="night"] .loading { color: var(--muted); }

@@ -24,6 +24,7 @@ import { formatBytes, formatCount } from '../lib/timeline.js';
 import * as account from '../lib/account.js';
 import * as cloudRead from '../lib/cloud-read.js';   // 0.19.0
 import * as runner from '../backup/runner.js';
+import { moves } from '../lib/moves.js';   // 0.29.0 moves that wait for their photo
 import { cachedUsage, showPrices, usedBytes } from './plan.js';           // 11/27 Storage & Plan (no prices in the Play app)
 import { warnLevel, GB, sizeText, priceText, bytesText } from '../lib/plans.js';
 import { cloudCall } from '../backup/cloud-target.js';
@@ -48,6 +49,7 @@ export async function render(root, params, ctx) {
       <div class="c2-txt"><b>Backup</b>
         <span class="c2-pill" id="pill">Not set up yet</span>
         <p id="why"></p>
+        <button class="pill-btn" id="useData" hidden>Use mobile data too</button>
         <div class="c2-acct" id="acct"></div>
         ${web ? `<button class="primary-btn" id="now" hidden>${icons.cloudUp || icons.cloud} Back up now</button>` : ''}
         <button class="ghost-btn" id="pause" hidden>${icons.pause} Pause backup</button>
@@ -56,6 +58,12 @@ export async function render(root, params, ctx) {
     </section>
     ${web ? `<p class="note">On an iPhone or any phone's browser: tap <b>Pick photos</b>, choose your photos (on iPhone you can drag
       across them to choose many), then <b>Back up now</b>. The Photo Hub app backs up the whole phone by itself.</p>` : ''}
+
+    <section class="card mv-card" id="mvCard" hidden>
+      <div class="card-head">${icons.folder}<h2>Moves on their way</h2></div>
+      <p class="note" id="mvLine"></p><button class="ghost-btn" id="mvStop" hidden>Leave them where they are</button>
+      <p class="note" id="mvNote" hidden></p><button class="ghost-btn" id="mvOk" hidden>OK</button>
+    </section>
 
     <section class="card">
       <div class="card-head">${icons.database}<h2>Storage</h2><span class="c2-amt" id="cloudLine">Cloud: not signed in</span></div>
@@ -130,7 +138,8 @@ export async function render(root, params, ctx) {
     <section class="card">
       <div class="card-head">${icons.settings}<h2>Backup settings</h2></div>
       ${toggle('backupEnabled', 'cloudUp', 'Auto Backup', web ? 'Backs up the photos you pick, as soon as you pick them' : runner.hasBackground() ? 'Backs up new photos and videos - in the background too, about every hour' : 'Backs up new photos and videos while Photo Hub is open')}
-      ${web ? '' : toggle('wifiOnly', 'wifi', 'Backup over Wi-Fi only', 'Never uses your mobile data')}
+      ${web ? '' : `<div class="row net-row"><span class="ico">${icons.wifi}</span><span class="txt"><b id="netL">Back up photos and videos on</b><span id="netSub"></span></span></div>
+      <div class="seg net-seg" role="group" aria-labelledby="netL"><button data-net="wifi">Wi-Fi only</button><button data-net="all">Wi-Fi + mobile data</button></div>`}
       ${toggle('keepFavoritesOnDevice', 'heart', 'Keep favorites on this phone', 'Hearted photos are backed up AND always stay on the phone')}
       <label class="row" id="cloudReadRow" hidden><span class="ico">${icons.search}</span><span class="txt"><b>Read my cloud photos on this phone</b><span id="cloudReadLine"></span></span>
         <span class="switch"><input type="checkbox" id="cloudReadOn"><i></i></span></label>
@@ -241,12 +250,29 @@ export async function render(root, params, ctx) {
         : `${plan.name} · ${sizeText((plan.limitBytes || 0) / GB)}${showPrices(false) ? ` · ${priceText(plan.price)} a month` : ''}`;
       root.querySelector('#planCard').classList.toggle('warn', lvl >= 0.8);
     }
-    root.querySelector('#netLine').textContent = `${describeNetwork(network)}${!web && settings.wifiOnly && network.type !== 'wifi' ? ' - backup waits for Wi-Fi' : ''}`;
+    root.querySelector('#netLine').textContent = `${describeNetwork(network)}${!web && settings.wifiOnly && network.connected && network.type !== 'wifi' ? ' - photos and videos wait for Wi-Fi' : ''}`;
+    if (!web) {   // 0.29.0 the choice for phones with unlimited data (Scott 12/15)
+      for (const b of root.querySelectorAll('[data-net]')) { const on = (b.dataset.net === 'wifi') === !!settings.wifiOnly; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); }
+      root.querySelector('#netSub').textContent = settings.wifiOnly ? 'Photos and videos wait for Wi-Fi, also the ones you moved. Only small lists (a move of photos your cloud already has is one) and the pictures you look at use mobile data.' : 'Nothing waits for Wi-Fi. Good with unlimited data - on other plans, photos and videos use it up fast.';
+    }
+    root.querySelector('#useData').hidden = !(s.phase === 'waiting' && s.reason === 'waiting_for_wifi');
+    paintMoves();
     // 11/22 Keep a copy on my PC: only for someone signed in whose cloud backup is open
     const pcOk = !!u && !['not_allowed', 'no_signin', 'signed_out', 'unreachable'].includes(s.phase);
     const pc = root.querySelector('#pcCard');
     if (pc.hidden === pcOk) { pc.hidden = !pcOk; if (pcOk) loadPcs(); }
   }
+
+  // 0.29.0 photos that were moved to a folder before they were backed up: where they go, when, and the way to stop it
+  function paintMoves() {
+    const v = moves.view(), card = root.querySelector('#mvCard'), to = v.to.filter((x) => x.name);
+    card.hidden = !v.n && !v.note;
+    root.querySelector('#mvLine').hidden = root.querySelector('#mvStop').hidden = !v.n;
+    root.querySelector('#mvLine').textContent = v.n ? `${to.length ? `${to.slice(0, 4).map((x) => `${formatCount(x.n)} to "${x.name}"`).join(', ')}${to.length > 4 ? ' and more' : ''}` : formatCount(v.n)} - ${runner.waitWords(v.n === 1, v.ready)}. ${v.ready ? '' : `${v.n === 1 ? 'It is' : 'They are'} first in line. `}Until then ${v.n === 1 ? 'it stays where it is' : 'they stay where they are'}.${v.ready && v.error && !/fetch|network|load failed/i.test(v.error) ? ` Last try: ${v.error}.` : ''}` : '';
+    root.querySelector('#mvNote').hidden = root.querySelector('#mvOk').hidden = !v.note;
+    root.querySelector('#mvNote').textContent = v.note;
+  }
+  const stopMoves = moves.onChange(() => { if (alive) paintMoves(); });
 
   // ---------- Keep a copy on my PC (PC links) ----------
   async function loadPcs() {
@@ -283,6 +309,10 @@ export async function render(root, params, ctx) {
       return;
     }
     if (e.target.closest('#now')) { runner.kick({ now: true }); paint(); }
+    const net = e.target.closest('[data-net]') || e.target.closest('#useData');   // 0.29.0 Wi-Fi only, or mobile data too
+    if (net) { settings = saveSettings({ wifiOnly: net.dataset.net === 'wifi' }); runner.settingsChanged(); paint(); paintRead(); return; }
+    if (e.target.closest('#mvStop')) { moves.cancel(); runner.moved(); return; }
+    if (e.target.closest('#mvOk')) { moves.clearNote(); return; }
     if (e.target.closest('#pause')) {   // 12/06 Pause backup
       const go = (ms) => { runner.pause(ms); paint(); };
       openSheet({
@@ -355,7 +385,7 @@ export async function render(root, params, ctx) {
     const input = e.target.closest('input[data-key]');
     if (!input) return;
     settings = saveSettings({ [input.dataset.key]: input.checked });
-    if (input.dataset.key === 'backupEnabled' || input.dataset.key === 'wifiOnly') runner.kick();
+    if (input.dataset.key === 'backupEnabled') runner.settingsChanged();
     paint();
   });
   // 0.19.0 the phone reads photos that are only in the cloud (search, Pets, People): how far it got, and the switch
@@ -367,7 +397,7 @@ export async function render(root, params, ctx) {
     if (!st) return;
     crOn.checked = !st.off;
     root.querySelector('#cloudReadLine').textContent = (st.off ? 'Off. ' : st.total ? `${formatCount(st.read)} of ${formatCount(st.total)} read. ` : '')
-      + 'So search, Pets and People find photos that are only in your cloud. Read on this phone from small copies, only while it charges on Wi-Fi.';
+      + 'So search, Pets and People find photos that are only in your cloud. Read on this phone from small copies, only while it ' + cloudRead.whenWords() + '.';
   };
   crOn.addEventListener('change', () => {
     if (crOn.checked) { cloudRead.turn(true).catch(() => null).then(paintRead); return; }
@@ -434,5 +464,5 @@ export async function render(root, params, ctx) {
   const stopAcct = account.onChange(() => { paint(); paintRead(); });
   const stopNet = await onNetworkChange((n) => { network = n; paint(); });
   runner.kick();
-  return () => { alive = false; clearInterval(bgTimer); stopStatus(); stopAcct(); stopNet(); };
+  return () => { alive = false; clearInterval(bgTimer); stopStatus(); stopAcct(); stopNet(); stopMoves(); };
 }

@@ -71,6 +71,9 @@ async function albumOnPhoneOrCloud(albumId) {
   return mine.albumItems(albumId, (k) => here.has(k.slice(2)));
 }
 
+/** 0.29.0 Phone app: these photos as they are on the phone now (the ones that are gone are left out). */
+export async function itemsByIds(ids) { return isNative() && typeof lib().getItems === 'function' && ids.length ? (await lib().getItems({ ids: ids.slice(0, 500).map(String) })).items || [] : []; }
+
 /** 0.17.0 Albums page (phone app): how many of EACH album's photos are still on the phone - the same check as opening an album, so a photo
  *  Clean Up freed counts as cloud only. One look at the phone for every album (review 12/11). -> Map(album id -> count), or null on the
  *  web version / with "selected photos only" access / when the phone can't say (the remembered counts stay then). */

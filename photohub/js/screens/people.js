@@ -99,7 +99,7 @@ export async function render(root, params, ctx) {
     line.textContent = s.error && !s.read ? 'People could not start on this phone yet - it tries again by itself.'
       : !s.lastRun || (!s.modelOk && !s.read) ? 'Getting ready - the first faces show up here in a few minutes. Keep your phone charging to go faster.'
       : s.total && s.read < s.total ? `Looking... ${formatCount(s.read)} of ${formatCount(s.total)} photos checked - this keeps going while your phone charges.`
-      : c && !c.off && c.read < c.total ? `This phone's photos are done. ${formatCount(c.read)} of ${formatCount(c.total)} cloud photos read so far - this goes on while your phone charges on Wi-Fi.`
+      : c && !c.off && c.read < c.total ? `This phone's photos are done. ${formatCount(c.read)} of ${formatCount(c.total)} cloud photos read so far - this goes on while your phone ${cloudRead.whenWords()}.`
       : '';
     const list = (await faces.people({ all }).catch(() => [])).filter((p) => (showHidden ? p.hidden : !p.hidden));
     if (!alive) return;

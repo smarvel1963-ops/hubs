@@ -38,6 +38,19 @@ export async function list(fresh = false) {
   return cache.list;
 }
 
+/** 0.29.0 Was it only that there is no internet? (then a move waits - lib/moves.js) */
+export const noNet = (e) => (typeof navigator !== 'undefined' && navigator.onLine === false) || e instanceof TypeError;
+/** 0.29.0 The folders to choose from: the cloud's, or without internet the ones this phone remembers (lib/folder-index.js): [{ id, p }]. */
+export async function choices() {
+  try { return await list(true); }
+  catch (e) {
+    if (!noNet(e)) throw e;
+    const { load } = await import('./folder-index.js'), kept = [...(await load()).folders].map(([id, f]) => ({ id, p: f.p }));
+    if (!kept.length) throw new Error('No internet - your folders can\'t be shown right now');
+    return kept;
+  }
+}
+
 /** One folder: { doc, ver } (doc null when it is not there). */
 export async function get(id) {
   const r = await call('GET', `/v1/folders/${id}`);
@@ -51,19 +64,22 @@ async function sha1Hex(bytes) {
   return [...d].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-/** Puts a change into a folder (later change wins). -> the folder as now saved. */
-export async function save(id, change) {
+const goneErr = (p) => Object.assign(new Error(`"${String(p || '').split('/').pop()}" was deleted on another device - pick another folder`), { code: 'GONE' });
+/** Puts a change into a folder (later change wins). -> the folder as now saved. late (0.29.0 lib/moves.js): a move made earlier that comes through only now -
+ *  what was done after it, here or on another device, still wins, and it never brings a deleted folder back. */
+export async function save(id, change, { late = false } = {}) {
   const ch = cleanDoc(change);
   for (let i = 0; i < 6; i++) {
     const { doc: cur, ver } = await get(id);
     // 0.28.1 what you do now is the latest word, also when the PC's clock ran ahead of this phone's (or a photo moved out would stay)
-    if (cur && i === 0) for (const [sha, t] of Object.entries(ch.m)) { const c = cur.m[sha] || 0; if (c * t < 0 && Math.abs(c) >= Math.abs(t)) ch.m[sha] = Math.sign(t) * (Math.abs(c) + 1); }
+    if (late && (!cur || cur.g > 0)) throw goneErr(ch.p);
+    if (cur && i === 0 && !late) for (const [sha, t] of Object.entries(ch.m)) { const c = cur.m[sha] || 0; if (c * t < 0 && Math.abs(c) >= Math.abs(t)) ch.m[sha] = Math.sign(t) * (Math.abs(c) + 1); }
     const doc = tidy(cur ? merge(cur, ch) : ch);
     if (cur && same(doc, tidy(cur))) return doc;
     const bytes = new TextEncoder().encode(JSON.stringify(doc));
     const info = { p: doc.p, pt: doc.pt, c: doc.c, g: doc.g, k: members(doc).length, u: Date.now() };
     const r = await call('PUT', `/v1/folders/${id}?base=${encodeURIComponent(ver)}`, bytes,
-      { 'Content-Type': 'application/json', 'X-PH-SHA1': await sha1Hex(bytes), 'X-PH-Folder': JSON.stringify(info) });
+      { 'Content-Type': 'application/json', 'X-PH-SHA1': await sha1Hex(bytes), 'X-PH-Folder': JSON.stringify(info).replace(/[^ -~]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) });   // 0.29.0 a name with an emoji or an accent: a header takes plain letters only
     if (r.status === 409) continue;   // the PC or another phone saved in between - read it again and put the two together
     if (!r.ok) throw await fail(r, 'Could not save that folder');
     changed();
@@ -106,21 +122,22 @@ export async function create(path) {
   return id;
 }
 
-/** Puts photos in ( [{ sha256, date, type, name }] ). -> how many went in. */
-export async function add(id, path, items) {
-  const now = Date.now(), m = {}, meta = {};
+/** Puts photos in ( [{ sha256, date, type, name }] ). -> how many went in; with at (a move made earlier, lib/moves.js) -> the cloud names that are in the
+ *  folder now: one that was taken out of it after that time stays out, and then it may not leave the place it is in. */
+export async function add(id, path, items, { at = 0 } = {}) {
+  const now = at || Date.now(), m = {}, meta = {};
   for (const it of items) if (it && /^[0-9a-f]{64}$/.test(it.sha256 || '')) { m[it.sha256] = now; meta[it.sha256] = metaOf(it); }
-  if (!Object.keys(m).length) return 0;
-  const d = await save(id, { p: path, m, meta });
-  if (d.g > 0) { changed(); throw new Error(`"${path.split('/').pop()}" was deleted on another device - pick another folder`); }   // 0.28.1: nothing went in, so nothing may leave its album
-  return Object.keys(m).length;
+  if (!Object.keys(m).length) return at ? [] : 0;
+  const d = await save(id, { p: path, m, meta }, { late: !!at });
+  if (d.g > 0) { changed(); throw goneErr(path); }   // 0.28.1: nothing went in, so nothing may leave its album
+  return at ? Object.keys(m).filter((s) => d.m[s] > 0) : Object.keys(m).length;
 }
 
 /** Takes photos out (the photos themselves stay in Photo Hub). */
-export async function remove(id, path, shas) {
-  const now = Date.now(), m = {};
+export async function remove(id, path, shas, { at = 0 } = {}) {
+  const now = at || Date.now(), m = {};
   for (const s of shas) if (/^[0-9a-f]{64}$/.test(s || '')) m[s] = -now;
-  if (Object.keys(m).length) await save(id, { p: path, m });
+  if (Object.keys(m).length) try { await save(id, { p: path, m }, { late: !!at }); } catch (e) { if (!at || e.code !== 'GONE') throw e; }   // 0.29.0 a folder that is gone has nothing in it any more
 }
 
 /** Renames (or moves) a folder - and every folder inside it, so the tree stays the same on the PC. */

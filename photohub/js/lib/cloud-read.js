@@ -12,6 +12,7 @@ import * as cloudList from './cloud-list.js';
 import * as marks from './backup-marks.js';
 import * as search from '../native/search.js';
 import { getAccess } from '../native/media-library.js';
+import { loadSettings } from './settings.js';
 
 export const PART = 4000;
 const FIRST_MS = 15000, SOON_MS = 45000, AGAIN_MS = 10 * 60 * 1000, OLD_MS = 5 * 60 * 1000;
@@ -23,6 +24,9 @@ export async function status() {
   try { await account.init(); } catch (e) { /* this build has no sign-in */ }
   return account.available() && account.current() ? search.cloudStatus() : null;
 }
+
+/** 0.29.0 When the phone reads them, in words (it follows "Wi-Fi only" / "Wi-Fi + mobile data" on the Cloud page). */
+export const whenWords = () => (loadSettings().wifiOnly === false ? 'charges' : 'charges on Wi-Fi');
 
 /** One short mark for a list: how many photos and the sum of their numbers (the order does not matter). */
 export function stampOf(shas) {

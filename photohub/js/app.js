@@ -39,6 +39,8 @@ import * as pairsScreen from './screens/pairs.js';   // 0.25.0 before & after
 import * as alikeScreen from './screens/alike.js';   // 0.24.0 photos like this one, name it once
 import * as organizeScreen from './screens/organize.js';   // 0.20.0 the Organizer
 import * as papersScreen from './screens/papers.js';   // 0.21.0 Papers & Files
+import * as labScreen from './screens/lab.js';         // 0.29.0 Restore Lab
+import * as labPhone from './native/lab.js';
 import * as fillScreen from './screens/fill.js';           // 0.20.0 an album that fills itself
 import * as fill from './lib/fill.js';
 import * as inboxScreen from './screens/inbox.js';
@@ -57,7 +59,7 @@ import * as bar from './lib/bar.js';                   // 0.28.0 the Marvel Bar
 import { sendFeedback } from './native/shell.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.28.2';
+export const APP_VERSION = '0.29.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -82,6 +84,7 @@ const ROUTES = {
   people: { mod: peopleScreen, tab: 'albums' },   // 0.14.0 People - faces grouped on the phone, after the consent screen
   person: { mod: personScreen, tab: 'albums' },   // 0.14.0 one person: name, all photos, same person, not them, hide
   sort: { mod: sortScreen, tab: 'home' },         // 11/25 Unsorted Photos (was To Sort) - left unsorted after a week, by day + place
+  lab: { mod: labScreen, tab: 'home' },        // 0.29.0 Restore Lab: damaged photos and videos, repaired on the phone
   papers: { mod: papersScreen, tab: 'home' },  // 0.21.0 one folder the person picks, sorted on the phone
   story: { mod: storyScreen, tab: 'albums' },   // 0.26.0
   pairs: { mod: pairsScreen, tab: 'albums' },   // 0.25.0
@@ -229,6 +232,7 @@ async function start() {
   viewed.since();            // 0.19.0 "photos I haven't looked at": counting starts the first time this version opens
   cloudRead.start();
   fill.start();              // 0.20.0 albums that fill themselves: new photos that fit go in
+  labPhone.start(state.access).catch(() => {});   // 0.29.0 only when the person turned it on
   window.addEventListener('photohub:albums-full', () => toast("This phone has no room left for album lists - the last change was not kept. Take some photos out of a big album first."));
   cloudImages.ready().catch(() => {});   // 0.18.0 small copies kept on this phone belong to whoever is signed in - signed out: wiped
 }

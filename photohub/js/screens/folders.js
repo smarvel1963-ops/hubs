@@ -19,7 +19,9 @@ import * as library from '../lib/library.js';
 import { cloudThumbUrl, readyThumb } from '../lib/cloud-images.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0: pictures load where you are looking, not all 120 at once
 import { openViewer } from './photos.js';
-import { sendMenu } from './sendto.js';
+import { sendMenu, folderWords } from './sendto.js';
+import { moves } from '../lib/moves.js';   // 0.29.0 moves that wait (no internet, or the photo is not backed up yet)
+import * as runner from '../backup/runner.js';
 import { albumName } from '../lib/mine.js';
 import { askDelete } from '../lib/delete.js';
 import { paintStrip } from '../lib/select-strip.js';
@@ -83,6 +85,7 @@ export async function render(root, params, ctx) {
       : '<p class="note">The same folders as your PC\'s D:\\PhotoHub\\Folders. Sort here or in File Explorer on the PC - the other follows.</p>'}
     <div class="frow"><button class="pill-btn" id="fnew">${icons.plus} New folder</button>${path ? `<button class="pill-btn" id="fren">Rename</button><button class="pill-btn" id="fdel">Delete folder</button>` : ''}<button class="pill-btn" id="fsel" hidden>${icons.check} Select</button></div>
     <div class="album-grid" id="subs"><div class="loading">Reading your folders...</div></div>
+    <p class="note" id="fcoming" hidden></p>
     <div class="section-title" id="ptitle" hidden>Photos</div>
     <div class="grid" id="grid"></div>
     <button class="ghost-btn" id="fmore" hidden>Show more</button>
@@ -119,9 +122,12 @@ export async function render(root, params, ctx) {
   }
   const paintCell = (c, url) => { if (!c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" class="ready" src="${esc(url)}">`); };
   const thumbs = lazyThumbs({ ask: cloudThumbUrl, paint: paintCell });
+  // 0.29.0 photos that were moved here and are not backed up yet come in by themselves (lib/moves.js)
+  function drawComing() { const w = me ? moves.view({ folder: me.id }) : { n: 0 }, el = $('#fcoming'); el.hidden = !w.n; if (w.n) el.textContent = `${w.n === 1 ? '1 more photo comes' : `${w.n.toLocaleString()} more photos come`} in here ${runner.waitWords(w.n === 1)}.`; }
   function drawGrid() {
     thumbs.reset();
     $('#fcount').textContent = items.length ? count(items.length) : '';
+    drawComing();
     $('#ptitle').hidden = !items.length;
     $('#fsel').hidden = !items.length;
     const L = items.slice(0, shown);
@@ -204,13 +210,17 @@ export async function render(root, params, ctx) {
       } else if (b.id === 'fsend' && picked.size) {
         const moving = pickedItems(), at = b.getBoundingClientRect();
         sendMenu(moving, { x: at.left + at.width / 2, y: at.top - 6 }, {
-          title: `Send ${moving.length.toLocaleString()} to`, exclude: path,
+          title: `Send ${moving.length.toLocaleString()} to`, exclude: path, from: me ? { folder: { id: me.id, p: path } } : null,
           done: async (to, sent) => {   // into an album, or (0.28.1) another folder: they leave this folder (a move)
             const went = sent ? sent.items : moving, name = sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to);
-            if (me && !(sent && sent.folder.id === me.id)) {
-              try { await F.remove(me.id, path, went.map((x) => x.sha256)); toast(`${went.length.toLocaleString()} moved to ${name}`); } catch (er) { toast(`Not taken out of this folder: ${er.message || er}`); }
+            if (me && went.length && !(sent && sent.folder.id === me.id)) {
+              try { await F.remove(me.id, path, went.map((x) => x.sha256)); if (!sent) toast(`${went.length.toLocaleString()} moved to ${name}`); }
+              catch (er) {   // 0.29.0 no internet: they leave this folder when there is
+                if (F.noNet(er) && moves.add({ to: null, from: { folder: { id: me.id, p: path } }, items: went })) { runner.moved(); toast(`${went.length.toLocaleString()} moved to ${name}. They leave this folder ${runner.waitWords()}`); }
+                else toast(`Not taken out of this folder: ${er.message || er}`);
+              }
             }
-            stopPicking(); await refresh();
+            stopPicking(); if (!(sent && !went.length)) await refresh();
           },
           onVault: () => stopPicking(),
         });
@@ -235,19 +245,24 @@ export async function render(root, params, ctx) {
         toast(`${picked.size} taken out of "${name}" - the photos stay in Photo Hub`);
         picked.clear(); picking = false; await refresh();
       } else if (b.id === 'fmove' && picked.size) {
-        const to = await pickFolder(await F.list(true), { exclude: path });
+        const to = await pickFolder(await F.choices(), { exclude: path });
         if (!to) return;
         if (to.id === me.id) { toast(`Already in "${name}"`); return; }   // 0.28.1 this folder's own name typed under New folder
         const moving = items.filter((x) => picked.has(x.sha256));
         toast('Moving...');
-        await F.add(to.id, to.p, moving);
-        await F.remove(me.id, path, moving.map((x) => x.sha256));
+        try {
+          await F.add(to.id, to.p, moving);
+          await F.remove(me.id, path, moving.map((x) => x.sha256));
+        } catch (er) {   // 0.29.0 no internet, or it went away halfway: the move is kept and finishes by itself
+          if (!F.noNet(er) || !moves.add({ to, from: { folder: { id: me.id, p: path } }, items: moving })) throw er;
+          runner.moved(); toast(folderWords(to.p.split('/').pop(), 0, moving.length)); stopPicking(); return;
+        }
         toast(`${moving.length} moved to "${to.p.split('/').pop()}"`);
         picked.clear(); picking = false; await refresh();
       }
     } catch (er) { toast(er.message || String(er)); }
   });
   const stopF = F.onChange(() => { if (alive && !document.querySelector('.sheet-backdrop')) refresh(); });
-  const stopR = rough.onChange(lineUp), stopL = F.onListed(lineUp);
-  return () => { alive = false; thumbs.stop(); stopF(); stopR(); stopL(); };
+  const stopR = rough.onChange(lineUp), stopL = F.onListed(lineUp), stopM = moves.onChange(() => { if (alive) drawComing(); });
+  return () => { alive = false; thumbs.stop(); stopF(); stopR(); stopL(); stopM(); };
 }

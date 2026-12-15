@@ -14,6 +14,11 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.29.0': ['Phone app: the Restore Lab, on Home. Turn it on and Photo Hub looks for damaged photos and broken videos on your phone and repairs a copy of each - as many at a time as you like: 1, 5, 10 or 25.',
+    'They wait in the Lab. You see Before and After and what came back. "Looks good" saves the repaired one next to the original. "Leave it as it was" saves nothing. Your originals never change.',
+    'It can save the part of a photo that is still there, close broken spots, and make a cut-off or unfinished video play again. It never makes anything up, and it all happens on your phone.',
+    'A photo you move to a folder before it is backed up now goes first in line and moves by itself, as soon as your settings let it - in the phone app even with Photo Hub closed. Without internet the move is kept too. You never have to do it twice.',
+    'Unlimited data? On the Cloud page choose "Wi-Fi + mobile data", and backup and moves stop waiting for Wi-Fi.'],
   '0.28.2': ['Your albums, and the folders in your cloud, line up with the newest photo first, by the day it was taken. Photos with the very same time used to stand in a mixed order, most of all in folders that came from a computer. Now they go by the number in their name.'],
   '0.28.1': ['Moving a photo to another album or folder takes it out of the one it came from, every way you do it: Send to, Move to album, Folder, one photo or many. Want it in both? Tick the old album again.',
     'Repaired: a moved photo could stay in its old album, or come back later, when it was also in your cloud backup.'],
