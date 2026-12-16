@@ -84,9 +84,9 @@ export async function render(root, params, ctx) {
       const a = await askForPhotoAccess(ctx.access);
       ctx.setAccess(a);
       ctx.rerender();
-    } else if (b.id === 'updcheck') {   // 11/25 like a Hub's Settings: Check for updates / Update now (web version)
-      if (updates.updateReady()) document.getElementById('updBar')?.click();
-      else { await updates.checkFromMenu(); ctx.rerender(); }
+    } else if (b.id === 'updcheck') {   // 11/25 like a Hub's Settings: Check for updates / Update now
+      if (updates.updateReady()) updates.update();
+      else { await updates.checkFromMenu(); if (root.isConnected && !document.querySelector('.sheet-backdrop, .viewer')) ctx.rerender(); }   // Google Play may take a while: not over another page
     } else if (b.id === 'tour') tour.open();
     else if (b.id === 'feedback') feedback(ctx.version);
     else if (b.id === 'shareapp') {

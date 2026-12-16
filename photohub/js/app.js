@@ -50,6 +50,7 @@ import * as restoreScreen from './screens/restore.js';   // 12/05 Get My Photos 
 import * as alerts from './native/alerts.js';
 import * as runner from './backup/runner.js';
 import * as updates from './lib/updates.js';
+import * as going from './lib/going.js';
 import * as cloudImages from './lib/cloud-images.js';
 import * as cloudRead from './lib/cloud-read.js';       // 0.19.0 the phone reads cloud-only photos too
 import * as viewed from './lib/viewed.js';
@@ -59,7 +60,7 @@ import * as bar from './lib/bar.js';                   // 0.28.0 the Marvel Bar
 import { sendFeedback } from './native/shell.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.30.0';
+export const APP_VERSION = '0.31.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -239,4 +240,4 @@ async function start() {
 
 start();
 // 11/25 the Update ready bar, What's New and Check for updates - the same as every Hub app (lib/updates.js)
-updates.start(APP_VERSION);
+updates.start(APP_VERSION, { words: going.words, busy: runner.busy });

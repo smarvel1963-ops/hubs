@@ -2,18 +2,29 @@
 // UPDATES - the same as every Hub app (Scott 11/25: "certain things we agreed that every app we have or build gets the same"; Day Hub's
 // app.js checkUpdate / paintUpd / applyUpdate / updDone / verLine / What's New is the model):
 //   - WEB VERSION: asks for the newest version number when it opens, when you come back to it (at most once a minute) and every 30 minutes.
-//     A NEWER number (never an older one - an offline copy can be older) shows the big green bar just above the bottom bar:
-//     "Update ready · Takes a few seconds. Your photos stay. · Update now". The whole bar is the button: it fetches this app's own files
-//     fresh (a plain reload can reuse the browser's 10-minute copies, and then the bar just comes back), reloads, then says it worked.
-//   - More -> "Check for updates" (web version) with the version number, like a Hub's Settings.
+//     A NEWER number (never an older one - an offline copy can be older) shows the big green bar. The whole bar is the button: it fetches
+//     this app's own files fresh (a plain reload can reuse the browser's 10-minute copies, and then the bar just comes back), reloads, then
+//     says it worked.
+//   - PHONE APP (0.31.0, Scott 12/15: "all apps supposed to have big green update button at top to update"): the SAME green bar, but only
+//     GOOGLE PLAY is asked (native/app-update.js) - never the website, which goes out first. When it opens and when you come back to it, about
+//     once an hour at most (update-rules.js). One tap opens Google's own update screen. No answer = no bar and no error. An update that was
+//     left half done goes on by itself (once a day at most, never while you are busy with something); the bar says "Finish now".
+//   - THE BAR IS AT THE TOP of the screen since 0.31.0, above everything on the page: the page moves down by as much (--upd-h), so it covers
+//     no button. An open photo or video, the slideshow, Fix and every sheet lie over it; the Vault's code screen does not show it (app.css).
+//   - More -> "Check for updates" with the version number, like a Hub's Settings.
 //   - WHAT'S NEW: after an update (the web version, or the phone app after Google Play updates it) the notes for the new versions show
 //     once. A brand-new user sees none. Notes are Play-safe (no prices, no Pro).
-//   - The phone app never shows the green bar: Google Play updates it.
 
 import { openSheet } from '../ui.js';
+import { rateApp as openPlay } from '../native/shell.js';   // Photo Hub's page in Google Play
+import * as play from '../native/app-update.js';
+import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.31.0': ['Phone app: a big green Update button at the top of the screen. It shows up when Google Play has a newer Photo Hub for your phone - one tap starts the update.',
+    'In the web version the Update button is at the top of the screen now too.',
+    'Phone app: More has "Check for updates", so you can look any time.'],
   '0.30.0': ['Every video has new big buttons: Play, 10 seconds back and 10 seconds ahead. You can also double tap the left or right side of the video, or drag the bar to any spot.',
     'Full screen: tap the corner button, or turn your phone sideways (with Auto rotate on). The same button brings the page back. In the phone app, Back does too.',
     'Zoom in on a video with two fingers or a double tap in the middle, and drag to look around. A double tap in the middle goes back.',
@@ -121,10 +132,13 @@ export const NOTES = {
   '0.7.6': ['Notifications, Free Up Phone Space, Duplicate Cleanup and Events.'],
 };
 
-const UPD_KEY = 'photohub.updated', SEEN_KEY = 'photohub.seenVersion';
+const UPD_KEY = 'photohub.updated', SEEN_KEY = 'photohub.seenVersion', PLAY_KEY = 'photohub.play';   // PLAY_KEY: when Google Play was asked, and what it said
 const isNative = () => !!(window.Capacitor && Capacitor.isNativePlatform && Capacitor.isNativePlatform());
 const newer = (a, b) => String(a).localeCompare(String(b), undefined, { numeric: true }) > 0;
 let VERSION = '0', ready = null, busy = false, asked = 0;
+let left = false, resumed = false, asking = null;   // left: Google Play has an update that was started and not finished
+let shownAt = 0, touched = 0;                         // when the bar came up, and when something else was touched last
+let work = { words: () => '', busy: () => false };    // app.js: what would stop if Photo Hub closed now
 
 export function toast(text) {
   document.querySelectorAll('.upd-toast').forEach((n) => n.remove());
@@ -134,25 +148,57 @@ export function toast(text) {
   setTimeout(() => t.remove(), 4000);
 }
 
-function paint() {
-  let bar = document.getElementById('updBar');
-  if (!ready) { if (bar) bar.remove(); return; }
-  if (!bar) {
-    bar = document.createElement('button');
-    bar.type = 'button'; bar.id = 'updBar'; bar.className = 'upd-bar';
-    bar.addEventListener('click', update);
-    document.body.appendChild(bar);
-  }
-  bar.classList.toggle('busy', busy);
-  bar.setAttribute('aria-label', busy ? 'Updating' : 'Update ready: update Photo Hub now');
-  bar.innerHTML = busy
-    ? '<span class="upd-ic" aria-hidden="true">&#9203;</span><span class="upd-t"><b>Updating...</b><small>One moment. Your photos stay.</small></span>'
-    : '<span class="upd-ic" aria-hidden="true">&#10024;</span><span class="upd-t"><b>Update ready</b><small>Takes a few seconds. Your photos stay.</small></span><span class="upd-go">Update now</span>';
+const bar = () => document.getElementById('updBar');
+const sees = typeof ResizeObserver === 'function' ? new ResizeObserver(() => room()) : null;
+
+/** The page moves down by as much as the bar is high, so the bar lies on nothing. Further down on a page: what you look at stays where it is. */
+function room() {
+  const b = bar(), root = document.documentElement, h = b ? Math.ceil(b.getBoundingClientRect().height) : 0, was = parseFloat(root.style.getPropertyValue('--upd-h')) || 0;
+  if (h === was) return;
+  const far = window.scrollY > 0;
+  root.style.setProperty('--upd-h', `${h}px`);
+  root.classList.toggle('upd-on', h > 0);
+  if (far) window.scrollBy(0, h - was);
 }
 
-async function update() {
-  if (busy) return;
+function words() {
+  if (busy) return ['&#9203;', 'Updating...', isNative() ? 'Google Play does it. Your photos stay.' : 'One moment. Your photos stay.', ''];
+  if (left) return ['&#10024;', 'Update not finished', 'Google Play can go on. Your photos stay.', 'Finish now'];
+  return ['&#10024;', 'Update ready', isNative() ? 'From Google Play. Your photos stay.' : 'Takes a few seconds. Your photos stay.', 'Update now'];
+}
+
+function paint() {
+  let b = bar();
+  if (!ready) { if (b) { b.remove(); room(); } return; }
+  if (!b) {
+    b = document.createElement('button');
+    b.type = 'button'; b.id = 'updBar'; b.className = 'upd-bar';
+    // it lies where a finger may be on its way to something else (it just came up, or the second tap on the X of a photo): that tap is not for the bar
+    b.addEventListener('click', () => { if (Date.now() - Math.max(shownAt, touched) > 600) update(); });
+    document.body.prepend(b);
+    shownAt = Date.now();
+    if (sees) sees.observe(b);
+  }
+  const [ic, big, small, go] = words();
+  b.classList.toggle('busy', busy);
+  b.setAttribute('aria-label', busy ? 'Updating' : `${big}: ${left ? 'finish the update' : 'update Photo Hub now'}`);
+  b.innerHTML = `<span class="upd-ic" aria-hidden="true">${ic}</span><span class="upd-t"><b>${big}</b><small>${small}</small></span>${go ? `<span class="upd-go">${go}</span>` : ''}`;
+  room();
+}
+
+/** The whole bar, More -> Update now. quiet: nobody tapped. sure: told what stops, and said yes. */
+export async function update(quiet = false, sure = false) {
+  if (busy || !ready) return;
+  const stops = quiet || sure ? '' : work.words();   // photos coming back from the cloud, photos being locked into the vault
+  if (stops) {
+    openSheet({ icon: 'info', title: 'Update now?', body: `${stops} The update closes Photo Hub for a moment.`, actions: [{ label: 'Not yet', primary: true }, { label: 'Update now', onClick: () => update(false, true) }] });
+    return;
+  }
   busy = true; paint();
+  await (isNative() ? fromPlay(quiet) : fromWeb());
+}
+
+async function fromWeb() {
   const mine = [...new Set(performance.getEntriesByType('resource').map((e) => e.name)
     .concat([...document.querySelectorAll('script[src], link[rel=stylesheet]')].map((el) => el.src || el.href))
     .filter((u) => { try { const x = new URL(u); return x.origin === location.origin && /\.(js|css|html|json)$/.test(x.pathname); } catch (e) { return false; } }))];
@@ -163,9 +209,55 @@ async function update() {
   location.reload();
 }
 
-/** Asks the website for the newest version. -> true when it got an answer (offline / blocked -> false). Web version only. */
+/** Google's own update screen. When it works, Google Play closes this Photo Hub and opens the new one - nothing after it runs. */
+let turn = 0;
+async function fromPlay(quiet) {   // quiet: nobody tapped (an update goes on by itself) - then it says nothing when it can't
+  resumed = true;
+  if (quiet) keep({ auto: Date.now() });
+  const my = ++turn, r = await play.begin();
+  if (r === 'stopped') keep({ out: Date.now() });
+  if (my !== turn) return;   // gave up waiting for it (stuck)
+  if (r === 'done') { setTimeout(() => { if (my === turn) { busy = false; paint(); askPlay('menu'); } }, 30000); return; }
+  busy = false;
+  if (r === 'gone') { ready = null; left = false; keep({ at: Date.now(), ok: true, there: false }); if (!quiet) toast('Google Play has nothing newer right now'); }
+  paint();
+  if (r === 'stopped') askPlay('menu');   // started and left, or not started at all? The words on the bar follow
+  if (!quiet && (r === 'failed' || r === 'no_answer')) {
+    openSheet({
+      icon: 'info', title: 'The update did not start',
+      body: r === 'no_answer' ? 'Google Play did not answer. Check your internet and try again in a moment. Photo Hub and your photos are fine.'
+        : 'Google Play could not start it just now - the phone may be short on space, or the internet is weak. Photo Hub and your photos are fine. Try again, or update on Photo Hub\'s page in Google Play.',
+      actions: [{ label: 'Open Google Play', primary: true, onClick: async () => { if (!(await openPlay())) toast('Could not open Google Play - try again'); } }, { label: 'Not now' }],
+    });
+  }
+}
+/** Back on our own screen, and nobody said how it ended: the bar can be tapped again. Longer than Google Play gets to answer (UpdateCore.WAIT). */
+function stuck() { const my = turn; setTimeout(() => { if (busy && my === turn && document.visibilityState === 'visible') { turn++; busy = false; paint(); askPlay('menu'); } }, 16000); }
+
+function kept() { try { return JSON.parse(localStorage.getItem(PLAY_KEY) || 'null'); } catch (e) { return null; } }
+function keep(v) { try { localStorage.setItem(PLAY_KEY, JSON.stringify({ ...kept(), ...v })); } catch (e) { /* asks again next time */ } }
+
+// nothing is going on that Google's screen would cut off: something open over the page, picking photos, typing, a backup, photos coming back
+const free = () => document.visibilityState === 'visible' && !work.words() && !work.busy() && !(document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable]'))
+  && !document.querySelector('.viewer, .slideshow, .fixer, .sheet-backdrop, .send-back, .tour, .vault, .selbar:not([hidden]), #mbPanel:not(.hidden)');
+
+/** Asks Google Play. how: 'open' | 'back' | 'menu' (always). -> true when it answered. */
+async function askPlay(how) {
+  if (busy) return false;
+  if (how !== 'menu' && !mayAsk(Date.now(), kept(), how === 'open')) return false;
+  if (!asking) asking = play.ask().finally(() => { asking = null; });
+  const r = await asking;
+  if (busy) return !!r;
+  keep({ at: Date.now(), ok: !!r, ...(r ? { there: r.there } : {}) });   // no answer: what it said before still counts
+  if (!r) return false;      // no internet, another Google account, not from Google Play: no bar - and one that is there already stays
+  ready = r.there ? 'Google Play' : null; left = r.left; paint();
+  if (left && !resumed && how !== 'menu' && mayGoOn(Date.now(), kept()) && free()) update(true);
+  return true;
+}
+
+/** Asks for the newest version: the phone app Google Play, the web version the website. -> true when it got an answer (offline / blocked -> false). */
 export async function checkNow() {
-  if (isNative()) return false;
+  if (isNative()) return askPlay('menu');
   asked = Date.now();
   try {
     const r = await fetch('./js/app.js', { cache: 'no-store' });
@@ -175,14 +267,15 @@ export async function checkNow() {
     return !!m;
   } catch (e) { return false; }
 }
-export const updateReady = () => ready;
-export const canCheck = () => !isNative();
+export const updateReady = () => (ready && isNative() ? 'a newer one' : ready);
+export const canCheck = () => !isNative() || play.canAsk();
 
 /** More -> "Check for updates". */
 export async function checkFromMenu() {
   toast('Checking...');
   const ok = await checkNow();
-  toast(ready ? 'Update ready: tap Update now' : ok ? `You have the newest Photo Hub (${VERSION})` : 'No connection: try again in a bit');
+  toast(ready ? 'Update ready: tap the green bar at the top' : !ok ? (isNative() ? 'Google Play did not answer: try again in a bit' : 'No connection: try again in a bit')
+    : isNative() ? `Google Play has nothing newer for this phone (you have ${VERSION})` : `You have the newest Photo Hub (${VERSION})`);
 }
 
 function whatsNew() {
@@ -195,10 +288,16 @@ function whatsNew() {
   setTimeout(() => openSheet({ icon: 'sparkles', title: `What's new in Photo Hub ${VERSION}`, list, actions: [{ label: 'Got it', primary: true }] }), 1200);
 }
 
-export function start(version) {
-  VERSION = version;
+export function start(version, o = {}) {
+  VERSION = version; work = { ...work, ...o };
+  document.addEventListener('pointerdown', (e) => { if (!(e.target.closest && e.target.closest('#updBar'))) touched = Date.now(); }, true);
   whatsNew();
-  if (isNative()) return;
+  if (isNative()) {
+    if (!play.canAsk()) return;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (busy) stuck(); else askPlay('back'); } });
+    setTimeout(() => askPlay('open'), 3000);
+    return;
+  }
   try {
     const was = sessionStorage.getItem(UPD_KEY);
     if (was !== null) { sessionStorage.removeItem(UPD_KEY); if (!newer(was, VERSION)) setTimeout(() => toast(`Updated: you have the newest Photo Hub (${VERSION})`), 800); }

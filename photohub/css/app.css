@@ -389,11 +389,16 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .album-pick .ct { color: var(--muted); font-size: 13px; }
 .text-in { width: 100%; margin-top: 12px; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-solid); color: var(--text); font-size: 16px; }
 
-/* 11/25 web version (app.js watchForUpdates): the SAME big green "Update ready" bar as every Hub app (Day Hub styles.css .upd-bar),
-   just above Photo Hub's bottom bar. 0.7.11, Scott: "doesnt look like it gets green bar for updates". */
-.upd-bar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 60;
-  width: min(560px, calc(100% - 20px)); display: flex; align-items: center; gap: 10px; padding: 9px 9px 9px 13px; border: 2px solid #bbf7d0;
-  border-radius: 16px; cursor: pointer; text-align: left; font: inherit; color: #fff;
+/* The big green "Update ready" bar, the same as every Hub app. 0.7.11, Scott: "doesnt look like it gets green bar for updates". 0.31.0 AT THE TOP, in
+   the phone app too (Scott 12/15: "all apps supposed to have big green update button at top"). lib/updates.js measures it into --upd-h and the page
+   moves down by as much. Everything that lies over the page (a photo 40, Fix 45, the slideshow 46, a sheet 50 ...) lies over the bar too. */
+:root { --upd-h: 0px; }
+html { scroll-padding-top: var(--upd-h); }
+body { padding-top: var(--upd-h); }
+body:has(.vault .keypad) .upd-bar { display: none; }   /* not on the Vault's code screen */
+.upd-bar { position: fixed; left: 0; right: 0; top: 0; z-index: 25; width: 100%; display: flex; align-items: center; gap: 10px;
+  padding: calc(env(safe-area-inset-top, 0px) + 8px) max(10px, calc(50% - 310px)) 8px max(13px, calc(50% - 307px)); border: 0; border-bottom: 2px solid #bbf7d0;
+  border-radius: 0 0 16px 16px; cursor: pointer; text-align: left; font: inherit; color: #fff;
   background: linear-gradient(90deg, #15803d, #22c55e, #15803d); background-size: 200% 100%;
   animation: updGlow 1.6s ease-in-out infinite, updShine 2.6s linear infinite; }
 .upd-bar .upd-ic { flex: none; font-size: 26px; line-height: 1; }
@@ -600,7 +605,7 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .org-btns .pill-btn { min-height: 40px; }
 .org-btns [data-ok], .org-btns [data-yes] { background: #2f7df5; color: #fff; border-color: #2f7df5; }
 .org-ask .grid { margin-top: 10px; }
-.org-undo { position: sticky; top: 8px; z-index: 5; }
+.org-undo { position: sticky; top: calc(8px + var(--upd-h)); z-index: 5; }
 /* 0.21.0 Papers & Files */
 .pp-start { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 22px 16px; }
 .pp-start b { font-size: 18px; } .pp-start p { margin: 0 0 6px; color: var(--muted); } .pp-start .ico svg { width: 44px; height: 44px; color: var(--accent); }
@@ -705,7 +710,6 @@ ph-video { position: absolute; inset: 0; display: block; overflow: hidden; color
 .viewer:not(.zoomed) .vp .plus { display: inline; } .viewer.zoomed .vp .plus { display: none; } .viewer.zoomed .vp [data-a="zoom"] { color: #9db8ff; }
 .viewer.vfull .top, .viewer.vfull .small-note, .viewer.vfull .vsend, .viewer.vfull .info, .viewer.vfull .vtags { display: none; }
 .viewer.vfull:not(:has(.vp.on)) { cursor: none; } .viewer.vfull:not(:has(.vp.on)) .vnav { display: none !important; }
-body:has(.viewer.vfull) .upd-bar { display: none; }
 @media (min-width: 600px) { .vp-btns button { width: 56px; height: 58px; } .vp-btns svg { width: 30px; height: 30px; } .vp-btns .big { width: 76px; height: 64px; } .vp-btns .big svg { width: 44px; height: 44px; } }
 @media (max-width: 340px) { .vp-btns button { width: 36px; } .vp-btns .big { width: 48px; } }
 @media (prefers-reduced-motion: reduce) { .vp-ctl { transition: none; } }
