@@ -155,7 +155,7 @@ export async function render(root, params, ctx) {
     if (b.dataset.tag) { ctx.go(`#photos?tag=${encodeURIComponent(b.dataset.tag)}&title=${encodeURIComponent('#' + b.dataset.tag)}`); return; }
     if (b.dataset.month) { ctx.go(`#photos?month=${encodeURIComponent(b.dataset.month)}&title=${encodeURIComponent(b.dataset.mname)}`); return; }   // 0.19.0 by month (was the phone's folders)
     const cell = b.closest('.tl-cell');
-    if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => shown.flat(), closed: () => { if (alive && rough.version() !== roughN) readLib().then(() => { if (alive) draw(); }); }, drop: (x) => { tl.querySelectorAll('.tl-cell').forEach((c) => { if (itemOf(c) === x) c.style.display = 'none'; }); } }); }   // 11/25 swipe through what is on screen
+    if (cell) { const it = (shown[+cell.dataset.b] || [])[+cell.dataset.i]; if (it) openViewer(it, { items: () => (early ? all.filter(inMode) : shown.flat()), closed: () => { if (alive && rough.version() !== roughN) readLib().then(() => { if (alive) draw(); }); }, drop: (x) => { tl.querySelectorAll('.tl-cell').forEach((c) => { if (itemOf(c) === x) c.style.display = 'none'; }); } }); }   // 11/25 swipe through what is on screen
   });
   const q = root.querySelector('#q');
   // 12/06 the phone app's reader: a short wait after each key (it asks the phone), the reading line + "Try" chips while the box is in use
@@ -203,15 +203,20 @@ export async function render(root, params, ctx) {
   let drawN = 0;   // 12/06 only the newest search paints (an older, slower answer is dropped)
   let haveLib = false;   // 0.19.0 typing may start before a big library is here: the search waits for it by itself
   const covers = lazyThumbs({ ask: thumbnailUrl, paint: (c, url) => c.insertAdjacentHTML('afterbegin', `<img alt="" src="${esc(url)}">`) });
-  await readLib();
+  // 0.32.0 a big library takes a moment when the app has just opened: the phone's newest photos show at once, the whole list takes over when it is here
+  let here = false, early = false;
+  const allThere = readLib().then(() => { here = true; });
+  const first = readable ? await library.firstOnes() : null;
+  if (first && !here) { all = first; early = true; } else await allThere;
   if (!alive) return null;
   haveLib = true;
   let roughN = rough.version();   // 0.26.0 the rough dates this page was drawn with
   const stopLib = library.onChange(() => { clearTimeout(typeT2); typeT2 = setTimeout(async () => { const was = all.length; await readLib(); if (alive && (all.length !== was || rough.version() !== roughN) && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) draw(); }, 400); });   // 0.19.0 the cloud's list came in
   // card pictures: Calendar = an older photo, Recently Added = the newest
   const setCard = async (key, item) => { if (!item) return; const url = await thumbnailUrl(item); const el = root.querySelector(`[data-card="${key}"] .gpic`); if (alive && url && el) el.style.backgroundImage = `url("${url}")`; };
-  const imgs = all.filter((i) => i.type === 'image');
-  setCard('recent', imgs[0]); setCard('calendar', imgs[imgs.length - 1]);
+  const setOld = () => { let old = all.length - 1; while (old >= 0 && all[old].type !== 'image') old--; setCard('calendar', all[old]); };
+  const setNew = () => setCard('recent', all.find((i) => i.type === 'image'));
+  setNew(); if (!early) setOld();
   if (pets.available()) pets.items('all').then((l) => setCard('pets', l[0])).catch(() => {});
   // 0.14.0 People's card: the face of the person in the most photos (only when People is on - never reads anything before)
   if (faces.available()) faces.status().then((st) => (st.on ? faces.people() : [])).then((l) => (l[0] ? faces.faceUrl(l[0].cover) : '')).then((url) => {
@@ -226,11 +231,13 @@ export async function render(root, params, ctx) {
     root.classList.toggle('asking', !!text);   // the results come right under the chips (the tiles and the reading line step aside)
     q.placeholder = before.length ? 'Search inside these photos...' : 'Search your photos...';
     if (!text) { answer = null; askEl.innerHTML = ''; keepPlace(''); }
+    if (early && !text && (mode === 'dates' || mode === 'fav')) { tl.innerHTML = '<div class="loading">Loading photos...</div>'; await allThere; if (!alive || n !== drawN) return; }
     if (mode === 'dates' && !text) return drawMonths();
     if (mode === 'tags' && !text) return drawTags();
     const r = text ? await ask(text, { off, keep: inMode }) : null;   // 0.19.0 lib/ask.js: a plain sentence -> the photos that fit every part
     if (!alive || n !== drawN) return;
-    const list = r ? r.list : all.filter(inMode);
+    let list = r ? r.list : all.filter(inMode);
+    if (!list.length && early && !r) { tl.innerHTML = '<div class="loading">Loading photos...</div>'; await allThere; if (!alive || n !== drawN) return; list = all.filter(inMode); }   // no video among the newest ones
     if (r) { answer = r; askEl.innerHTML = chipsHtml(r) + (list.length ? notesHtml(r) : ''); paintFaces(askEl); keepPlace(text); }
     root.querySelector('#tlTitle').textContent = text ? `Results for "${text.split('\n').join(' + ')}"` : 'Timeline';
     thumbs.reset();
@@ -252,9 +259,9 @@ export async function render(root, params, ctx) {
       ['Earlier', list.filter((i) => i.date < Math.min(monthStart, lastWeek))],
     ].filter(([, l]) => l.length);
     shown = buckets.map(([, l]) => l);
-    tl.innerHTML = buckets.map(([name, l], bi) => `<div class="tl-row"><div class="tl-label"><i></i><span>${esc(name)}</span><small>${formatCount(l.length)}</small></div>
+    tl.innerHTML = buckets.map(([name, l], bi) => `<div class="tl-row"><div class="tl-label"><i></i><span>${esc(name)}</span><small>${early && !text ? '' : formatCount(l.length)}</small></div>
       <div class="tl-pics">${l.slice(0, text ? 60 : 10).map((it, i) => `<button class="tl-cell" data-b="${bi}" data-i="${i}" ${it.cloud ? '' : `data-id="${esc(it.id)}" data-m="${esc(it.dateModified || '')}"`}><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${!it.cloud && marks.isSafe(it) ? marks.BADGE : ''}${it.favorite ? `<span class="fav">${icons.heart}</span>` : ''}</button>`).join('')}
-      ${!text && l.length > 10 ? `<button class="tl-more" data-seeall="#photos?type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}&title=All%20Photos">See all ${formatCount(l.length)}</button>` : ''}
+      ${!text && l.length > 10 ? `<button class="tl-more" data-seeall="#photos?type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}&title=All%20Photos">See all${early ? '' : ` ${formatCount(l.length)}`}</button>` : ''}
       ${text && l.length > 60 ? `<button class="tl-more" data-seeall="#photos?find=${encodeURIComponent(text)}${off.length ? `&off=${encodeURIComponent(off.join('\n'))}` : ''}&type=${mode === 'video' ? 'video' : mode === 'image' ? 'image' : 'all'}${mode === 'fav' ? '&fav=1' : ''}">See all ${formatCount(l.length)}</button>` : ''}</div></div>`).join('');
     markPicked();   // 0.9.0 a search or a filter redraws the timeline - picked photos stay picked and framed
     tl.querySelectorAll('.tl-cell').forEach((c) => thumbs.watch(c, itemOf(c)));
@@ -283,5 +290,13 @@ export async function render(root, params, ctx) {
   }
 
   draw();
+  const takeOver = async () => {
+    if (!alive) return;
+    if (selecting || document.querySelector('.viewer, .sheet-backdrop, .send-back')) { setTimeout(takeOver, 400); return; }
+    await readLib(); if (!alive) return;   // the library as it is now: a photo may have been deleted while one was open
+    early = false; roughN = rough.version(); setNew(); setOld();
+    if (!whole()) draw();   // a search asks the whole library by itself
+  };
+  if (early) allThere.then(takeOver);
   return () => { alive = false; stopLib(); clearTimeout(typeT2); thumbs.stop(); covers.stop(); };
 }

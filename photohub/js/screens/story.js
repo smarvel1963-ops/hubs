@@ -20,6 +20,7 @@ import { albumList, inAlbums } from '../lib/mine.js';
 import { shaOf } from '../lib/album-sync.js';
 import { meId } from '../lib/ask.js';
 import { formatCount } from '../lib/timeline.js';
+import { breather } from '../lib/breathe.js';
 import { openSlideshow } from './slideshow.js';
 import { openViewer } from './photos.js';
 import { openRough } from './rough.js';
@@ -149,7 +150,8 @@ export async function render(root, params, ctx) {
   }
 
   // ---------------------------------------------------------------- every chapter
-  const covers = list.map((c) => story.highlights(c.items, 1, o)[0] || c.items.find((x) => x.type !== 'video') || c.items[0]);
+  const covers = [], rest = breather();
+  for (const c of list) { covers.push(story.highlights(c.items, 1, o)[0] || c.items.find((x) => x.type !== 'video') || c.items[0]); const p = rest(); if (p) { await p; if (!alive) return null; } }   // 0.32.0 a big library: the screen goes on between two years
   root.querySelector('#n').textContent = list.length ? `${list.length} ${list.length === 1 ? 'chapter' : 'chapters'}` : '';
   const first = list[0], last = list[list.length - 1];
   body.innerHTML = `${list.length ? `<p class="note" style="margin-top:0">${first === last ? `All of it from ${esc(inLine(first.key))} so far.` : `From ${esc(inLine(first.key))} to ${esc(inLine(last.key))}.`} Open a year to see its best photos and to add a few words of your own.</p>

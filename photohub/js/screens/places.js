@@ -10,6 +10,7 @@ import { esc, askForPhotoAccess, openSheet } from '../ui.js';
 import { canRead, thumbnailUrl, isNative, openAppSettings } from '../native/media-library.js';
 import * as places from '../lib/places.js';
 import { formatCount } from '../lib/timeline.js';
+import { cardThumbs } from '../lib/lazy-thumbs.js';
 import * as tm from '../lib/town-map.js';
 import * as account from '../lib/account.js';
 
@@ -40,6 +41,7 @@ export async function render(root, params, ctx) {
   }
 
   const map = townMap(root.querySelector('#tmap'), ctx);
+  const covers = cardThumbs(thumbnailUrl);
   let shown = '', there = [], turn = 0;   // there = the ones only in the cloud: they come a little later, the phone's do not wait for them
   async function drawGrid() {
     const my = ++turn, here = readable ? await places.locatedItems().catch(() => []) : [];
@@ -52,10 +54,7 @@ export async function render(root, params, ctx) {
     root.querySelector('#pcount').textContent = list.length ? `${formatCount(list.length)} ${list.length === 1 ? 'place' : 'places'}` : '';
     grid.innerHTML = list.map((p, i) => `<button class="album-card" data-i="${i}" data-place="${esc(p.key)}">
       <span class="ph">${icons.pin}</span><span class="meta"><b>${esc(p.label)}</b><span>${formatCount(p.count)} ${p.count === 1 ? 'item' : 'items'}</span></span></button>`).join('');
-    list.forEach((p, i) => thumbnailUrl(p.cover).then((url) => {
-      const c = grid.querySelector(`[data-i="${i}"]`);
-      if (alive && url && c && !c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" src="${esc(url)}">`);
-    }).catch(() => {}));
+    covers.reset(); grid.querySelectorAll('.album-card').forEach((c) => covers.watch(c, list[+c.dataset.i].cover));   // 0.32.0 near the screen only
   }
 
   function drawLine(s) {
@@ -98,7 +97,7 @@ export async function render(root, params, ctx) {
     ask();
   }
   drawGrid(); cloudToo();
-  return () => { alive = false; stop(); clearTimeout(t); map.stop(); };
+  return () => { alive = false; covers.stop(); stop(); clearTimeout(t); map.stop(); };
 }
 
 /** The map: drag = move, pinch / wheel / + and - = zoom, tap a dot = its photos (a dot of several towns zooms in, or lists them when they are too close). */

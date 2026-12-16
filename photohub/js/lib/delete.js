@@ -22,9 +22,11 @@ import * as F from './folders.js';
 import { formatCount } from './timeline.js';
 import * as marks from './backup-marks.js';
 import * as cloudList from './cloud-list.js';
+import { lookAgain } from './library.js';   // 0.32.0
 
 const SHA = /^[0-9a-f]{64}$/;
 const onPhone = (i) => !!i && !i.cloud && !i.web;
+const told = async (p) => { const r = await p; if (r) lookAgain(); return r; };   // the library looks at the phone again
 
 /** Shows the sheet; resolves { phone, cloud, gone: [items] } once deleted, or null when kept / Android said No.
  *  folder = { id, p } when deleting from inside a folder (the photos leave it). */
@@ -71,8 +73,8 @@ export function askDelete(items, { folder = null } = {}) {
   return new Promise((done) => {
     openSheet({ icon: 'trash', title: one ? 'Delete this photo?' : `Delete ${formatCount(n)} photos?`, list,
       actions: blocked ? [{ label: 'OK', primary: true, onClick: () => done(null) }]
-        : [{ label: phoneOnly ? (one ? 'Delete everywhere' : `Delete ${formatCount(n)} everywhere`) : (one ? 'Delete' : `Delete ${formatCount(n)}`), primary: true, onClick: async () => done(await run(items, phone, shas, folder, own)) },
-          ...(phoneOnly ? [{ label: one ? 'Phone only - keep it in the cloud' : `Phone only - keep ${phone.length === 1 ? 'it' : 'them'} in the cloud`, onClick: async () => done(await runPhoneOnly(phone)) }] : []),
+        : [{ label: phoneOnly ? (one ? 'Delete everywhere' : `Delete ${formatCount(n)} everywhere`) : (one ? 'Delete' : `Delete ${formatCount(n)}`), primary: true, onClick: async () => done(await told(run(items, phone, shas, folder, own))) },
+          ...(phoneOnly ? [{ label: one ? 'Phone only - keep it in the cloud' : `Phone only - keep ${phone.length === 1 ? 'it' : 'them'} in the cloud`, onClick: async () => done(await told(runPhoneOnly(phone))) }] : []),
           { label: 'Keep', onClick: () => done(null) }] });
     // a tap outside the sheet keeps the photos (openSheet just closes): resolve null when the sheet goes away without an answer
     const all = document.querySelectorAll('.sheet-backdrop'), back = all[all.length - 1];

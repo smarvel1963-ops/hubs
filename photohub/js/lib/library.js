@@ -18,6 +18,7 @@ import { pairKeys, movePairs } from './pairs.js';   // 0.25.0
 import { forgottenByCloud } from './cloud-images.js';
 import { chapterOf } from './story.js';
 import * as rough from './rough.js';   // 0.26.0 the year you gave an old photo
+import { dayNumbers, zoneNow } from './timeline.js';   // 0.32.0
 
 const CHECK_MS = 4000;      // looked at the phone this short ago: not asked again
 const NONE = { list: [], byId: new Map(), phone: 0, cloud: 0 };
@@ -47,7 +48,11 @@ rough.setPhoneKeys((sha) => {
   return out;
 });
 /** Something on this phone just changed (a delete, new picks): look again on the next load. */
-export function changed() { checkedAt = 0; keptKey = ''; phoneStamp = ''; }
+export function changed() { lookAgain(); keptKey = ''; phoneStamp = ''; }
+/** 0.32.0 Photos left this phone, or came to it (Delete, Phone only): what is being read right now is already old. The next load asks the phone again,
+ *  and one that is on its way does too before it answers - with a big library a deleted photo came back on the page. */
+export function lookAgain() { asks++; checkedAt = 0; }
+let asks = 0, loadingOf = -1;
 
 async function phonePhotos() {
   if (!isNative()) return (await web.listMedia({ type: 'all', offset: 0, limit: 1e6 })).items || [];
@@ -65,34 +70,49 @@ async function phonePhotos() {
 
 export const newest = rough.newest;
 /** The two lists put together. rows: what the backup knows - [phone id, version (seconds), sha256]. (Plain function, tested in Node.) */
-export function merge(phone, cloud, rows = []) {
-  if (!cloud.length) return phone.slice().sort(newest);
-  const byId = new Map(phone.map((it) => [String(it.id), it]));
-  const bySha = new Map(cloud.map((it) => [it.sha256, it]));
+export function merge(phone, cloud, rows = []) { return together(phone, cloud, rows).list; }
+/** 0.32.0 -> { list, byId }. find(sha) = the cloud photo, when the caller can look it up already. */
+function together(phone, cloud, rows, find = null) {
+  const p = phone.slice().sort(newest), byId = new Map();
+  for (const it of p) byId.set(String(it.id), it);
+  if (!cloud.length) return { list: p, byId };
+  if (!find) { const bySha = new Map(cloud.map((it) => [it.sha256, it])); find = (sha) => bySha.get(sha); }
   const same = new Set();
   for (const [id, sec, sha] of rows) {
-    const it = byId.get(String(id)), c = it && bySha.get(sha);
+    const it = byId.get(String(id)), c = it && find(sha);
     if (!c) continue;
     if (Math.round((Number(it.dateModified) || 0) / 1000) === sec || c.name === it.name) same.add(sha);
   }
-  const byFile = new Map();
-  for (const it of phone) if (it.size > 0 && it.name) byFile.set(`${it.size}|${it.name}`, it);
-  const only = cloud.filter((c) => !same.has(c.sha256) && !(c.size > 0 && byFile.has(`${c.size}|${c.name}`))).sort(newest);
-  const p = phone.slice().sort(newest), out = new Array(p.length + only.length);
+  // the phone's files by their size: one name, or a Set of them (a text made of size and name for every photo took longer than all the rest)
+  const files = new Map();
+  for (const it of p) {
+    if (!(it.size > 0) || !it.name) continue;
+    const l = files.get(it.size);
+    if (l === undefined) files.set(it.size, it.name); else if (typeof l === 'string') { if (l !== it.name) files.set(it.size, new Set([l, it.name])); } else l.add(it.name);
+  }
+  const onPhone = (c) => { const l = c.size > 0 ? files.get(c.size) : undefined; return l !== undefined && (typeof l === 'string' ? l === c.name : l.has(c.name)); };
+  const only = cloud.filter((c) => !same.has(c.sha256) && !onPhone(c)).sort(newest);
+  const out = new Array(p.length + only.length);
   for (let i = 0, j = 0, k = 0; k < out.length; k++) out[k] = j >= only.length || (i < p.length && newest(p[i], only[j]) <= 0) ? p[i++] : only[j++];
-  return out;
+  for (const it of only) byId.set(String(it.id), it);
+  return { list: out, byId };
 }
 
 /** -> { list (newest first), byId (id -> item), phone (how many), cloud (how many are only in the cloud) }. */
 export async function load({ fresh = false } = {}) {
+  for (let i = 0; ; i++) { const was = asks, r = await once(fresh); if (was === asks || i > 1) return r; }
+}
+async function once(fresh) {
+  while (loading && loadingOf !== asks) await loading.catch(() => null);
   if (!fresh && kept && Date.now() - checkedAt < CHECK_MS) return kept;
   if (loading) return loading;
+  loadingOf = asks;
   loading = (async () => {
     const acc = await getAccess().catch(() => null);
     const may = canRead(acc), v0 = cloudV;   // the cloud part changed while this was worked out: the next load looks again
     const [stamp, cloud] = await Promise.all([may ? libraryStamp() : 'off', cloudList.get().catch(() => [])]);
-    const key = stamp ? `${stamp}|${cloudV}|${marksN}|${cloud.length}|${rough.version()}` : '';
-    if (!fresh && kept && key && key === keptKey) { checkedAt = Date.now(); return kept; }
+    const zone = zoneNow(), key = stamp ? `${stamp}|${cloudV}|${marksN}|${cloud.length}|${rough.version()}|${zone}` : '';   // 0.32.0 another time zone = other days
+    if (!fresh && kept && key && key === keptKey) { checkedAt = loadingOf === asks ? Date.now() : 0; return kept; }
     const same = !fresh && may && stamp && stamp === phoneStamp && phoneList;
     const phone = !may ? [] : same ? phoneList : await phonePhotos();
     phoneList = phone; phoneStamp = may && stamp ? stamp : '';
@@ -108,14 +128,28 @@ export async function load({ fresh = false } = {}) {
       }
     }
     const now = cloudList.ready() ? await cloudList.get().catch(() => cloud) : cloud, v = cloudV, n = marksN;
-    const rv = rough.version(), list = merge(rough.apply(phone), rough.apply(now), marks.rows());
+    const rv = rough.version(), { list, byId } = together(rough.apply(phone), rough.apply(now), marks.rows(), cloudList.ready() ? cloudList.find : null);
     for (const it of list) it.favorite = it.androidFav === true || isHearted(it);   // 0.26.0 a heart set on a copy that stood in its rough year is not on the next copy
-    kept = { list, byId: new Map(list.map((it) => [String(it.id), it])), phone: phone.length, cloud: list.length - phone.length };
-    keptKey = stamp ? `${stamp}|${v}|${n}|${now.length}|${rv}` : ''; checkedAt = v0 === cloudV ? Date.now() : 0;
+    kept = { list, byId, phone: phone.length, cloud: list.length - phone.length };
+    keptKey = stamp ? `${stamp}|${v}|${n}|${now.length}|${rv}|${zone}` : ''; checkedAt = v0 === cloudV && loadingOf === asks ? Date.now() : 0;
     if (isNative() && acc.state === 'granted' && marks.ready() && cloudList.ready()) carry(kept.byId);
     return kept;
   })().catch((e) => { if (kept) return kept; throw e; }).finally(() => { loading = null; });
   return loading;
+}
+/** 0.32.0 THE FIRST SCREEN: the phone's newest photos in the library's own order, while a big library is still being put together (a list of 100,000
+ *  photos takes the phone a few seconds, its newest 120 are there at once). null = the library is here already, or there is nothing to show yet. */
+export async function firstOnes(type = 'all', n = 120) {
+  if (!isNative()) return null;
+  const whole = load().then(() => null, () => null), wait = new Promise((ok) => setTimeout(() => ok(true), 120));
+  if (!(await Promise.race([whole, wait]))) return null;
+  const phone = (async () => {
+    if (!canRead(await getAccess())) return null;
+    const r = await listMedia({ type, offset: 0, limit: n }), l = rough.apply((r.items || []).slice()).filter((it) => !it.rough).sort(newest);
+    if (r.hasMore && l.length) { const end = l[l.length - 1].date; while (l.length && l[l.length - 1].date === end) l.pop(); }   // a burst cut in two: its order is known when all of it is here
+    return l.length >= 12 ? l : null;
+  })().catch(() => null);
+  return Promise.race([whole, phone]);
 }
 // Review 12/12: a heart and tags are kept under the phone photo's own key. When the photo leaves this phone and its cloud copy takes over,
 // they move to the cloud copy - and back, when the photo comes back to the phone (Recently cleaned).
@@ -155,9 +189,11 @@ export function pick(list, { type = 'all', fav = false, month = '', chapter = ''
 }
 /** Every month with photos, newest first: [{ key, count, photos, videos, cover }]. */
 export function months(list) {
-  const by = new Map();
-  for (const it of list) {
-    const k = monthKey(it);
+  const by = new Map(), days = dayNumbers(list); let last = 0, text = '';   // 0.32.0 one text for a whole month, not one for every photo
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i], n = it.date > 0 ? Math.floor(days[i] / 100) : 0;
+    if (n && n !== last) { last = n; text = `${Math.floor(n / 100)}-${p2(n % 100)}`; }
+    const k = n ? text : monthKey(it);
     let m = by.get(k);
     if (!m) { m = { key: k, count: 0, photos: 0, videos: 0, cover: null }; by.set(k, m); }
     m.count++;

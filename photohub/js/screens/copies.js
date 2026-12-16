@@ -11,6 +11,7 @@
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
 import { thumbnailUrl, requestLocation, openAppSettings } from '../native/media-library.js';
+import { gridThumbs } from '../lib/lazy-thumbs.js';
 import * as cleanup from '../native/cleanup.js';
 import * as search from '../native/search.js';
 import * as lookalike from '../lib/lookalike.js';   // 12/06 look-alike duplicates
@@ -38,6 +39,7 @@ export async function render(root, params, ctx) {
     return () => { alive = false; };
   }
 
+  const same = gridThumbs(thumbnailUrl), alike = gridThumbs(thumbnailUrl);
   let eRun = 0;   // 12/06 (review): a redraw makes the older draw's late thumbnails and answers stale
   async function look() {
     const run = ++eRun;
@@ -90,10 +92,8 @@ export async function render(root, params, ctx) {
       go.innerHTML = `${icons.broom} Move ${formatCount(sel.size)} ${sel.size === 1 ? 'copy' : 'copies'} to the phone's trash (${esc(formatBytes(bytes))})`;
     };
     paint();
-    groups.forEach((g, gi) => g.items.forEach((it, i) => thumbnailUrl(it).then((url) => {
-      const img = body.querySelector(`[data-g="${gi}"][data-i="${i}"] img`);
-      if (alive && run === eRun && url && img) { img.src = url; img.classList.add('ready'); }
-    }).catch(() => {})));
+    same.reset();   // 0.32.0 only the pictures near the screen
+    body.querySelectorAll('.cell').forEach((c) => same.watch(c, groups[+c.dataset.g].items[+c.dataset.i]));
     body.querySelector('#glist').addEventListener('click', (e) => {
       const c = e.target.closest('.cell'); if (!c) return;
       const g = groups[+c.dataset.g], it = g.items[+c.dataset.i], id = String(it.id);
@@ -163,10 +163,8 @@ export async function render(root, params, ctx) {
       go.innerHTML = sel.size ? `${icons.broom} Move ${formatCount(sel.size)} look-alike ${sel.size === 1 ? 'photo' : 'photos'} to the phone's trash (${esc(formatBytes(bytes))})` : 'Tap the photos you want to move';
     };
     paint();
-    groups.forEach((g, gi) => g.items.forEach((it, i) => thumbnailUrl(it).then((url) => {
-      const img = abody.querySelector(`[data-ag="${gi}"][data-ai="${i}"] img`);
-      if (alive && run === aRun && url && img) { img.src = url; img.classList.add('ready'); }   // 12/06 (review): never a picture from an older draw
-    }).catch(() => {})));
+    alike.reset();   // 12/06 (review): never a picture from an older draw
+    abody.querySelectorAll('.cell').forEach((c) => alike.watch(c, groups[+c.dataset.ag].items[+c.dataset.ai]));
     // 0.27.0 the best shot: the phone looks at the few photos of this group (open eyes, how sharp) and marks one. Nothing is ticked until you say so.
     async function bestOf(gi, btn) {
       const g = groups[gi], said = abody.querySelector(`[data-said="${gi}"]`), where = (id) => abody.querySelector(`[data-ag="${gi}"][data-id="${CSS.escape(id)}"]`);
@@ -232,5 +230,5 @@ export async function render(root, params, ctx) {
   }
 
   lookAll();
-  return () => { alive = false; };
+  return () => { alive = false; same.stop(); alike.stop(); };
 }

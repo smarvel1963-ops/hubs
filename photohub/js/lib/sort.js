@@ -17,8 +17,9 @@ import * as library from './library.js';
 import * as folderIndex from './folder-index.js';
 import * as placeSync from './place-sync.js';
 import { shaOf } from './album-sync.js';
-import { isHearted, albumsWith, inAlbums, onAlbumsEdited } from './mine.js';
-import { tagsOf } from './tags.js';
+import { isHearted, albumsWith, inAlbums, onAlbumsEdited, sigOf } from './mine.js';
+import { tagsOf, taggedKeys } from './tags.js';
+import { breather } from './breathe.js';
 import * as places from './places.js';
 import { formatDayLabel } from './timeline.js';
 import { fileDate } from './rough.js';
@@ -56,9 +57,11 @@ const within = (p, ms) => Promise.race([Promise.resolve(p).catch(() => null), ne
 async function scan(inbox) {
   const now = Date.now(), { list } = await library.load();
   if (!inbox) await within(folderIndex.load(), 8000);   // which cloud photos are in a folder (kept on the phone; only changed ones are read)
-  const inAlbum = inAlbums(), folders = folderIndex.peek().all, out = [];
-  for (const i of list) {
-    if (isNew(i, now) !== inbox || (!i.cloud && !(fileDate(i) > 0)) || i.favorite || isHearted(i) || inAlbum(i) || tagsOf(i).length) continue;
+  const inAlbum = inAlbums(), folders = folderIndex.peek().all, tagged = new Set(taggedKeys()), out = [], rest = breather();
+  for (let n = 0; n < list.length; n++) {
+    if ((n & 511) === 0) { const p = rest(); if (p) await p; }   // 0.32.0 in small pieces: Home counts these while you look
+    const i = list[n];
+    if (isNew(i, now) !== inbox || (!i.cloud && !(fileDate(i) > 0)) || i.favorite || isHearted(i) || inAlbum(i) || (tagged.size && tagged.has(sigOf(i)))) continue;
     if (folders.size && folders.has(shaOf(i) || '')) continue;
     out.push(i);
   }
@@ -79,7 +82,7 @@ export async function inboxItems(max = MAX_SHOWN) {
 /** The next time photos leave the Inbox: { at, n, total } - the earliest leaving day and how many leave that day (null when empty). */
 export function nextLeave(items) {
   if (!items.length) return null;
-  const first = Math.min(...items.map(leavesOn));
+  let first = Infinity; for (const i of items) { const t = leavesOn(i); if (t < first) first = t; }   // 0.32.0 not Math.min(...): that stops at about 125,000
   const k = dayKey(first);
   return { at: first, n: items.filter((i) => dayKey(leavesOn(i)) === k).length, total: items.length };
 }
@@ -108,16 +111,16 @@ export async function groups(items) {
   return [...by.values()].sort((a, b) => b.start - a.start).map((g) => ({ ...g, label: g.place ? `${g.day} · ${g.place}` : g.day }));
 }
 
-const cache = {};
+const cache = {}; let forgot = 0;
 async function cached(key, fn) {
   if (cache[key] && Date.now() - cache[key].at < 60000) return cache[key].v;
-  const v = await fn();
-  cache[key] = { at: Date.now(), v };
+  const was = forgot, v = await fn();
+  if (was === forgot) cache[key] = { at: Date.now(), v };   // 0.32.0 something went to an album while it counted: not kept, the next one counts again
   return v;
 }
 /** How many wait in To Sort (Home / the Inbox link) - counted at most once a minute. -> { n, more } (0.19.0: n is all of them) */
 export function count() { return cached('sort', async () => ({ n: (await untouchedItems(0)).total, more: false })); }
 /** The Photo Inbox for Home: { n, more, next } - counted at most once a minute. */
 export function inboxCount() { return cached('inbox', async () => { const r = await inboxItems(Infinity); return { n: r.total, more: false, next: nextLeave(r.items) }; }); }
-export function forgetCount() { for (const k of Object.keys(cache)) delete cache[k]; }
+export function forgetCount() { forgot++; for (const k of Object.keys(cache)) delete cache[k]; }
 onAlbumsEdited(forgetCount); library.onChange(forgetCount);   // 0.20.0: Home and the Organizer always say the same number

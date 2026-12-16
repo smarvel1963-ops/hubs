@@ -54,12 +54,20 @@ function saveAlbums(byPerson = true) {
 }
 
 // ---------- hearts ----------
-export function isHearted(i) { return hearts.has(sigOf(i)); }
+// 0.32.0 the hearts by the photo's own number: the whole library is asked at once, and putting "n:" in front of 100,000 numbers took longer than looking
+let byNumber = null;
+export function isHearted(i) {
+  if (!hearts.size) return false;
+  if (i.cloud) return hearts.has(typeof i.id === 'string' && i.id.startsWith('c:') ? i.id : sigOf(i));
+  if (i.web) return hearts.has(sigOf(i));
+  if (!byNumber) { byNumber = new Set(); for (const k of hearts) if (k.startsWith('n:')) byNumber.add(k.slice(2)); }
+  return byNumber.has(String(i.id));
+}
 /** Turns the heart on / off; returns the new state. On the phone app Android's own favorites still count as favorites. */
 export function toggleHeart(i) {
   const s = sigOf(i);
   if (hearts.has(s)) hearts.delete(s); else { hearts.add(s); keepSnap(i); }
-  save(HEARTS, [...hearts]);
+  byNumber = null; save(HEARTS, [...hearts]);
   i.favorite = hearts.has(s) || i.androidFav === true;
   return hearts.has(s);
 }
@@ -116,7 +124,7 @@ export function inAlbums(ids = null) {
     for (const m of a.members) { keys.add(m); if (a.sha[m]) shas.add(a.sha[m]); }
     for (const [sha, t] of Object.entries(a.cloud)) if (t > 0) shas.add(sha);
   }
-  return (i) => (i.cloud ? shas.has(i.sha256) : keys.has(sigOf(i)));
+  return (i) => (i.cloud ? shas.has(i.sha256) : keys.size > 0 && keys.has(sigOf(i)));
 }
 /** 0.28.1 A change made here is the latest word on that photo, also when another device's clock ran ahead: without this the other device's older
  *  "in" could win at the next sync and bring a moved photo back. -> fn(names the album knows the photo by) = the time to write down */
@@ -297,7 +305,7 @@ export function heartKeys() { return [...hearts]; }
 export function moveHearts(list) {
   let n = 0;
   for (const [from, to] of list) if (hearts.delete(from)) { hearts.add(to); n++; }
-  if (n) save(HEARTS, [...hearts]);
+  byNumber = null; if (n) save(HEARTS, [...hearts]);
 }
 /** 11/25 ...EXCEPT an album photo whose cloud copy the album does not know yet (album sync has not put its SHA-256 in): it stays on the
  *  phone, so an album can never lose a photo it could not show from the cloud. */

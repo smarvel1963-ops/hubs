@@ -178,8 +178,14 @@ export async function libraryStamp() {
   try { return String((await lib().libraryStamp()).stamp || ''); } catch (e) { return ''; }
 }
 /** Every photo and video on the phone, newest first, as the same items listMedia gives. null = this app is older (ask 500 at a time). */
-export async function libraryIndex() {
-  if (!isNative() || typeof lib().libraryIndex !== 'function') return null;
+let reading = Promise.resolve();
+export function libraryIndex() {
+  if (!isNative() || typeof lib().libraryIndex !== 'function') return Promise.resolve(null);
+  const mine = reading.then(readIndex);   // 0.32.0 two who ask at the same time: one after the other (the phone keeps one list for it, and each gets the photos of NOW)
+  reading = mine.catch(() => null);
+  return mine;
+}
+async function readIndex() {
   const out = [];
   try {
     for (let off = 0, i = 0; i < 1000; i++) {
@@ -220,29 +226,66 @@ export function fullImageUrl(item) {
   return item && item.uri ? cap().convertFileSrc(item.uri) : '';
 }
 
-// ---------- thumbnails: batched + cached ----------
+// ---------- thumbnails ----------
+// 0.32.0 (Scott 12/12: "speed of thumbnails"): what is on the screen goes first, a few small sets at the same time. Before, every picture you
+// flung past was made first, 40 in one answer, and the ones you were looking at waited for all of them.
 
-const thumbCache = new Map(); // "id:dateModified" -> webview URL (or '' if the phone could not make one)
-let pending = [];
-let timer = null;
-const BATCH = 40;
+const thumbCache = new Map(); // "id:dateModified" -> webview URL
+const line = new Map();       // the same key -> { item, key, waiters, ranks, busy }: asked for, not here yet
+const slow = new Set(), never = new Set();   // keys the phone did not answer in time: once, twice
+let pumpT = null, flying = 0;
+const SET = 6, SETS_AT_ONCE = 4;   // the phone makes four sets side by side (MediaLibraryPlugin.thumbWorker)
 const SIZE = 256;
+const MIDDLE = () => 400;          // a cover or a tile that did not say where it is: after what is on the screen, before what is far below
 
 function cacheKey(item) {
   return `${item.id}:${item.dateModified || 0}`;
 }
 
-/** Resolves to a URL the <img> can show, or '' when the phone has no thumbnail for it. opts.rank (0.18.0): how far from the screen the
- *  picture is, for one that comes from the cloud (lib/cloud-images.js); null = dropped, ask again when it is back. */
+/** Resolves to a URL the <img> can show, or '' when the phone has no thumbnail for it. opts.rank() (0.18.0): how far from the screen the
+ *  picture is right now (0 = on it, Infinity = scrolled far away); null = dropped, ask again when it is back. */
 export function thumbnailUrl(item, opts) {
   if (item && item.cloud) return cloudThumbUrl(item, opts);   // 11/22: an album photo kept only in the cloud
   if (item && item.web) return web.thumbUrl(item);
-  const key = cacheKey(item);
+  const key = cacheKey(item), rank = (opts && opts.rank) || MIDDLE;
   if (thumbCache.has(key)) return Promise.resolve(thumbCache.get(key));
-  return new Promise((resolve) => {
-    pending.push({ item, key, resolve });
-    if (!timer) timer = setTimeout(flush, 30);
+  if (never.has(key)) return Promise.resolve('');   // asked twice, no answer: not again this visit, each try holds up the others
+  return new Promise((ok) => {
+    const job = line.get(key);
+    if (job) { job.waiters.push(ok); job.ranks.push(rank); return; }
+    line.set(key, { item, key, waiters: [ok], ranks: [rank], busy: false });
+    if (!pumpT) pumpT = setTimeout(pump, 15);   // a whole screen asks at once: the first pick knows them all
   });
+}
+const rankOf = (job) => { let best = Infinity; for (const f of job.ranks) { let r; try { r = f(); } catch (e) { r = Infinity; } if (r < best) best = r; } return best; };
+function finish(job, url) { line.delete(job.key); for (const ok of job.waiters.splice(0)) ok(url); }
+function pump() {
+  pumpT = null;
+  if (flying >= SETS_AT_ONCE) return;
+  const next = [], alone = [];
+  for (const job of [...line.values()]) { if (job.busy) continue; const r = rankOf(job); if (r === Infinity) finish(job, null); else (slow.has(job.key) ? alone : next).push([r, job]); }
+  next.sort((a, b) => a[0] - b[0]);
+  for (let i = 0; flying < SETS_AT_ONCE && i < next.length; i += SET) make(next.slice(i, i + SET).map((x) => x[1]));
+  for (const [, job] of alone) { if (flying >= SETS_AT_ONCE) break; make([job]); }   // from a set that never came back: one at a time, after the others
+}
+const LATE_MS = 8000;
+async function make(set) {
+  flying++;
+  let mine = true;   // this set's place in the air; given back once, also when the phone never answers (a broken video)
+  const back = () => { if (mine) { mine = false; flying--; } };
+  // no answer: its pictures go back in line, each by itself. The one that keeps the phone busy again stays empty, the good ones around it come
+  const late = setTimeout(() => { back(); for (const job of set) { if (line.get(job.key) !== job) continue; if (slow.has(job.key)) { never.add(job.key); finish(job, ''); } else { slow.add(job.key); job.busy = false; } } pump(); }, LATE_MS);
+  for (const job of set) job.busy = true;
+  const items = set.map(({ item }) => ({ id: item.id, type: item.type, dateModified: item.dateModified || 0, orientation: item.orientation || 0 }));
+  let map = {};
+  try { map = (await lib().getThumbnails({ items, size: SIZE })).thumbnails || {}; } catch (e) { map = {}; }
+  clearTimeout(late); const inTime = mine; back();
+  for (const job of set) {
+    const path = map[job.item.id], url = path ? cap().convertFileSrc(path) : '';
+    if (path) { thumbCache.set(job.key, url); never.delete(job.key); slow.delete(job.key); }
+    if (line.get(job.key) === job && (path || inTime)) finish(job, url);   // a late answer still counts when it has the picture
+  }
+  if (line.size) pump();
 }
 
 /** 0.18.0: the small picture that goes to the cloud next to a backed-up photo or video (a JPEG Blob: the picture only - no place, date or
@@ -266,26 +309,6 @@ export async function bigThumbUrl(item) {
     const map = (await lib().getThumbnails({ items: [{ id: item.id, type: item.type, dateModified: item.dateModified || 0, orientation: item.orientation || 0 }], size: 1024 })).thumbnails || {};
     return map[item.id] ? cap().convertFileSrc(map[item.id]) : '';
   } catch (e) { return ''; }
-}
-
-async function flush() {
-  timer = null;
-  const batch = pending.splice(0, BATCH);
-  if (pending.length) timer = setTimeout(flush, 0);
-  if (!batch.length) return;
-  const items = batch.map(({ item }) => ({ id: item.id, type: item.type, dateModified: item.dateModified || 0, orientation: item.orientation || 0 }));
-  let map = {};
-  try {
-    map = (await lib().getThumbnails({ items, size: SIZE })).thumbnails || {};
-  } catch (e) {
-    map = {};
-  }
-  for (const { item, key, resolve } of batch) {
-    const path = map[item.id];
-    const url = path ? cap().convertFileSrc(path) : '';
-    if (path) thumbCache.set(key, url);
-    resolve(url);
-  }
 }
 
 /** Web version only: true when Photo Hub runs in a browser (the person picks photos). */

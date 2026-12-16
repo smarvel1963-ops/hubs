@@ -43,9 +43,32 @@ export function newest(a, b) {
   return (x && y ? b.date - a.date : (y ? 1 : 0) - (x ? 1 : 0)) || byName(String(b.name || ''), String(a.name || '')) || byName(String(b.id ?? ''), String(a.id ?? ''));
 }
 
+/** 0.32.0 The day of every photo of a list as one number (20231225; 0 = no day: no date, or only a rough one), worked out once for each list. Home,
+ *  Events, Memories, the holidays and Life Story all ask for it, and making a date out of 100,000 photos each time took a phone seconds.
+ *  (Photos of one day stand next to each other, so most are answered by the day before them.) */
+const dayLists = new WeakMap();
+/** Which days the phone's clock makes now. (After a flight the phone has another time zone and the same photo can be on another day: library.js makes a new list then.) */
+export const zoneNow = () => `${new Date().getTimezoneOffset()} ${new Date(2026, 0, 1).getTimezoneOffset()} ${new Date(2026, 6, 1).getTimezoneOffset()}`;
+export function dayNumbers(list) {
+  const had = dayLists.get(list); if (had && had.length === list.length) return had;
+  const out = new Int32Array(list.length); let from = 1, to = 0, n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i], ms = it.date; if (it.rough || !ms || !Number.isFinite(ms)) continue;
+    if (!(ms >= from && ms < to)) {
+      const d = new Date(ms), y = d.getFullYear(), m = d.getMonth(), k = d.getDate(); if (!Number.isFinite(y)) continue;
+      n = y * 10000 + (m + 1) * 100 + k; from = new Date(y, m, k).getTime(); to = new Date(y, m, k + 1).getTime();
+    }
+    out[i] = n;
+  }
+  dayLists.set(list, out);
+  return out;
+}
+
 function pad(n) {
   return String(n).padStart(2, '0');
 }
+/** 20231225 -> '2023-12-25' */
+export const dayText = (n) => `${Math.floor(n / 10000)}-${pad(Math.floor(n / 100) % 100)}-${pad(n % 100)}`;
 
 export function dayKey(ms) {
   const d = new Date(ms);

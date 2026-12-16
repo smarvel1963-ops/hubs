@@ -60,7 +60,7 @@ import * as bar from './lib/bar.js';                   // 0.28.0 the Marvel Bar
 import { sendFeedback } from './native/shell.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.31.0';
+export const APP_VERSION = '0.32.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -225,16 +225,18 @@ async function start() {
     if (now !== before) render();
   });
   await ctx.refreshAccess();
-  if (!(await openTapped())) render();
+  const page = (await openTapped()) ? null : render();
   tour.maybe(first);
   // 11/22 cloud backup: keeps going while Photo Hub is open (Auto Backup on + signed in); picked photos on the web version too
   window.addEventListener('photohub:picked', () => runner.kick());
-  runner.start().catch(() => {});
   viewed.since();            // 0.19.0 "photos I haven't looked at": counting starts the first time this version opens
   cloudRead.start();
   fill.start();              // 0.20.0 albums that fill themselves: new photos that fit go in
-  labPhone.start(state.access).catch(() => {});   // 0.29.0 only when the person turned it on
   window.addEventListener('photohub:albums-full', () => toast("This phone has no room left for album lists - the last change was not kept. Take some photos out of a big album first."));
+  // 0.32.0 the page you see first, then the work behind it: both at once made the first pictures wait for the backup's lists
+  await Promise.race([Promise.resolve(page).catch(() => null), new Promise((ok) => setTimeout(ok, 2500))]);
+  runner.start().catch(() => {});
+  labPhone.start(state.access).catch(() => {});   // 0.29.0 only when the person turned it on
   cloudImages.ready().catch(() => {});   // 0.18.0 small copies kept on this phone belong to whoever is signed in - signed out: wiped
 }
 

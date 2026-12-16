@@ -10,6 +10,7 @@
 import * as places from './places.js';
 import * as placeSync from './place-sync.js';
 import { newest } from './timeline.js';   // 0.28.2
+import { breather } from './breathe.js';
 
 export const AWAY_KM = 50, GAP_DAYS = 2, MIN_PHOTOS = 3;
 const DAY = 86400000;
@@ -36,16 +37,26 @@ export function dateRange(start, end) {
 /** Your trips, the newest first: [{ id, name, towns, start, end, when, count, cover, items, cloud }] (items newest first).
  *  11/25 TRIPS FROM THE CLOUD (Scott: "you in vacation area it shows vacation list or folder of ones saved on cloud"): photos that are
  *  only in your cloud backup (freed from this phone, or from another phone) count too - lib/place-sync.js; they show from the cloud. */
+let kept = null;   // 0.32.0 { here, cloud, list }: the same photos with a place = the same trips (Home asks each time you come back to it)
 export async function list() {
-  const here = (await places.locatedItems()).filter((x) => x.ll && x.item && x.item.date);
-  const cloud = (await placeSync.cloudLocated().catch(() => [])).filter((x) => x.ll && x.item && x.item.date);
-  const all = here.concat(cloud);
+  const a = await places.locatedItems(), b = await placeSync.cloudLocated().catch(() => []);
+  if (kept && kept.here === a && (kept.cloud === b || (!b.length && !kept.cloud.length))) return kept.list;
+  const list = await work(a.concat(b).filter((x) => x.ll && x.item && x.item.date));
+  kept = { here: a, cloud: b, list };
+  return list;
+}
+async function work(all) {
   if (!all.length) return [];
-  const count = new Map();
+  const count = new Map(), rest = breather();
   for (const x of all) count.set(x.p, (count.get(x.p) || 0) + 1);
   const homeKey = [...count].sort((a, b) => b[1] - a[1])[0][0];
   const homeAt = all.find((x) => x.p === homeKey).ll;
-  const away = all.filter((x) => x.p !== homeKey && km(x.ll, homeAt) > AWAY_KM).sort((a, b) => a.item.date - b.item.date);
+  const away = [];
+  for (let i = 0; i < all.length; i++) {
+    if ((i & 255) === 0) { const p = rest(); if (p) await p; }
+    const x = all[i]; if (x.p !== homeKey && km(x.ll, homeAt) > AWAY_KM) away.push(x);
+  }
+  away.sort((a, b) => a.item.date - b.item.date);
   const groups = [];
   let cur = null;
   for (const x of away) {

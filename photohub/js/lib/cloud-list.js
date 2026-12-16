@@ -10,6 +10,7 @@
 
 import * as account from './account.js';
 import { cloudCall } from '../backup/cloud-target.js';
+import { newest } from './timeline.js';
 
 const DB = 'photohub-library', STORE = 'kv', KEY = 'cloud';
 export const KEEP_MS = 6 * 60 * 60 * 1000;
@@ -66,7 +67,7 @@ export function pack(uid, at, list) {
     if (k === undefined) { k = mimes.length < 255 ? mimes.push(it.mime) - 1 : 0; at2.set(it.mime, k); }
     kinds[i] = k;
   });
-  return { v: 1, uid, at, n, shas: list.map((it) => it.sha256).join(''), names: list.map((it) => String(it.name).replace(/\n/g, ' ')).join('\n'), dates, sizes, kinds, mimes };
+  return { v: 1, o: 1, uid, at, n, shas: list.map((it) => it.sha256).join(''), names: list.map((it) => String(it.name).replace(/\n/g, ' ')).join('\n'), dates, sizes, kinds, mimes };
 }
 export function unpack(r) {
   if (!r || r.v !== 1 || r.shas.length !== r.n * 64) return null;
@@ -91,7 +92,11 @@ async function kept(uid) {
   if (mem && mem.uid === uid) return mem;
   if (!loading) loading = (async () => {
     const r = await read().catch(() => null);
-    if (r && r.uid === uid) { const list = unpack(r); if (list) mem = asMem(uid, r.at, list); }
+    if (r && r.uid === uid) {
+      const list = unpack(r);
+      // 0.32.0 kept newest first: putting 70,000 photos in order each time the app opens took longer than reading them
+      if (list) { if (!r.o) { list.sort(newest); later(); } mem = asMem(uid, r.at, list); }
+    }
     return mem;
   })().finally(() => { loading = null; });
   await loading;
@@ -131,7 +136,7 @@ export function refresh({ force = false } = {}) {
       const seen = new Set(), fresh = [];
       for (const it of list) if (!seen.has(it.sha256) && !dropped.has(it.sha256)) { seen.add(it.sha256); fresh.push(it); }
       for (const [sha, it] of extra) if (!seen.has(sha)) fresh.push(it);   // backed up while the list was on its way
-      mem = asMem(uid, started, fresh);
+      mem = asMem(uid, started, fresh.sort(newest));
       await keep();
       return true;
     } catch (e) {

@@ -14,6 +14,7 @@ import * as library from './library.js';
 import { sigOf } from './mine.js';
 import { shaOf } from './album-sync.js';
 import * as account from './account.js';
+import { breather } from './breathe.js';
 
 const HOLIDAYS = { labels: ['christmas', 'santa claus', 'halloween', 'thanksgiving', 'easter', 'hanukkah'] };
 export const GROUPS = [
@@ -59,12 +60,13 @@ export function answer(id, items, yes) {
 }
 
 // ---------- what is in them ----------
-let mem = null, memAt = 0, busy = null;
+let mem = null, memAt = 0, busy = null, edits = 0;
 const listeners = new Set();
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-function changed() { mem = null; for (const f of listeners) { try { f(); } catch (e) { /* a screen that left */ } } }
+function changed() { mem = null; edits++; for (const f of listeners) { try { f(); } catch (e) { /* a screen that left */ } } }
 export function forget() { mem = null; }
-account.onChange(() => changed());   // another account has its own cloud photos
+let accounts = 0;
+account.onChange(() => { accounts++; changed(); });   // another account has its own cloud photos
 /** An answer given before the photo was backed up is kept under its content too, as soon as that is known. */
 function learnNames(list) {
   let n = 0;
@@ -72,31 +74,59 @@ function learnNames(list) {
   if (n) save();
 }
 
+let memOf = null;
+/** What the readers have done so far, in a few numbers: the same = they found nothing new. */
+async function state() {
+  const [s, c, p] = await Promise.all([search.status(), search.cloudStatus(), pets.available() ? pets.status() : null]), of = (x, k) => (x ? k.map((n) => x[n]).join() : '');
+  return `${of(s, ['total', 'read', 'lastRun'])}|${of(c, ['uid', 'stamp', 'total', 'read', 'off', 'lastRun'])}|${of(p, ['total', 'checked', 'dog', 'cat', 'other', 'lastRun'])}`;
+}
+
 async function work() {
   if (mem && Date.now() - memAt < 60000) return mem;
   if (busy) return busy;
   busy = (async () => {
+    const whose = accounts;
+    // 0.32.0 nothing new in the library and nothing new read: still right (for up to 10 minutes) - the phone's answer to this is the biggest one there is
+    const seen = await state().catch(() => '');
+    if (mem && seen && memOf && memOf.seen === seen && memOf.list === (await library.load()).list && Date.now() - memOf.at < 600000) { memAt = Date.now(); return mem; }
     const asks = [], at = [];
     for (const g of GROUPS) for (const k of g.of) { at.push(g.id); asks.push(typeof k === 'string' ? THINGS[k] : k); }
     const [lib, found, petIds] = await Promise.all([library.load(), search.findThingsSure(asks), pets.available() ? pets.ids('all').catch(() => null) : null]);
     learnNames(lib.list);
-    const out = new Map(GROUPS.map((g) => [g.id, { sure: new Set(), maybe: new Set() }]));
-    found.forEach((f, i) => { const o = out.get(at[i]); for (const id of f.ids) (f.sure.has(id) ? o.sure : o.maybe).add(id); });
-    if (petIds) for (const id of petIds) out.get('pets').sure.add(id);
-    const m = new Map();
-    for (const g of GROUPS) {
-      const { sure, maybe } = out.get(g.id), a = of(g.id), yes = test(a.yes), no = test(a.no), files = g.of.map((k) => (typeof k === 'string' && THINGS[k].file) || []).flat();
-      const inn = [], wait = [];
-      for (const it of lib.list) {
-        if (it.type !== 'image') continue;
-        const id = String(it.id);
-        if (no(it)) continue;
-        if (sure.has(id) || yes(it) || (files.length && files.some((f) => `${it.cloud ? '' : it.bucketName || ''} ${it.name || ''}`.toLowerCase().includes(f)))) inn.push(it);
-        else if (maybe.has(id)) wait.push(it);
-      }
-      m.set(g.id, { items: inn, waiting: wait });
+    // 0.32.0 Every photo's answers in one number (a bit for each group: sure, and above those: maybe), then ONE walk through the library, in small
+    // pieces. Before: nine walks in one go - with 100,000 photos the Albums page stood still for seconds.
+    const G = GROUPS.length, place = new Map(GROUPS.map((g, i) => [g.id, i])), bits = new Map(), rest = breather(), list = lib.list;
+    let c = 0; const turn = () => ((++c & 1023) === 0 ? rest() : null);
+    for (const [i, f] of found.entries()) {
+      const b = 1 << place.get(at[i]);
+      for (const id of f.ids) { const p = turn(); if (p) await p; bits.set(id, (bits.get(id) || 0) | (f.sure.has(id) ? b : b << G)); }
     }
-    mem = m; memAt = Date.now();
+    if (petIds) for (const id of petIds) { const k = String(id); bits.set(k, (bits.get(k) || 0) | (1 << place.get('pets'))); }
+    const walk = async () => {
+      const to = GROUPS.map((g) => ({ items: [], waiting: [] }));
+      const yes = GROUPS.map((g) => test(of(g.id).yes)), no = GROUPS.map((g) => test(of(g.id).no)), asked = GROUPS.map((g) => of(g.id).yes.length > 0);
+      const files = GROUPS.map((g) => g.of.map((k) => (typeof k === 'string' && THINGS[k].file) || []).flat()), byName = files.map((f) => f.length > 0), folder = new Map();
+      const special = GROUPS.map((g, i) => i).filter((i) => asked[i] || byName[i]);   // groups a photo can be in without the reader's word
+      const low = (b) => { let v = folder.get(b); if (v === undefined) { v = b.toLowerCase(); folder.set(b, v); } return v; };
+      for (const it of list) {
+        const p = turn(); if (p) await p;
+        if (it.type !== 'image') continue;
+        const b = bits.get(String(it.id)) || 0; if (!b && !special.length) continue;
+        let name = '';
+        for (let i = 0; i < G; i++) {
+          const sure = (b >> i) & 1, maybe = (b >> (i + G)) & 1; if (!sure && !maybe && !asked[i] && !byName[i]) continue;
+          if (no[i](it)) continue;
+          let inn = sure || (asked[i] && yes[i](it));
+          if (!inn && byName[i]) { if (!name) name = `${it.cloud ? '' : low(it.bucketName || '')} ${String(it.name || '').toLowerCase()}`; inn = files[i].some((f) => name.includes(f)); }
+          if (inn) to[i].items.push(it); else if (maybe) to[i].waiting.push(it);
+        }
+      }
+      return to;
+    };
+    let v = edits, to = await walk();
+    for (let k = 0; v !== edits && k < 3; k++) { v = edits; to = await walk(); }   // you said yes or no meanwhile: once more, with your answer
+    const m = new Map(GROUPS.map((g, i) => [g.id, to[i]]));
+    if (whose === accounts) { mem = m; memAt = Date.now(); memOf = { seen, list, at: memAt }; }
     return m;
   })().finally(() => { busy = null; });
   return busy;

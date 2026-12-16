@@ -76,6 +76,10 @@ export function screen(mode) {
 
     const thumbs = lazyThumbs({ ask: thumbnailUrl, paint: (c, url) => { const img = c.querySelector('img'); if (img) { img.src = url; img.classList.add('ready'); } } });
 
+    /** "Suggested: Family" over a group, or nothing. */
+    const suggHtml = (g, gi) => { const s = notNow.has(keyOf(g)) ? null : sugg.get(keyOf(g)); return s ? `<div class="sugg" data-sg="${gi}">${icons.sparkles}<span class="sugg-t">Suggested: <b>${esc(s.name)}</b><small>${esc(s.why)}</small></span>
+          <button class="pill-btn sugg-ok" data-ok="${gi}">OK</button><button class="icon-btn sugg-no" data-no="${gi}" aria-label="Not now">${icons.close}</button></div>` : ''; };
+    let drawn = 0;   // which drawing this is: an older one that is still adding groups stops
     function draw() {
       gs = gs.map((g) => ({ ...g, items: g.items.filter((it) => M.keep(it)) })).filter((g) => g.items.length);
       const all = gs.flatMap((g) => g.items);
@@ -85,14 +89,23 @@ export function screen(mode) {
       const next = mode === 'inbox' ? sorting.nextLeave(all) : null;
       warn.innerHTML = next ? `<div class="banner inbox-warn">${icons.calHeart}<span style="flex:1">${esc(sorting.leaveText(next, toCloud))}.</span></div>` : '';
       if (!gs.length) { box.innerHTML = `<div class="empty"><div class="ico">${icons.check}</div>${M.empty}</div>`; return; }
-      box.innerHTML = gs.map((g, gi) => `<section class="mem-group sort-g"><div class="day sort-h"><span class="sort-t"><b>${esc(g.day)}</b>${g.place ? `<i>${icons.pin} ${esc(g.place)}</i>` : ''}
-          ${mode === 'inbox' ? `<em class="sort-leave">Leaves ${esc(sorting.shortDay(Math.min(...g.items.map(sorting.leavesOn))))}</em>` : ''}</span>
+      const turn = ++drawn, html = (g, gi) => `<section class="mem-group sort-g"><div class="day sort-h"><span class="sort-t"><b>${esc(g.day)}</b>${g.place ? `<i>${icons.pin} ${esc(g.place)}</i>` : ''}
+          ${mode === 'inbox' ? `<em class="sort-leave">Leaves ${esc(sorting.shortDay(g.items.reduce((a, i) => Math.min(a, sorting.leavesOn(i)), Infinity)))}</em>` : ''}</span>
           <span class="sort-n">${g.items.length} ${g.items.length === 1 ? 'photo' : 'photos'}</span><button class="pill-btn" data-all="${gi}">Send all</button></div>
-        ${(() => { const s = notNow.has(keyOf(g)) ? null : sugg.get(keyOf(g)); return s ? `<div class="sugg" data-sg="${gi}">${icons.sparkles}<span class="sugg-t">Suggested: <b>${esc(s.name)}</b><small>${esc(s.why)}</small></span>
-          <button class="pill-btn sugg-ok" data-ok="${gi}">OK</button><button class="icon-btn sugg-no" data-no="${gi}" aria-label="Not now">${icons.close}</button></div>` : ''; })()}
-        <div class="grid">${g.items.map((it, i) => `<button class="cell" data-g="${gi}" data-i="${i}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : ''}</button>`).join('')}</div></section>`).join('');
-      thumbs.reset();
-      box.querySelectorAll('.cell').forEach((c) => thumbs.watch(c, gs[+c.dataset.g].items[+c.dataset.i]));
+        ${suggHtml(g, gi)}
+        <div class="grid">${g.items.map((it, i) => `<button class="cell" data-g="${gi}" data-i="${i}"><img alt="">${it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}${it.cloud ? '<span class="incloud" title="In the cloud">&#9729;</span>' : ''}</button>`).join('')}</div></section>`;
+      thumbs.reset(); box.innerHTML = '';
+      // 0.32.0 the first time: the groups on the screen at once, the rest a few hundred photos at a time while you look. Drawn again (something was
+      // sent away) = all at once, so the page stays where you are.
+      const some = turn === 1 ? 240 : Infinity;
+      const part = (from) => {
+        if (!alive || turn !== drawn) return;
+        let to = from; for (let n = 0; to < gs.length && n < some; to++) n += gs[to].items.length;
+        box.insertAdjacentHTML('beforeend', gs.slice(from, to).map((g, k) => html(g, from + k)).join(''));
+        for (let sec = box.children[from]; sec; sec = sec.nextElementSibling) sec.querySelectorAll('.cell').forEach((c) => thumbs.watch(c, gs[+c.dataset.g].items[+c.dataset.i]));
+        if (to < gs.length) setTimeout(() => part(to), 0);
+      };
+      part(0);
     }
     const after = () => { sorting.forgetCount(); draw(); };
     box.addEventListener('click', (e) => {
@@ -121,7 +134,11 @@ export function screen(mode) {
     });
     holdToSend(box, '.cell', (c) => gs[+c.dataset.g].items[+c.dataset.i], { done: after });
     draw();
-    suggestAll(gs.map((g) => ({ key: keyOf(g), items: g.items }))).then((m) => { sugg = m; if (alive && m.size) draw(); }).catch(() => {});
+    // 0.32.0 the suggestions are put over their groups: before, all 3,000 photos were drawn a second time for them
+    suggestAll(gs.map((g) => ({ key: keyOf(g), items: g.items }))).then((m) => {
+      sugg = m; if (!alive || !m.size) return;
+      box.querySelectorAll('.sort-g').forEach((sec, gi) => { const h = gs[gi] && !sec.querySelector('.sugg') && suggHtml(gs[gi], gi); if (h) sec.querySelector('.sort-h').insertAdjacentHTML('afterend', h); });
+    }).catch(() => {});
     return () => { alive = false; thumbs.stop(); document.querySelectorAll('.viewer, .send-back').forEach((x) => x.remove()); };
   };
 }

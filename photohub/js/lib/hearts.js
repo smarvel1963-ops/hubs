@@ -27,9 +27,12 @@ const dayOf = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${d.g
 export function suggest(items, knows, n = SHOW, no = new Set()) {
   const best = new Map();
   for (const it of items) {
-    if (!pictured(it) || isFixedCopy(it.name) || knows.loved(it) || no.has(sigOf(it)) || knows.bad(it)) continue;
-    const at = knows.opened(it) || 0, score = (at ? 2 : 0) + (knows.person(it) ? 2 : 0) + (knows.album(it) ? 2 : 0) + (knows.bigDay(it) ? 1 : 0);
+    // 0.32.0 the points first: hardly any photo has enough of them, so the rest of a big library is passed over quickly
+    const at = knows.opened(it) || 0, two = (at ? 2 : 0) + (knows.person(it) ? 2 : 0) + (knows.album(it) ? 2 : 0);
+    if (two + 1 < NEED) continue;
+    const score = two + (knows.bigDay(it) ? 1 : 0);
     if (score < NEED) continue;
+    if (!pictured(it) || isFixedCopy(it.name) || knows.loved(it) || no.has(sigOf(it)) || knows.bad(it)) continue;
     const k = it.rough ? `r${it.rough.label}` : dayOf(it.date), b = best.get(k);
     if (!b || score > b.score || (score === b.score && at > b.at)) best.set(k, { it, score, at });
   }
@@ -43,6 +46,7 @@ export async function list(n = SHOW) {
   const named = (people || []).filter((p) => p.name && !p.hidden).slice(0, 12), sets = await Promise.all(named.map((p) => soon(faces.photoIds(p.id), 4000, new Set())));
   const big = new Set(days.map((d) => d.id)), bad = new Set(((dull && dull.items) || []).map((x) => String(x.id))), inA = inAlbums(albumList().map((a) => a.id).filter((id) => id !== PRIVATE)), papers = inAlbums([PRIVATE]);
   const key = (it) => { const d = new Date(it.date); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
-  return suggest(lib.list, { opened, person: (it) => sets.some((s) => s.has(String(it.id))), album: inA, bigDay: (it) => !it.rough && big.has(key(it)),
+  const who = new Set(); for (const s of sets) for (const id of s) who.add(String(id));
+  return suggest(lib.list, { opened, person: (it) => who.has(String(it.id)), album: inA, bigDay: (it) => !it.rough && big.has(key(it)),
     loved: (it) => library.isFav(it) || it.favorite === true, bad: (it) => bad.has(String(it.id)) || papers(it) }, n, noes());
 }

@@ -6,6 +6,8 @@
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
 import { canRead, thumbnailUrl } from '../native/media-library.js';
+import { gridThumbs } from '../lib/lazy-thumbs.js';
+import { dayNumbers } from '../lib/timeline.js';
 import * as library from '../lib/library.js';   // 0.19.0 cloud photos too: the older years are often only there
 import { openViewer } from './photos.js';
 import { holdToSend } from './sendto.js';
@@ -14,19 +16,19 @@ const DAY = 86400000;
 
 /** -> [{ years, exact, label, items }] newest year first. Exact-day matches first; else within 3 days of today in earlier years. */
 export async function onThisDay(now = new Date()) {
-  const items = (await library.load()).list.filter((it) => it.date > 0 && !it.rough);   // 0.26.0 "about 1985" is no day
+  const { list } = await library.load(), days = dayNumbers(list);   // 0.26.0 "about 1985" is no day (its number is 0)
   const groups = new Map();
-  for (const it of items) {
-    const d = new Date(it.date);
-    const years = now.getFullYear() - d.getFullYear();
-    if (years < 1) continue;
-    const sameDay = d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
-    const thatYear = new Date(d.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    const near = Math.abs(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - thatYear) <= 3 * DAY;
-    if (!sameDay && !near) continue;
-    const k = `${years}|${sameDay ? 1 : 0}`;
-    if (!groups.has(k)) groups.set(k, { years, exact: sameDay, items: [] });
-    groups.get(k).items.push(it);
+  let last = 0, g = null;   // 0.32.0 the photos of one day stand together: each day is looked at once
+  for (let i = 0; i < list.length; i++) {
+    const n = days[i]; if (!n || !(list[i].date > 0)) continue;
+    if (n !== last) {
+      last = n; g = null;
+      const y = Math.floor(n / 10000), m = Math.floor(n / 100) % 100 - 1, dd = n % 100, years = now.getFullYear() - y;
+      const sameDay = m === now.getMonth() && dd === now.getDate();
+      const near = years >= 1 && Math.abs(new Date(y, m, dd).getTime() - new Date(y, now.getMonth(), now.getDate()).getTime()) <= 3 * DAY;
+      if (years >= 1 && (sameDay || near)) { const k = `${years}|${sameDay ? 1 : 0}`; g = groups.get(k); if (!g) { g = { years, exact: sameDay, items: [] }; groups.set(k, g); } }
+    }
+    if (g) g.items.push(list[i]);
   }
   const out = [...groups.values()].sort((a, b) => (b.exact - a.exact) || (a.years - b.years));
   for (const g of out) g.label = g.exact ? `${g.years} ${g.years === 1 ? 'year' : 'years'} ago today` : `This week, ${g.years} ${g.years === 1 ? 'year' : 'years'} ago`;
@@ -56,14 +58,8 @@ export async function render(root, params, ctx) {
   }
   box.innerHTML = groups.map((g, gi) => `<section class="mem-group"><div class="day">${esc(g.label)}<span>${g.items.length} ${g.items.length === 1 ? 'photo' : 'photos'}</span></div>
     <div class="grid">${g.items.map((it, i) => `<button class="cell" data-g="${gi}" data-i="${i}"><img alt=""></button>`).join('')}</div></section>`).join('');
-  for (const [gi, g] of groups.entries()) {
-    for (const [i, it] of g.items.entries()) {
-      thumbnailUrl(it).then((url) => {
-        const img = box.querySelector(`[data-g="${gi}"][data-i="${i}"] img`);
-        if (alive && url && img) { img.src = url; img.classList.add('ready'); }
-      });
-    }
-  }
+  const thumbs = gridThumbs(thumbnailUrl);   // 0.32.0 only the ones near the screen
+  box.querySelectorAll('.cell').forEach((c) => thumbs.watch(c, groups[+c.dataset.g].items[+c.dataset.i]));
   // 11/25 (Scott: "pan left to right and back ... like normal galleries work"): the full photo viewer, swiping through every memory shown
   const all = groups.flatMap((g) => g.items);
   box.addEventListener('click', (e) => {
@@ -71,5 +67,5 @@ export async function render(root, params, ctx) {
     openViewer(groups[+c.dataset.g].items[+c.dataset.i], { items: () => all });
   });
   holdToSend(box, '.cell', (c) => groups[+c.dataset.g].items[+c.dataset.i]);   // 11/25 hold a photo -> Send to
-  return () => { alive = false; document.querySelectorAll('.viewer').forEach((n) => n.remove()); };
+  return () => { alive = false; thumbs.stop(); document.querySelectorAll('.viewer').forEach((n) => n.remove()); };
 }

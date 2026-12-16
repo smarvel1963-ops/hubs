@@ -3,6 +3,8 @@
 // Worked out from the photos' own dates (and the rough ones you gave old scans, lib/rough.js) - no AI, nothing sent anywhere. A title and a few
 // words of your own for a year are kept on this phone only: 'photohub.story' = { '1985': { t: title, w: words } }.
 
+import { dayNumbers, dayText } from './timeline.js';   // 0.32.0
+
 const KEY = 'photohub.story';
 const clean = (s, n) => String(s || '').replace(/[^\S\n]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, n);
 const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY)); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
@@ -31,9 +33,11 @@ export function chapterOf(it) {
 const order = (a, b) => parseInt(a, 10) - parseInt(b, 10) || (b.endsWith('s') ? 1 : 0) - (a.endsWith('s') ? 1 : 0);
 /** -> { list: [{ key, photos, videos, items }] the oldest first, none: how many photos have no date to go by } */
 export function chapters(items) {
-  const by = new Map(); let none = 0;
-  for (const it of items) {
-    const k = chapterOf(it); if (!k) { none++; continue; }
+  const by = new Map(), days = dayNumbers(items); let none = 0, last = 0, year = '';
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i], n = days[i];
+    if (n !== last) { last = n; year = n ? chapterOf(it) : ''; }   // 0.32.0 the photos of one day are in one chapter: asked once a day
+    const k = n ? year : chapterOf(it); if (!k) { none++; continue; }
     let c = by.get(k); if (!c) { c = { key: k, photos: 0, videos: 0, items: [] }; by.set(k, c); }
     if (it.type === 'video') c.videos++; else c.photos++;
     c.items.push(it);
@@ -43,19 +47,20 @@ export function chapters(items) {
 
 // not a picture of your life: a screenshot, or something tiny
 const NOT = /screen[ _-]?shot|screen[ _-]?record|screenshots/i;
-export const pictured = (it) => it.type !== 'video' && !NOT.test(it.name || '') && !NOT.test(it.bucketName || '') && !(it.width > 0 && it.height > 0 && it.width * it.height < 160000);
-const p2 = (x) => String(x).padStart(2, '0');
+const shots = new Map();   // 0.32.0 a folder's name is looked at once, not once for every photo in it
+const isShots = (b) => { if (!b) return false; let v = shots.get(b); if (v === undefined) { if (shots.size > 2000) shots.clear(); v = NOT.test(b); shots.set(b, v); } return v; };
+export const pictured = (it) => it.type !== 'video' && !isShots(it.bucketName) && !(it.width > 0 && it.height > 0 && it.width * it.height < 160000) && !NOT.test(it.name || '');
 /**
  * Up to n photos that show the year: hearted ones first, then days with a name and days with many photos, spread over the months. Of a day the
  * photo from its middle (the first one is often a test). Always the same ones for the same photos, the oldest first.
  * loved(it), not(it) -> true / false (not = papers: only with a heart); named = Set of 'YYYY-MM-DD'.
  */
 export function highlights(items, n = 24, { loved = () => false, not = () => false, named = new Set() } = {}) {
-  const days = new Map();
-  for (const it of items) {
-    if (!pictured(it) || (not(it) && !loved(it))) continue;
-    const d = new Date(it.date), k = it.rough ? `r${it.rough.label}` : `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`;
-    let g = days.get(k); if (!g) { g = { k, m: d.getMonth(), items: [] }; days.set(k, g); }
+  const days = new Map(), num = dayNumbers(items);
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]; if (!pictured(it) || (not(it) && !loved(it))) continue;
+    const id = num[i] || (it.rough ? `r${it.rough.label}` : '');   // 0.32.0 a day by its number; its text only once a day
+    let g = days.get(id); if (!g) { g = { k: num[i] ? dayText(num[i]) : id, m: num[i] ? Math.floor(num[i] / 100) % 100 - 1 : new Date(it.date).getMonth() || 0, items: [] }; days.set(id, g); }
     g.items.push(it);
   }
   const months = Array.from({ length: 12 }, () => []);

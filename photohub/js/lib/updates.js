@@ -22,6 +22,9 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.32.0': ['Faster with a lot of photos. The pictures you are looking at come first now, also when you stop after a fast scroll.',
+    'Phone app: All Photos and the Gallery show your newest photos right away when you open them. The rest comes in behind.',
+    'Albums, Events, Memories, Unsorted Photos and Life Story open quicker in a big library, and the screen no longer stands still while Photo Hub goes through it.'],
   '0.31.0': ['Phone app: a big green Update button at the top of the screen. It shows up when Google Play has a newer Photo Hub for your phone - one tap starts the update.',
     'In the web version the Update button is at the top of the screen now too.',
     'Phone app: More has "Check for updates", so you can look any time.'],

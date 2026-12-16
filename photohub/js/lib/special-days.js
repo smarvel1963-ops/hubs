@@ -7,7 +7,8 @@
 //   items(key, year?)                   -> its photos, newest first         nameOf(ms) -> "Christmas 2023" | "Mom's birthday 2023" | ''
 // A photo counts by its own date taken, nothing is guessed from what is in it. Nothing is sent anywhere.
 
-import { newest } from './timeline.js';   // 0.28.2
+import { newest, dayNumbers } from './timeline.js';   // 0.28.2
+import { breather } from './breathe.js';
 import * as library from './library.js';
 import { HOLIDAYS, onHoliday } from './ask-dates.js';
 import { norm } from '../native/search.js';
@@ -62,12 +63,16 @@ let cache = null;   // { list, edits, by }: worked out again as soon as the libr
 async function work() {
   const all = (await library.load()).list, now = edits;
   if (cache && cache.list === all && cache.edits === now) return cache.by;
-  const by = new Map(), seen = new Map();
+  const by = new Map(), seen = new Map(), days = dayNumbers(all), rest = breather();
   const put = (k, it, y) => { if (!by.has(k)) by.set(k, []); by.get(k).push({ it, y }); };
-  for (const it of all) {
-    if (!(it.date > 0) || it.rough) continue;   // 0.26.0 "about 1985" is no day
-    const x = new Date(it.date), y = x.getFullYear(), k = y * 10000 + (x.getMonth() + 1) * 100 + x.getDate();
-    if (!seen.has(k)) seen.set(k, [...Object.keys(HOLIDAYS).filter((h) => onHoliday(h, it.date)).map((h) => [h, h === 'newyear' && x.getMonth() === 11 ? y + 1 : y]), ...birthdays().filter((b) => onBirthday(b, x)).map((b) => [`b:${b.id}`, y])]);
+  for (let i = 0; i < all.length; i++) {
+    const it = all[i], k = days[i];
+    if (!k || !(it.date > 0)) continue;   // 0.26.0 "about 1985" is no day
+    if (!seen.has(k)) {
+      const p = rest(); if (p) await p;   // 0.32.0
+      const x = new Date(it.date), y = x.getFullYear();
+      seen.set(k, [...Object.keys(HOLIDAYS).filter((h) => onHoliday(h, it.date)).map((h) => [h, h === 'newyear' && x.getMonth() === 11 ? y + 1 : y]), ...birthdays().filter((b) => onBirthday(b, x)).map((b) => [`b:${b.id}`, y])]);
+    }
     for (const [h, yy] of seen.get(k)) put(h, it, yy);
   }
   cache = { list: all, edits: now, by };

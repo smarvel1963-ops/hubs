@@ -13,6 +13,7 @@
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
 import { thumbnailUrl, requestLocation, openAppSettings } from '../native/media-library.js';
+import { gridThumbs } from '../lib/lazy-thumbs.js';
 import * as cleanup from '../native/cleanup.js';
 import { formatBytes, formatCount } from '../lib/timeline.js';
 
@@ -43,12 +44,12 @@ export async function render(root, params, ctx) {
     return () => { alive = false; };
   }
 
+  const lazy = {};
   const thumbs = (box, list, sel) => {
     box.innerHTML = list.map((it, i) => `<button class="cell ${sel && sel.has(String(it.id)) ? 'sel' : ''}" data-i="${i}" aria-label="${esc(it.name || 'photo')}"><img alt=""></button>`).join('');
-    list.forEach((it, i) => thumbnailUrl(it).then((url) => {
-      const img = box.querySelector(`[data-i="${i}"] img`);
-      if (alive && url && img) { img.src = url; img.classList.add('ready'); }
-    }).catch(() => {}));
+    const l = (lazy[box.id] = lazy[box.id] || gridThumbs(thumbnailUrl));   // 0.32.0 only the ones near the screen
+    l.reset();
+    [...box.children].forEach((c, i) => l.watch(c, list[i]));
   };
 
   // ---------- Recently cleaned (the phone's trash) ----------
@@ -221,5 +222,5 @@ export async function render(root, params, ctx) {
 
   start();
   drawTrash();
-  return () => { alive = false; };
+  return () => { alive = false; for (const l of Object.values(lazy)) l.stop(); };
 }

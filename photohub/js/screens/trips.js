@@ -11,6 +11,7 @@ import * as trips from '../lib/trips.js';
 import * as placeSync from '../lib/place-sync.js';
 import * as account from '../lib/account.js';
 import { formatCount } from '../lib/timeline.js';
+import { cardThumbs } from '../lib/lazy-thumbs.js';
 
 export async function render(root, params, ctx) {
   let alive = true;
@@ -38,6 +39,7 @@ export async function render(root, params, ctx) {
     return () => { alive = false; };
   }
 
+  const covers = cardThumbs(thumbnailUrl);
   let shown = '';
   async function drawGrid() {
     const list = await trips.list();
@@ -48,10 +50,7 @@ export async function render(root, params, ctx) {
     root.querySelector('#tcount').textContent = list.length ? `${formatCount(list.length)} ${list.length === 1 ? 'trip' : 'trips'}` : '';
     grid.innerHTML = list.map((t, i) => `<button class="album-card" data-i="${i}" data-trip="${esc(t.id)}">
       <span class="ph">${icons.plane}</span><span class="meta"><b>${esc(t.name)}</b><span>${esc(t.when)} · ${formatCount(t.count)} ${t.count === 1 ? 'item' : 'items'}${t.cloud ? ` · ${t.cloud === t.count ? 'in the cloud' : `${formatCount(t.cloud)} in the cloud`}` : ''}</span></span></button>`).join('');
-    list.forEach((t, i) => thumbnailUrl(t.cover).then((url) => {
-      const c = grid.querySelector(`[data-i="${i}"]`);
-      if (alive && url && c && !c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" src="${esc(url)}">`);
-    }).catch(() => {}));
+    covers.reset(); grid.querySelectorAll('.album-card').forEach((c) => covers.watch(c, list[+c.dataset.i].cover));   // 0.32.0 near the screen only
     if (!list.length) drawLine(places.status());
   }
 
@@ -93,5 +92,5 @@ export async function render(root, params, ctx) {
   places.scan();
   // 11/25: send this phone's new places to the cloud, then list again with the cloud's trips
   if (signedIn) placeSync.pushNow().then(() => { placeSync.forget(); shown = ''; if (alive) drawGrid(); });
-  return () => { alive = false; stop(); clearTimeout(tm); };
+  return () => { alive = false; covers.stop(); stop(); clearTimeout(tm); };
 }

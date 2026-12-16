@@ -116,8 +116,9 @@ export async function render(root, params, ctx) {
   const list = root.querySelector('#list');
   // 0.7.0 Places: one town's photos (remembered by lib/places.js), a page at a time like every other list
   let town = null;   // 0.24.0 worked out once a visit, the ones only in the cloud too (a list that changes between two pages shows a photo twice)
+  const hearts2 = (l) => { for (const i of l) i.favorite = library.isFav(i); return l; };   // 0.32.0 Places and Trips keep their list: the heart is the one it has now
   async function placePage(off) {
-    if (!town || off === 0) { const l = (await everywhere()).filter((x) => x.p === placeKey && (x.item.cloud || canRead(access))); town = rough.apply(l.map((x) => x.item)).sort(library.newest); const h = root.querySelector('.subbar h1'); if (alive && l.length && l[0].l && h) h.textContent = l[0].l; }
+    if (!town || off === 0) { const l = (await everywhere()).filter((x) => x.p === placeKey && (x.item.cloud || canRead(access))); town = hearts2(rough.apply(l.map((x) => x.item))).sort(library.newest); const h = root.querySelector('.subbar h1'); if (alive && l.length && l[0].l && h) h.textContent = l[0].l; }
     const all = town;
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
@@ -132,7 +133,7 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
   async function tripPage(off) {
-    const t = await trips.find(tripId); const all = t ? t.items.filter((i) => i.cloud || canRead(access)) : [];
+    const t = await trips.find(tripId); const all = hearts2(t ? t.items.filter((i) => i.cloud || canRead(access)) : []);
     const page = all.slice(off, off + PAGE);
     return { items: page, offset: off, total: all.length, hasMore: off + page.length < all.length };
   }
@@ -175,9 +176,18 @@ export async function render(root, params, ctx) {
     return { items: page, offset: off, total: found.length, hasMore: off + page.length < found.length };
   }
   // 0.19.0 the one library, worked out once per visit (and again when the cloud's list comes in - below)
-  let lib = null;
+  // 0.32.0 a big library takes a moment when the app has just opened: the phone's newest photos show at once (library.firstOnes), and the whole list
+  // takes over from them when it is here (takeOver below)
+  let lib = null, early = null, earlyDone = fav || !!month || !!chapter || !!into || pairing || !canRead(access);
+  const pickLib = async () => library.pick((await library.load()).list, { type, fav, month, chapter });
   async function libPage(off) {
-    if (!lib) { lib = library.pick((await library.load()).list, { type, fav, month, chapter }); }
+    if (!lib && !earlyDone && off === 0) {
+      earlyDone = true;
+      early = await library.firstOnes(type, PAGE);
+      if (early) { setTimeout(takeOver, 0); return { items: early, offset: 0, total: null, hasMore: true }; }
+    }
+    if (!lib) lib = await pickLib();
+    if (early && off === offset && order.length) { const i = lib.findIndex((x) => x.id === order[order.length - 1].id); if (i >= 0) off = i + 1; }   // goes on after the last photo that is on the page
     const page = lib.slice(off, off + PAGE);
     return { items: page, offset: off, total: lib.length, hasMore: off + page.length < lib.length };
   }
@@ -353,9 +363,47 @@ export async function render(root, params, ctx) {
       for (const it of g.items) { byId.set(String(it.id), it); order.push(it); }
     }
   }
+  /** 0.32.0 The whole library is here. The photos on the page are its first ones: it just goes on from there. Others belong between them (photos that
+   *  are only in the cloud): the list is drawn again with the photo you are looking at in its place - never while you are picking or looking at one. */
+  async function takeOver() {
+    if (!alive || !early) return;
+    if (loading) { setTimeout(takeOver, 60); return; }
+    let now; try { now = await pickLib(); } catch (e) { setTimeout(takeOver, 3000); return; }
+    if (!alive || !early) return;
+    if (loading) { setTimeout(takeOver, 60); return; }
+    if (order.length && order.every((x, i) => now[i] && now[i].id === x.id)) {
+      lib = now; early = null;
+      order.forEach((x, i) => { order[i] = now[i]; byId.set(String(now[i].id), now[i]); });
+      for (const b of blocks.values()) b.items = b.items.map((x) => byId.get(String(x.id)) || x);   // a cell that is drawn again later knows its heart
+      offset = order.length; hasMore = offset < lib.length; howMany = lib.length; tellCount(); status.innerHTML = '';
+      if (hasMore) { pageObserver.unobserve(sentinel); pageObserver.observe(sentinel); }
+      return;
+    }
+    if (selecting || document.querySelector('.viewer, .sheet-backdrop, .send-back')) { setTimeout(takeOver, 400); return; }
+    const at = window.scrollY > 20 ? [...list.querySelectorAll('.cell')].find((c) => c.getBoundingClientRect().bottom > 60) : null, id = at && at.dataset.id, top = at && at.getBoundingClientRect().top;
+    const last = id ? now.findIndex((x) => x.id === order[order.length - 1].id) : -1;
+    if (last >= order.length && now.findIndex((x) => String(x.id) === id) > 25 * PAGE) {   // thousands stand before it: the page stays and goes on behind its last photo, a line on top offers them
+      lib = now; early = null; behind = true; offset = last + 1; hasMore = offset < lib.length; howMany = lib.length; tellCount(); offerNew(offset - order.length);
+      if (hasMore) { pageObserver.unobserve(sentinel); pageObserver.observe(sentinel); }
+      return;
+    }
+    early = null; await startOver();
+    for (let i = 0; id && alive && !byId.has(id) && hasMore && i < 25; i++) await loadMore();
+    const there = id && alive && list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`); if (there) window.scrollBy(0, there.getBoundingClientRect().top - top);
+  }
+  let behind = false;   // the page shows less than the library has: only "Show" draws it again
+  /** A line on top that offers the newer list, so the photos never jump under your finger. */
+  function offerNew(more) {
+    const el = root.querySelector('#libNew') || document.createElement('div');
+    el.id = 'libNew'; el.className = 'banner';
+    el.innerHTML = `<span style="flex:1">${more > 0 ? `${formatCount(more)} more ${more === 1 ? 'photo is' : 'photos are'} here from your cloud.` : 'Your photos changed.'}</span><button>Show</button>`;
+    el.querySelector('button').addEventListener('click', () => { el.remove(); setSelecting(false); if (pairing) setSelecting(true); window.scrollTo(0, 0); startOver(); });
+    root.querySelector('#banner').appendChild(el);
+  }
+  const tellCount = () => { root.querySelector('#count').textContent = `${formatCount(howMany)} ${howMany === 1 ? 'item' : 'items'}`; };
   /** Start the list again (the cloud's photos came in while nothing was going on here). */
   function startOver() {
-    thumbs.reset(); blockIO.disconnect(); blocks.clear(); byId.clear(); order = []; list.innerHTML = '';
+    thumbs.reset(); blockIO.disconnect(); blocks.clear(); byId.clear(); order = []; list.innerHTML = ''; behind = false;
     offset = 0; hasMore = true; lastDay = null; lastGrid = null; lastDayCount = null; lastDayN = 0; lib = null;
     return loadMore();
   }
@@ -363,6 +411,7 @@ export async function render(root, params, ctx) {
   const pageAt = (off) => (placeKey ? placePage(off) : tripId ? tripPage(off) : eventId ? eventPage(off) : petKind ? petPage(off) : personId ? personPage(off) : dayIs ? dayPage(off) : group ? groupPage(off) : tagKey ? tagPage(off) : findText ? findPage(off) : whole ? libPage(off) : ownPage(off));
   // 0.25.0 SLIDESHOW: this list's photos, up to SHOW_MAX of them (the newest, shown oldest first)
   async function everyItem() {
+    if (early) return (await pickLib()).slice(0, SHOW_MAX);   // 0.32.0 only the phone's newest are on the page yet
     const out = order.slice();
     for (let off = offset, more = hasMore; more && out.length < SHOW_MAX && alive;) { const r = await pageAt(off).catch(() => null); if (!r) break; out.push(...r.items); off = r.offset + r.items.length; more = r.hasMore && r.items.length > 0; }
     return out.slice(0, SHOW_MAX);
@@ -380,8 +429,7 @@ export async function render(root, params, ctx) {
       for (;;) { const was = leftHere; r = await pageAt(offset); if (!alive) return; if (leftHere === was) break; }   // 0.28.1 a photo moved out while this page was coming: ask again from the new place, or one is skipped
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;
-      howMany = r.total;
-      root.querySelector('#count').textContent = `${formatCount(r.total)} ${r.total === 1 ? 'item' : 'items'}`;
+      if (r.total !== null) { howMany = r.total; tellCount(); }   // null = only the first ones are here (0.32.0)
       if (findText && offset === 0 && !r.items.length) {
         list.innerHTML = '';   // 0.19.0 the bar above says which part had no match
       } else if (offset === 0 && !r.items.length) {
@@ -641,13 +689,9 @@ export async function render(root, params, ctx) {
     waitT = setTimeout(async () => {
       const now = library.pick((await library.load().catch(() => ({ list: lib || [] }))).list, { type, fav, month, chapter });
       if (!alive || !lib) return;
-      if (now.length === lib.length && now.every((x, i) => x.id === lib[i].id && x.date === lib[i].date && (x.rough || {}).label === (lib[i].rough || {}).label)) { root.querySelector('#libNew')?.remove(); return; }
+      if (!behind && now.length === lib.length && now.every((x, i) => x.id === lib[i].id && x.date === lib[i].date && (x.rough || {}).label === (lib[i].rough || {}).label)) { root.querySelector('#libNew')?.remove(); return; }
       if (window.scrollY < 200 && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) { startOver(); return; }
-      const more = now.length - lib.length, el = root.querySelector('#libNew') || document.createElement('div');
-      el.id = 'libNew'; el.className = 'banner';
-      el.innerHTML = `<span style="flex:1">${more > 0 ? `${formatCount(more)} more ${more === 1 ? 'photo is' : 'photos are'} here from your cloud.` : 'Your photos changed.'}</span><button>Show</button>`;
-      el.querySelector('button').addEventListener('click', () => { el.remove(); setSelecting(false); if (pairing) setSelecting(true); window.scrollTo(0, 0); startOver(); });
-      root.querySelector('#banner').appendChild(el);
+      offerNew(now.length - lib.length);
     }, 300);
   }) : null;
 
@@ -789,7 +833,8 @@ export function openViewer(item, nav = null) {
     if (fx) fx.addEventListener('click', () => (it.type === 'video' ? openFixVideo : openFix)(it, { openCopy: (copy) => { close(); openViewer(copy); } }));
     const hb = body.querySelector('#heart');
     if (hb) hb.addEventListener('click', () => {
-      const on = heart(it);
+      const on = heart(it), one = library.peek().byId.get(String(it.id));
+      if (one) one.favorite = library.isFav(one);   // 0.32.0 the library's own copy of this photo knows it too (Events, All Photos)
       hb.classList.toggle('on', on);
       hb.querySelector('span').textContent = on ? 'On your phone' : 'Keep on phone';
       const cell = document.querySelector(`.cell[data-id="${CSS.escape(it.id)}"]`);

@@ -195,16 +195,6 @@ export async function render(root, params, ctx) {
 
   const bellDot = (memToday) => hasNew(memToday).then((n) => { const d = root.querySelector('#bell .dot'); if (alive && d) d.hidden = !n; }).catch(() => {});
   if (!readable) { bellDot(false); return stop; }
-  // 11/25 Photo Inbox: how many new photos wait, and the warning for the next ones that leave for Unsorted Photos (Scott: "should also have
-  // warning if in box is going to empty to cloud on such and such date")
-  Promise.all([sorting.inboxCount(), sorting.count()]).then(([a, b]) => { const n = root.querySelector('#orgN'), x = a.n + b.n; if (alive && n) n.textContent = x ? `${formatCount(x)} ${x === 1 ? 'photo' : 'photos'} not organized yet` : 'Everything is organized'; }).catch(() => {});   // 0.20.0
-  sorting.inboxCount().then((c) => {
-    if (!alive) return;
-    const n = root.querySelector('#sortN'); if (n && c.n) n.textContent = `${formatCount(c.n)}${c.more ? '+' : ''}`;
-    const w = root.querySelector('#inboxWarn');
-    if (w && c.next) w.innerHTML = `<button class="banner inbox-warn" data-go="#inbox">${icons.calHeart}<span style="flex:1">${esc(sorting.leaveText(c.next, !!(account.current && account.current())))} - sort them first?</span>${icons.chevron}</button>`;
-  }).catch(() => {});
-
   const setPic = async (sel, item, cls = '') => {
     if (!item) return;
     const url = await thumbnailUrl(item);
@@ -224,16 +214,24 @@ export async function render(root, params, ctx) {
   const r = await listMedia({ type: 'image', limit: 60, offset: 0 }).catch(() => ({ items: [] }));
   if (!alive) return stop;
   const imgs = r.items || [];
-  const frames = [...root.querySelectorAll('.collage .pic')];
-  for (let i = 0; i < 3 && i < imgs.length; i++) {
-    const url = await thumbnailUrl(imgs[i]);
+  const frames = [...root.querySelectorAll('.collage .pic')], soon = (p) => Promise.race([p, new Promise((ok) => setTimeout(ok, 1500))]);
+  await soon(Promise.all(imgs.slice(0, 3).map(async (it, i) => {   // 0.32.0 the three at once, not one after the other
+    const url = await thumbnailUrl(it);
     if (alive && url) frames[i].innerHTML = `<img alt="" src="${esc(url)}">`;
-  }
-  if (imgs[0]) {
-    const url = await thumbnailUrl(imgs[0]);
-    const bg = root.querySelector('#heroBg');
-    if (alive && url && bg) bg.style.backgroundImage = `url("${url}")`;
-  }
+    const bg = root.querySelector('#heroBg'); if (i === 0 && alive && url && bg) bg.style.backgroundImage = `url("${url}")`;
+  })));
+  if (!alive) return stop;
+  // 0.32.0 after the first pictures: these go through the whole library
+  // 11/25 Photo Inbox: how many new photos wait, and the warning for the next ones that leave for Unsorted Photos (Scott: "should also have
+  // warning if in box is going to empty to cloud on such and such date")
+  Promise.all([sorting.inboxCount(), sorting.count()]).then(([a, b]) => { const n = root.querySelector('#orgN'), x = a.n + b.n; if (alive && n) n.textContent = x ? `${formatCount(x)} ${x === 1 ? 'photo' : 'photos'} not organized yet` : 'Everything is organized'; }).catch(() => {});   // 0.20.0
+  sorting.inboxCount().then((c) => {
+    if (!alive) return;
+    const n = root.querySelector('#sortN'); if (n && c.n) n.textContent = `${formatCount(c.n)}${c.more ? '+' : ''}`;
+    const w = root.querySelector('#inboxWarn');
+    if (w && c.next) w.innerHTML = `<button class="banner inbox-warn" data-go="#inbox">${icons.calHeart}<span style="flex:1">${esc(sorting.leaveText(c.next, !!(account.current && account.current())))} - sort them first?</span>${icons.chevron}</button>`;
+  }).catch(() => {});
+
   setPic('[data-tile="memories"] .t2-pic', imgs[imgs.length - 1]);
   setPic('[data-tile="family"] .t2-pic', imgs[1] || imgs[0]);
   import('../lib/trips.js').then((m) => m.list()).then((ts) => { if (ts[0]) setPic('[data-tile="trips"] .t2-pic', ts[0].cover); }).catch(() => {});

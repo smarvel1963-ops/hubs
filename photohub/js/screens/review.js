@@ -13,6 +13,7 @@
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
 import { thumbnailUrl } from '../native/media-library.js';
+import { gridThumbs } from '../lib/lazy-thumbs.js';
 import * as cleanup from '../native/cleanup.js';
 import * as search from '../native/search.js';
 import { formatBytes, formatCount, formatDuration } from '../lib/timeline.js';
@@ -51,6 +52,7 @@ export async function render(root, params, ctx) {
     return () => { alive = false; };
   }
 
+  const thumbs = gridThumbs(thumbnailUrl);
   let run = 0;   // a reload makes the older draw's late thumbnails and answers stale
   async function load() {
     const my = ++run;
@@ -106,10 +108,8 @@ export async function render(root, params, ctx) {
     function draw(to) {
       const from = shown;
       list.insertAdjacentHTML('beforeend', items.slice(from, to).map((it, k) => cell(it, from + k)).join(''));
-      items.slice(from, to).forEach((it, k) => thumbnailUrl(it).then((url) => {
-        const img = list.querySelector(`[data-i="${from + k}"] img`);
-        if (alive && my === run && url && img) { img.src = url; img.classList.add('ready'); }   // never a picture from an older draw
-      }).catch(() => {}));
+      if (!from) thumbs.reset();   // never a picture from an older draw
+      for (let i = from; i < to; i++) thumbs.watch(list.children[i], items[i]);   // 0.32.0 only the ones near the screen
       shown = to;
       more.hidden = shown >= items.length;
     }
@@ -173,5 +173,5 @@ export async function render(root, params, ctx) {
   }
 
   load();
-  return () => { alive = false; };
+  return () => { alive = false; thumbs.stop(); };
 }

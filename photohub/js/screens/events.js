@@ -6,6 +6,7 @@
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
 import { canRead, thumbnailUrl } from '../native/media-library.js';
+import { cardThumbs } from '../lib/lazy-thumbs.js';
 import * as events from '../lib/events.js';
 import { formatCount } from '../lib/timeline.js';
 import * as special from '../lib/special-days.js';
@@ -31,7 +32,7 @@ export async function render(root, params, ctx) {
     if (ask) ask.addEventListener('click', async () => { const a = await askForPhotoAccess(ctx.access); ctx.setAccess(a); if (canRead(a)) ctx.rerender(); });
     return () => { alive = false; };
   }
-  const list = await events.list({ fresh: true }).catch(() => []);
+  const list = await events.list().catch(() => []);
   if (!alive) return null;
   const days = await special.list().catch(() => []), box = root.querySelector('#sdays');
   if (!alive) return null;
@@ -48,13 +49,12 @@ export async function render(root, params, ctx) {
   line.textContent = list.length ? '' : `No events yet - a day with ${events.MIN_PHOTOS} or more photos shows up here.`;
   grid.innerHTML = list.map((e, i) => `<button class="album-card" data-i="${i}" data-ev="${esc(e.id)}">
     <span class="ph">${icons.cake}</span><span class="meta"><b>${esc(e.own || e.special || e.name)}</b><span>${e.own || e.special ? `${esc(e.name)} · ` : ''}${formatCount(e.photos)} ${e.photos === 1 ? 'photo' : 'photos'}${e.videos ? ` · ${formatCount(e.videos)} ${e.videos === 1 ? 'video' : 'videos'}` : ''}</span></span></button>`).join('');
-  list.forEach((e, i) => thumbnailUrl(e.cover).then((url) => {
-    const c = grid.querySelector(`[data-i="${i}"]`);
-    if (alive && url && c && !c.querySelector('img')) c.insertAdjacentHTML('afterbegin', `<img alt="" src="${esc(url)}">`);
-  }).catch(() => {}));
+  // 0.32.0 only the cards near the screen ask for their picture (years of big days = many hundreds of cards)
+  const covers = cardThumbs(thumbnailUrl);
+  grid.querySelectorAll('.album-card').forEach((c) => covers.watch(c, list[+c.dataset.i].cover));
   grid.addEventListener('click', (e) => {
     const b = e.target.closest('[data-ev]');
     if (b) ctx.go(`#photos?type=all&event=${encodeURIComponent(b.dataset.ev)}`);
   });
-  return () => { alive = false; };
+  return () => { alive = false; covers.stop(); };
 }
