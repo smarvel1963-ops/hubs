@@ -14,6 +14,10 @@ import { openSheet } from '../ui.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.30.0': ['Every video has new big buttons: Play, 10 seconds back and 10 seconds ahead. You can also double tap the left or right side of the video, or drag the bar to any spot.',
+    'Full screen: tap the corner button, or turn your phone sideways (with Auto rotate on). The same button brings the page back. In the phone app, Back does too.',
+    'Zoom in on a video with two fingers or a double tap in the middle, and drag to look around. A double tap in the middle goes back.',
+    'Play slower or faster: half speed, normal, one and a half, or double.'],
   '0.29.0': ['Phone app: the Restore Lab, on Home. Turn it on and Photo Hub looks for damaged photos and broken videos on your phone and repairs a copy of each - as many at a time as you like: 1, 5, 10 or 25.',
     'They wait in the Lab. You see Before and After and what came back. "Looks good" saves the repaired one next to the original. "Leave it as it was" saves nothing. Your originals never change.',
     'It can save the part of a photo that is still there, close broken spots, and make a cut-off or unfinished video play again. It never makes anything up, and it all happens on your phone.',

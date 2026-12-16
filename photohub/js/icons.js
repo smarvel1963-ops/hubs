@@ -22,6 +22,16 @@ export const icons = {
   crop: s('<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>'),
   wand: s('<path d="m4 20 11-11M14 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 11l.6 1.4L21 13l-1.4.6L19 15l-.6-1.4L17 13l1.4-.6zM8 3l.5 1.5L10 5l-1.5.5L8 7l-.5-1.5L6 5l1.5-.5z"/>'),
   play: s('<circle cx="12" cy="12" r="9"/><path d="m10 8.5 5.5 3.5-5.5 3.5z" fill="currentColor"/>'),
+  // 0.30.0 the video player
+  playOn: s('<path d="M7 4.5v15l12.5-7.5z" fill="currentColor"/>'),
+  pauseOn: s('<path d="M8 5v14M16 5v14" stroke-width="4"/>'),
+  back10: s('<path d="M4.5 9A8.5 8.5 0 1 1 3.5 13"/><path d="M4 4v5h5"/><text x="12.2" y="16.3" font-size="8.2" font-weight="800" text-anchor="middle" fill="currentColor" stroke="none">10</text>'),
+  ahead10: s('<path d="M19.5 9A8.5 8.5 0 1 0 20.5 13"/><path d="M20 4v5h-5"/><text x="11.8" y="16.3" font-size="8.2" font-weight="800" text-anchor="middle" fill="currentColor" stroke="none">10</text>'),
+  sound: s('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11"/>'),
+  mute: s('<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path d="m16 9.5 5 5M21 9.5l-5 5"/>'),
+  zoom: s('<circle cx="10.5" cy="10.5" r="6.5"/><path d="m20 20-4.8-4.8M7.8 10.5h5.4"/><path class="plus" d="M10.5 7.8v5.4"/>'),
+  full: s('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
+  unfull: s('<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>'),
   pause: s('<circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/>'),   // 12/06 Pause backup
   lock: s('<rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><circle cx="12" cy="15.5" r="1.4" fill="currentColor"/>'),
   calHeart: s('<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M8 3v4M16 3v4M3 10h18"/><path d="M12 18.5s-3.5-2-3.5-4.2a1.8 1.8 0 0 1 3.5-.6 1.8 1.8 0 0 1 3.5.6c0 2.2-3.5 4.2-3.5 4.2z" fill="currentColor" stroke="none"/>'),

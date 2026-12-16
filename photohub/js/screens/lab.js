@@ -8,6 +8,7 @@ import { formatCount, formatBytes } from '../lib/timeline.js';
 import { canRead } from '../native/media-library.js';
 import * as phone from '../native/lab.js';
 import { SIZES, wrong, did, sorry } from '../lib/lab.js';
+import { openVideo } from '../lib/player.js';
 
 const SHOW = 12;
 const things = (l) => { const v = l.filter((i) => i.video).length, p = l.length - v, w = (n, o) => `${formatCount(n)} ${o}${n === 1 ? '' : 's'}`; return [p ? w(p, 'photo') : '', v ? w(v, 'video') : ''].filter(Boolean).join(' and '); };
@@ -49,7 +50,7 @@ export async function render(root, params, ctx) {
     if ($('#said').dataset.h !== s) { $('#said').dataset.h = s; $('#said').innerHTML = s; }
   }
 
-  /** One repaired photo or video. Built once, so a video that plays is not stopped when something else in the Lab changes. */
+  /** One repaired photo or video. A video plays in the player over the page (lib/player.js). */
   function card(i) {
     const n = document.createElement('section'), r = i.r; n.className = 'card lab-card'; n.dataset.key = i.key; n.dataset.t = r.t;
     const pic = (b) => { const p = b ? r.before : r.after; return p ? `<img src="${esc(phone.src(p, r.t))}" alt="${b ? 'Before' : 'After'}">` : `<div class="lab-none">${icons.image}<span>${i.video ? 'It did not play' : 'It could not be shown'}</span></div>`; };
@@ -62,8 +63,8 @@ export async function render(root, params, ctx) {
     n.addEventListener('click', async (e) => {
       const b = e.target.closest('[data-ba]'); if (b) { show(b.dataset.ba === '1'); return; }
       if (e.target.closest('[data-play]')) {
-        show(false); const v = document.createElement('video'); v.controls = true; v.playsInline = true; v.src = phone.src(r.file, r.t); if (r.after) v.poster = phone.src(r.after, r.t); n.querySelector('[data-pic]').replaceChildren(v);
-        v.addEventListener('error', () => toast('This phone can\'t play it. "Leave it as it was" keeps everything as before.')); v.play().catch(() => {}); return;
+        show(false); openVideo({ src: phone.src(r.file, r.t), poster: r.after ? phone.src(r.after, r.t) : '', size: r.size, name: i.name || 'Video', text: 'The repaired copy. Nothing is saved until you tap "Looks good".', cant: 'This phone can\'t play it. "Leave it as it was" keeps everything as before.' });
+        return;
       }
       if (e.target.closest('[data-other]')) { lab.otherWay(i.key); return; }
       if (e.target.closest('[data-no]')) { const undo = lab.leave(i.key); toastUndo('Left as it was', () => { undo(); }); return; }

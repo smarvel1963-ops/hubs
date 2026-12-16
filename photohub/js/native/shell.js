@@ -53,5 +53,22 @@ export function keepOn(on) {
   } catch (e) { /* the screen may dim */ }
 }
 
+export const isPhoneApp = () => isNative();
+
+/** 0.30.0 a video fills the whole screen (lib/player.js). Phone app: the phone's own bars go away, and the screen turns for a wide video (sideways)
+ *  - the browser's full screen does nothing in there. A browser: its own full screen, where it has one (an iPhone has not: the page's own
+ *  full size is all there is). -> true when the browser's own full screen is on. */
+export async function fullScreen(on, sideways = false) {
+  if (isNative()) { const p = shell(); if (p) { try { await p.fullScreen({ on, sideways }); } catch (e) { /* the bars stay, the video still fills the window */ } } return false; }
+  const d = document, el = d.documentElement, ask = el.requestFullscreen || el.webkitRequestFullscreen, leave = d.exitFullscreen || d.webkitExitFullscreen;
+  try {
+    if (!on) { if (leave && (d.fullscreenElement || d.webkitFullscreenElement)) await leave.call(d); return false; }
+    if (!ask) return false;
+    await ask.call(el, { navigationUI: 'hide' });
+    if (sideways && screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {});
+    return !!(d.fullscreenElement || d.webkitFullscreenElement);
+  } catch (e) { return false; }
+}
+
 /** Closes the phone app. */
 export async function leaveApp() { const p = shell(); if (p) await p.leave().catch(() => null); }

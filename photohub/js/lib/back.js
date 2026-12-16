@@ -1,7 +1,7 @@
 // back.js - C:\MarvelApps\photohub\www\js\lib\back.js
 // THE PHONE'S BACK BUTTON (0.18.0 - Testers Community 12/03: "Back on the first screen asking before it leaves"). Before, Back closed Photo
 // Hub from any screen. MainActivity hands every Back press to window.phBack():
-//   1. something on top closes first: the tour, the Marvel Bar, a sheet, the Send to menu, Fix, an open photo
+//   1. something on top closes first: the tour, the Marvel Bar, a sheet, the Send to menu, Fix, full screen, an open photo
 //   2. picking photos: stops picking
 //   3. another screen: the one you came from; from Gallery / Albums / Cloud / More: Home
 //   4. Home: "Leave Photo Hub?" - Back again there means Stay
@@ -11,6 +11,7 @@ import { hasBackground, busy } from '../backup/runner.js';
 import { leaveApp } from '../native/shell.js';
 import * as going from './going.js';
 import * as tour from './tour.js';
+import { leaveFull } from './player.js';
 
 const ROOTS = ['#home', '#gallery', '#albums', '#storage', '#more'];
 let trail = ['#home'];   // the screens on the way here, Home first
@@ -32,6 +33,7 @@ const LAYERS = [
   ['.send-back', (n) => n.click()],
   ['.slideshow', (n) => n.querySelector('[data-x]')?.click()],   // 0.25.0
   ['.fixer', (n) => (n.querySelector('[data-cropok]') || n.querySelector('[data-x]'))?.click()],   // 0.23.0 Back while cropping = done cropping
+  ['.viewer.vfull', () => leaveFull()],   // 0.30.0 a video: out of full screen first, then back to the photos
   ['.viewer', (n) => n.querySelector('#vclose, #vx')?.click()],
 ];
 

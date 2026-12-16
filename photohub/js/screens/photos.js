@@ -30,6 +30,7 @@ import * as faces from '../native/faces.js';   // 0.14.0 People: one person's ph
 import { askText, openSheet as sheet } from '../ui.js';
 import { groupByDay, formatDayLabel, formatBytes, formatDuration, formatCount } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
+import { videoHtml } from '../lib/player.js';   // 0.30.0 one player for every video
 import { sendMenu } from './sendto.js';
 import { isHomeFolder, HOME_FOLDERS, ensureAlbum, inAlbum, inAlbums, holding } from '../lib/mine.js';
 import { noteSend, rank } from '../lib/send-use.js';
@@ -692,7 +693,7 @@ export function openViewer(item, nav = null) {
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
     const cloud = !!it.cloud;
     body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) || canFixVideo(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
-      <div class="stage">${cloud ? '<div class="loading">Loading from the cloud...</div>' : isVideo ? (hasFullFile(it) ? `<video src="${esc(fullImageUrl(it))}" controls playsinline style="max-width:100%;max-height:100%"></video>` : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
+      <div class="stage">${cloud ? (isVideo ? videoHtml({ wait: 'Loading the video...' }) : '<div class="loading">Loading from the cloud...</div>') : isVideo ? (hasFullFile(it) ? videoHtml({ src: fullImageUrl(it), size: it.size }) : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
       ${sendRow(it, places)}
       <div class="info"><b>${esc(rough.dayOf(it))}</b>${rough.roughOf(it) ? '' : ` &middot; ${esc(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}`} <button class="linkish" id="aboutWhen">About when</button>${it.favorite ? ' &middot; Favorite' : ''}${nav ? `<span class="vpos">${at() + 1} of ${formatCount(list().length)}${nav.hasMore && nav.hasMore() ? '+' : ''}</span>` : ''}<br>
@@ -704,20 +705,22 @@ export function openViewer(item, nav = null) {
       const r = await askDelete([it], { folder: nav && nav.from && nav.from.folder });
       if (r && cur === it) leave(it, 0);
     });
+    const here = () => v.isConnected && cur === it, pl = () => body.querySelector('ph-video');   // 0.30.0 pl: the player (lib/player.js), one for every video
+    if (isVideo && !cloud && hasFullFile(it)) thumbnailUrl(it).then((url) => { if (url && here() && pl()) pl().poster(url); }).catch(() => {});
     if (cloud) {
       // 0.18.0: the small copy shows right away, the full photo takes its place when it is here
-      const here = () => v.isConnected && cur === it;
       const st = body.querySelector('.stage');
       const stop = stopFull = new AbortController();
       let full = false;
       cloudThumbUrl(it, { smallOnly: true, rank: () => (here() && !full ? -1 : Infinity) }).then((url) => {
         if (!url || !here() || full || st.querySelector('.empty')) return;
-        st.innerHTML = `<img alt="" draggable="false" class="vsmall" src="${esc(url)}"><div class="vwait">${isVideo ? 'Loading the video...' : 'Loading the full photo...'}</div>`;
+        if (isVideo) { pl().poster(url); return; }
+        st.innerHTML = `<img alt="" draggable="false" class="vsmall" src="${esc(url)}"><div class="vwait">Loading the full photo...</div>`;
       }).catch(() => {});
       cloudFullUrl(it, { signal: stop.signal }).then(async (url) => {
         if (!here()) { URL.revokeObjectURL(url); return; }
         cloudUrl = url;
-        if (isVideo) { full = true; st.innerHTML = `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>`; return; }
+        if (isVideo) { full = true; pl().load(url); return; }
         const img = new Image();
         img.alt = ''; img.draggable = false; img.src = url;
         await img.decode().catch(() => null);   // ready to draw before it takes the small copy's place (no black flash)
@@ -728,6 +731,7 @@ export function openViewer(item, nav = null) {
         st.replaceChildren(img);
       }).catch((e) => {
         if (!here() || stop.signal.aborted) return;
+        if (isVideo) { pl().say(`The video could not load (${e.message || e})`); return; }
         const w = st.querySelector('.vwait');
         if (w) w.textContent = `This is the small copy - the full one could not load (${e.message || e})`;
         else st.innerHTML = `<div class="empty"><b>Could not load it</b>${esc(e.message || e)}</div>`;

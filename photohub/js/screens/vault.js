@@ -25,6 +25,7 @@ import { isWebVersion, fileForVault } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { formatBytes, formatDayLabel, formatDuration } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
+import { videoHtml } from '../lib/player.js';   // 0.30.0 one player for every video
 import { fileDate } from '../lib/rough.js';   // 0.26.0 the vault keeps the file's own date, never a rough one
 import * as going from '../lib/going.js';
 
@@ -377,7 +378,7 @@ export async function render(root, params, ctx) {
       body.innerHTML = `<div class="top"><button class="icon-btn" id="vx" aria-label="Close">${icons.close}</button><span style="flex:1"></span>
           <a class="pill-btn" id="vsave" href="${esc(url)}" download="${esc(it.name || 'photo')}">Save a copy</a>
           <button class="pill-btn danger" id="vdel">Remove</button></div>
-        <div class="stage">${!url ? '<p class="vault-note">This one can\'t be opened with your code. Remove it if you like.</p>' : it.type === 'video' ? `<video src="${esc(url)}" controls playsinline style="max-width:100%;max-height:100%"></video>` : `<img alt="" draggable="false" src="${esc(url)}">`}</div>
+        <div class="stage">${!url ? '<p class="vault-note">This one can\'t be opened with your code. Remove it if you like.</p>' : it.type === 'video' ? videoHtml({ src: url, poster: it.thumbUrl, size: it.size }) : `<img alt="" draggable="false" src="${esc(url)}">`}</div>
         <div class="info"><b>${esc(formatDayLabel(it.date))}</b> &middot; In your Private Vault${all.length > 1 ? `<span class="vpos">${all.indexOf(it) + 1} of ${all.length}</span>` : ''}<br>${esc(it.name)}<br>${esc(formatBytes(it.size))}</div>`;
       body.querySelector('#vx').addEventListener('click', close);
       body.querySelector('#vdel').addEventListener('click', () => openSheet({
