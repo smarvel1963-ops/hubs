@@ -14,6 +14,8 @@
 // Turn off. While this screen shows, the recent-apps picture is blank and screenshots are refused (Android FLAG_SECURE).
 // Photos can be put in the vault from Photos ("Put in Vault" on one, or Select -> Send to -> Private Vault on many, 11/26 Scott: "doesn't
 // give you drop downs to send them all to a particular place like the vault"): pending.items holds them until the vault is open.
+// 0.34.0 (Scott 12/16: "vault is not on list") every place where you pick an album has the Private Vault (screens/to-vault.js), and a photo
+// kept only in your cloud goes in too: it is fetched, locked here, and the normal one stays in your cloud until you delete it there.
 
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
@@ -21,16 +23,98 @@ import * as vs from '../lib/vault-store.js';
 import * as vc from '../lib/vault-cloud.js';
 import * as bio from '../lib/vault-bio.js';
 import * as account from '../lib/account.js';
-import { isWebVersion, fileForVault } from '../native/media-library.js';
+import { isWebVersion, fileForVault, hasFullFile, thumbnailUrl } from '../native/media-library.js';
 import * as web from '../native/web-library.js';
 import { formatBytes, formatDayLabel, formatDuration } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
 import { videoHtml } from '../lib/player.js';   // 0.30.0 one player for every video
+import { shaOf } from '../lib/album-sync.js';
 import { fileDate } from '../lib/rough.js';   // 0.26.0 the vault keeps the file's own date, never a rough one
 import * as going from '../lib/going.js';
 
-// photos waiting to go in (from the Photos viewer, the select bar's Send to, Send all) + how many of the picked ones could not go
-export const pending = { items: [], skipped: 0 };
+// photos waiting to go in (from the Photos viewer, the select bar's Send to, Send all) + how many of the picked ones could not go.
+// 0.34.0 (review): photos that already wait stay in line when more are sent; told = who wants to know which ones really went in (the Organizer).
+// small / out hold names, not numbers: the same photo sent twice before the code is typed counts once.
+export const pending = { items: [], small: new Set(), out: new Set(), told: [] };
+/** These go in as soon as the vault is open. small / out = photos left out: only a small copy here / only in the cloud while signed out.
+ *  locked(went) is called with the ones of these that are really locked in - never before. */
+export function letIn(items, { small = [], out = [], locked = null } = {}) {
+  const have = new Set([...round, ...pending.items.map((x) => String(x.id))]);   // also the ones going in right now: sent again meanwhile, they still go in once
+  pending.items = pending.items.concat(items.filter((x) => !have.has(String(x.id))));
+  for (const x of small) pending.small.add(String(x.id));
+  for (const x of out) pending.out.add(String(x.id));
+  for (const x of items) { pending.small.delete(String(x.id)); pending.out.delete(String(x.id)); }   // left out before, on its way now (you signed in meanwhile)
+  if (locked) pending.told.push({ ids: new Set(items.map((x) => String(x.id))), locked });
+}
+
+// One round at a time, also when this screen is left and opened again while photos are still going in. sum = what the note after says; it is kept
+// until a vault screen has shown it.
+let busy = null, sum = null, saying = '', round = new Set();   // round = the photos of the round that runs now
+const none = () => ({ n: 0, copies: 0, backed: 0, kept: 0, small: new Set(), out: new Set(), failed: 0, big: 0, net: 0, lost: 0 });
+function lockIn() { if (!busy) busy = lockRound().finally(() => { busy = null; round = new Set(); }); return busy; }
+async function lockRound() {
+  const its = pending.items.splice(0), went = [];
+  round = new Set(its.map((x) => String(x.id)));
+  sum = sum || none();
+  for (const k of ['small', 'out']) { for (const id of pending[k]) sum[k].add(id); for (const id of round) sum[k].delete(id); pending[k].clear(); }
+  going.start('vault', 'Photos are still being locked into your vault. If you leave now, the rest do not go in.');
+  for (const [i, it] of its.entries()) {
+    const closed = () => { if (vs.isOpen()) return false; const rest = its.slice(i), ids = new Set(rest.map((x) => String(x.id))); pending.items = rest.concat(pending.items.filter((x) => !ids.has(String(x.id)))); return true; };
+    if (closed()) break;   // locked mid-way: this one and the rest wait for the code
+    saying = its.length > 1 ? `Locking ${i + 1} of ${its.length} into the vault...` : 'Locking it into the vault...';
+    const p = document.querySelector('#vprog'); if (p) p.textContent = saying;
+    const sha = shaOf(it) || '', here = hasFullFile(it), inCloud = !!sha && account.available() && !!account.current();
+    let f = null, why = '';
+    try { f = await fileForVault(it, sha); if (!f) why = 'failed'; } catch (e) { why = here ? 'failed' : e.code === 'big' ? 'big' : e.code === 'gone' ? 'lost' : !account.current() ? 'out' : 'net'; }
+    if (closed()) break;
+    if (!f) { if (why === 'out') sum.out.add(String(it.id)); else sum[why]++; continue; }
+    try {
+      const t = await web.makeThumbBlob(f);
+      if (!t.blob && it.cloud) t.blob = await thumbnailUrl(it).then(async (u) => (u ? (await fetch(u)).blob() : null)).catch(() => null);   // a kind this phone can't draw: its small copy
+      await vs.add(f, t.blob, { date: fileDate(it), durationMs: t.durationMs });
+    } catch (e) { if (closed()) break; sum.failed++; continue; }
+    sum.n++; went.push(it);
+    if (it.web) web.removeItem(it.id); else if (!it.cloud) { sum.copies++; if (inCloud) sum.backed++; }
+    if (it.cloud || (it.web && inCloud)) sum.kept++;   // the normal one is still in the cloud
+  }
+  saying = '';
+  going.end('vault');
+  if (went.length) vc.sync(true);   // the new ones go to the cloud copy
+  const in_ = new Set(went.map((x) => String(x.id))), wait = new Set(pending.items.map((x) => String(x.id)));
+  for (const t of pending.told) { const l = went.filter((x) => t.ids.has(String(x.id))); if (l.length) try { t.locked(l); } catch (e) { /* never in the way of the vault */ } for (const id of in_) t.ids.delete(id); }
+  pending.told = pending.told.filter((t) => [...t.ids].some((id) => wait.has(id)));
+  if (!document.querySelector('.screen.vault') && !pending.items.length) {   // you left the vault: what did NOT go in is told right away, the rest when you are back (nothing about the vault shows outside it)
+    const w = leftOut(sum); if (w) openSheet({ icon: 'lock', title: 'Not everything went in', body: w });
+    Object.assign(sum, { small: new Set(), out: new Set(), failed: 0, big: 0, net: 0, lost: 0 });
+  }
+}
+function leftOut(s) {
+  const l = [], it = (n) => (n === 1 ? 'it' : 'them');
+  if (s.small.size) l.push(`${s.small.size} with only a small copy here (pick ${it(s.small.size)} again first)`);
+  if (s.out.size) l.push(`${s.out.size} kept only in your cloud (sign in on the Cloud page first)`);
+  if (s.big) l.push(`${s.big} too big to bring from your cloud`);
+  if (s.lost) l.push(`${s.lost} no longer in your cloud`);
+  if (s.net) l.push(`${s.net} that did not come from your cloud - check your internet and send ${it(s.net)} again`);
+  if (s.failed) l.push(`${s.failed} could not be read`);
+  return l.length ? `Not put in: ${l.join(', ')}.` : '';
+}
+/** What happened, once, on the open vault: how many went in, and where the normal ones still are. */
+function tellSum() {
+  const s = sum; sum = null; if (!s) return;
+  const { n, copies, backed, kept } = s, one = n === 1, lines = [], w = leftOut(s);
+  if (kept) lines.push(one ? 'It is locked with your code now. The normal one is still in your cloud and in your photos - delete it there if you want only the locked one.'
+    : `They are locked with your code now. The normal ones are still there: ${copies ? `${copies} in your phone's gallery, ` : ''}${kept + backed} in your cloud. Delete them there if you want only the locked ones.`);
+  else if (backed) lines.push(one ? 'It is locked with your code now. The original is still in your phone\'s gallery, and its backup in your cloud - delete both if you want only the locked one.'
+    : `They are locked with your code now. The originals are still in your phone's gallery, and ${backed === copies ? 'their backups' : backed === 1 ? '1 backup' : `${backed} backups`} in your cloud - delete those too if you want only the locked ones.`);
+  else if (copies) lines.push(copies === 1 ? 'It is locked with your code now. The original is still in your phone\'s gallery - delete it there if you want it gone from the phone.'
+    : `They are locked with your code now. The originals are still in your phone's gallery - delete them there if you want them gone from the phone.`);
+  if (w) lines.push(w);
+  if (!lines.length) return;
+  const title = n && copies + kept === n ? (one ? 'A copy is in your vault' : `${n} copies are in your vault`) : n ? `${n} ${one ? 'photo is' : 'photos are'} in your vault` : 'Nothing went into the vault';
+  setTimeout(() => {   // locked or left in that moment: it is told next time, never outside the open vault
+    if (vs.isOpen() && document.querySelector('.screen.vault')) openSheet({ icon: 'lock', title, body: lines.join(' ') }); else if (!sum) sum = s;
+  }, 300);
+}
 
 // 12/06 review: the recent-apps blanking belongs to the NEWEST vault screen - a slow one left behind (Back, then straight in again) must
 // not switch it off under the new one when it finishes (the router runs a stale screen's cleanup late)
@@ -45,7 +129,7 @@ function toast(text) {
 }
 
 export async function render(root, params, ctx) {
-  let alive = true, urls = [];
+  let alive = true, urls = [], turn = 0;
   // 12/06 fingerprint: the locked vault asks by itself once per visit - not right after Lock was tapped here
   let skipAuto = false, autoDone = false;
   const me = ++secureOwner;
@@ -276,45 +360,19 @@ export async function render(root, params, ctx) {
 
   // ---------- inside the open vault ----------
   async function inside() {
+    const my = ++turn;
     // photos sent here (Put in Vault, Send to -> Private Vault) go in first, one at a time, with a count on the screen
-    if (pending.items.length) {
-      const its = pending.items.splice(0), skipped = pending.skipped || 0;
-      pending.skipped = 0;
+    while (busy || pending.items.length) {
       root.innerHTML = `<div class="screen vault"><div class="subbar"><h1>Private Vault</h1></div>
-        <p class="vault-note" id="vprog"></p></div>`;
-      let n = 0, copies = 0, failed = 0;
-      going.start('vault', 'Photos are still being locked into your vault. If you leave now, the rest do not go in.');
-      for (const [i, it] of its.entries()) {
-        if (!vs.isOpen()) { pending.items = its.slice(i); pending.skipped = skipped; break; }   // locked mid-way: the rest wait for the code
-        const p = root.querySelector('#vprog');
-        if (p) p.textContent = its.length > 1 ? `Locking ${i + 1} of ${its.length} into the vault...` : 'Locking it into the vault...';
-        const f = await fileForVault(it).catch(() => null);
-        if (!f) { failed++; continue; }
-        try {
-          const t = await web.makeThumbBlob(f); await vs.add(f, t.blob, { date: fileDate(it), durationMs: t.durationMs });
-        } catch (e) { failed++; continue; }
-        n++;
-        if (it.web) web.removeItem(it.id); else copies++;
-      }
-      going.end('vault');
-      if (pending.items.length) return draw();
-      const lines = [];
-      if (copies) lines.push(copies === 1 ? 'It is locked with your code now. The original is still in your phone\'s gallery - delete it there if you want it gone from the phone.'
-        : `They are locked with your code now. The originals are still in your phone's gallery - delete them there if you want them gone from the phone.`);
-      const why = [];
-      if (skipped) why.push(`${skipped} kept only in the cloud or only a small copy here`);
-      if (failed) why.push(`${failed} could not be read`);
-      if (why.length) lines.push(`Not put in: ${why.join(', ')}.`);
-      if (lines.length) {
-        const title = copies === 1 && n === 1 ? 'A copy is in your vault' : copies ? `${copies} copies are in your vault` : n ? `${n} ${n === 1 ? 'photo is' : 'photos are'} in your vault` : 'Nothing went into the vault';
-        setTimeout(() => openSheet({ icon: 'lock', title, body: lines.join(' ') }), 300);
-      }
-      if (n) vc.sync(true);   // the new ones go to the cloud copy
+        <p class="vault-note" id="vprog">${esc(saying)}</p></div>`;
+      await lockIn();
+      if (!alive || !root.isConnected || !vs.isOpen() || my !== turn) return;   // left, or locked mid-way (the keypad is on the screen then): the rest wait for the code
     }
+    if (sum) tellSum();
     forget();
-    const list = await vs.list();
-    urls = list.map((i) => i.thumbUrl).filter(Boolean);
-    if (!alive) return forget();
+    const list = await vs.list(), mine = list.map((i) => i.thumbUrl).filter(Boolean);
+    if (!alive || my !== turn || !vs.isOpen()) { mine.forEach((u) => URL.revokeObjectURL(u)); return; }   // left, drawn again or locked meanwhile
+    urls = mine;
     const bytes = list.reduce((s, i) => s + (i.size || 0), 0);
     root.innerHTML = `<div class="screen vault">
       <div class="subbar"><button class="icon-btn" data-go="#home" aria-label="Back">${icons.back}</button><h1>Private Vault</h1>

@@ -10,6 +10,7 @@
 // Tap a photo to see it full size (swipe works). Nothing is moved or deleted on the phone.
 // 12/06 FOLDER SUGGESTIONS (Scott: "we need a semi inteligent file folders"): a group may show "Suggested: Family - There are people in
 // them" with OK (puts the whole group there) and x (not now). Nothing moves until OK is tapped. The rules are in lib/suggest.js.
+// 0.34.0 (Scott 12/16: "one more box where you can choose new or different album"): Different album = the Send to list for that group.
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -78,7 +79,8 @@ export function screen(mode) {
 
     /** "Suggested: Family" over a group, or nothing. */
     const suggHtml = (g, gi) => { const s = notNow.has(keyOf(g)) ? null : sugg.get(keyOf(g)); return s ? `<div class="sugg" data-sg="${gi}">${icons.sparkles}<span class="sugg-t">Suggested: <b>${esc(s.name)}</b><small>${esc(s.why)}</small></span>
-          <button class="pill-btn sugg-ok" data-ok="${gi}">OK</button><button class="icon-btn sugg-no" data-no="${gi}" aria-label="Not now">${icons.close}</button></div>` : ''; };
+          <button class="icon-btn sugg-no" data-no="${gi}" aria-label="Not now">${icons.close}</button>
+          <span class="sugg-b"><button class="pill-btn sugg-ok" data-ok="${gi}">OK</button><button class="pill-btn" data-other="${gi}">Different album</button></span></div>` : ''; };
     let drawn = 0;   // which drawing this is: an older one that is still adding groups stops
     function draw() {
       gs = gs.map((g) => ({ ...g, items: g.items.filter((it) => M.keep(it)) })).filter((g) => g.items.length);
@@ -120,6 +122,12 @@ export function screen(mode) {
         if (lastAddFull()) { note(NO_ROOM); return; }
         note(n ? `${n} sent to ${albumName(s.id) || s.name}` : `Already in ${albumName(s.id) || s.name}`);
         after();
+        return;
+      }
+      const other = e.target.closest('[data-other]');
+      if (other) {   // 0.34.0 the guess is wrong: another album, a new one, or the vault
+        const g = gs[+other.dataset.other], r = other.getBoundingClientRect(), s = g && sugg.get(keyOf(g));
+        if (g) sendMenu(g.items, { x: r.left + r.width / 2, y: r.bottom }, { title: `Send ${g.items.length} to`, placesOnly: true, notAlbum: s && s.id, done: after });
         return;
       }
       const btn = e.target.closest('[data-all]');

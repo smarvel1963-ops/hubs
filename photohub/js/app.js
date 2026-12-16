@@ -60,7 +60,7 @@ import * as bar from './lib/bar.js';                   // 0.28.0 the Marvel Bar
 import { sendFeedback, giveShare } from './native/shell.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.33.0';
+export const APP_VERSION = '0.34.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {

@@ -4,7 +4,8 @@
 // web-library.js answers the same calls from those picked files (never fake photos, nothing uploaded).
 
 import * as web from './web-library.js';
-import { cloudThumbUrl } from '../lib/cloud-images.js';
+import { cloudThumbUrl, cloudFile } from '../lib/cloud-images.js';
+import { sha256Hex } from '../backup/sha256.js';
 import * as mine from '../lib/mine.js';
 import { newest } from '../lib/timeline.js';   // 0.28.2
 import { find as cloudFind } from '../lib/cloud-list.js';   // 0.19.0 one library: a photo that is only in the cloud
@@ -151,10 +152,23 @@ export async function getItems(ids) {
 }
 
 export function hasFullFile(item) { return item && item.cloud ? false : isNative() ? true : web.hasFile(item); }
-/** The full photo / video as a File, for the vault. Phone app: read from the phone (never uploaded). */
-export async function fileForVault(item) {
+/** The full photo / video as a File, for the vault. Phone app: read from the phone (never uploaded). 0.34.0 sha = its name in the cloud: a photo
+ *  that is not here (only in the cloud, or a small copy in this browser) is fetched from there; a very big video is refused (code 'big': a phone
+ *  holds the whole file in memory while it is locked). */
+export const BIG_FOR_VAULT = 200 * 1024 * 1024;
+export async function fileForVault(item, sha = '') {
+  if (!hasFullFile(item)) {
+    if (!sha) return null;
+    const size = item.size || (cloudFind(sha) || {}).size || 0;   // an album's or a folder's cloud photo brings no size: the cloud's list knows it
+    if (size > BIG_FOR_VAULT) throw Object.assign(new Error('too big'), { code: 'big' });
+    const b = await cloudFile(sha, BIG_FOR_VAULT);
+    if (await sha256Hex(await b.arrayBuffer()) !== sha) throw new Error('It came damaged');   // the vault never gets half a photo
+    const ok = /^(image|video)\//, kind = [item.mime, b.type].find((x) => ok.test(x || '')) || (item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+    return new File([b], item.name || 'photo', { type: kind, lastModified: item.dateModified || item.date || Date.now() });
+  }
   if (!isNative()) return web.fileFor(item.id);
-  const blob = await (await fetch(fullImageUrl(item))).blob();
+  const r = await fetch(fullImageUrl(item)), blob = await r.blob();
+  if (r.status === 404 || !blob.size) throw new Error('It is not on this phone any more');   // deleted while it waited for the code: never an empty thing in the vault
   return new File([blob], item.name || 'photo', { type: item.mime || blob.type, lastModified: item.dateModified || Date.now() });
 }
 

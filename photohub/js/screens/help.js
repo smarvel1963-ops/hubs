@@ -49,8 +49,8 @@ const qa = () => {
     ['How do I get my photos on a new phone?', 'Sign in with the same Google account on the new phone, then More › Get My Photos Back. Take everything or one album.'],
     app ? ['How do I free up space safely?', 'Cloud › Device Cleanup › Clean Up. It only offers photos that are in your cloud, checks each one again right then, and Android asks you before anything goes. They wait in your phone\'s trash for about 30 days.']
       : ['Can I free up space on my phone?', 'That is in the phone app. The web version never deletes anything on this phone or computer.'],
-    ['What does the Private Vault do?', app ? 'Open a photo and tap Put in Vault. A copy is locked with your own code. The original stays in your phone\'s gallery until you delete it there. If you are signed in, a scrambled copy is kept in your cloud too, so your vault opens on a new phone with the same code.'
-      : 'Photos you add are locked with your own code. The file you picked stays where it was. If you are signed in, a scrambled copy is kept in your cloud too, so your vault opens on another phone with the same code.'],
+    ['What does the Private Vault do?', app ? 'Open a photo and tap Put in Vault, or pick Private Vault where you pick an album. A copy is locked with your own code. The original stays in your phone\'s gallery (or in your cloud) until you delete it there. If you are signed in, a scrambled copy is kept in your cloud too, so your vault opens on a new phone with the same code.'
+      : 'Photos you add are locked with your own code - pick Private Vault where you pick an album. The file you picked stays where it was, and so does a photo in your cloud. If you are signed in, a scrambled copy is kept in your cloud too, so your vault opens on another phone with the same code.'],
     ['I forgot my vault code', 'We never get your code and can not reset it. The only way back in is to erase the vault and set a new code: open the vault and tap "Forgot your code?".'],
     ['How do I delete my account?', 'Cloud › Delete my account and backups shows the steps. Your photos on the phone stay.'],
   ];

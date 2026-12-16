@@ -69,16 +69,18 @@ async function call(path, init = {}, again = false) {
 }
 
 /** Fetches a picture and gives up only when nothing arrives for STALL_MS. -> { status, b: its Blob when it was found }. c = its stop button. */
-async function picture(path, c, init = {}) {
+async function picture(path, c, init = {}, max = 0) {   // max: more than this many bytes is not fetched (code 'big')
   let t = 0;
   const alive = () => { clearTimeout(t); t = setTimeout(() => c.abort(), STALL_MS); };
   try {
     alive();
     const r = await call(path, { ...init, signal: c.signal });
     if (!r.ok) return { status: r.status, b: null };
+    const stop = (n) => { if (max && n > max) { c.abort(); throw Object.assign(new Error('too big'), { code: 'big' }); } };
+    stop(Number(r.headers.get('Content-Length')) || 0);
     if (!r.body || !r.body.getReader) return { status: r.status, b: await r.blob() };
-    const rd = r.body.getReader(), parts = [];
-    for (;;) { const { done, value } = await rd.read(); if (done) break; alive(); parts.push(value); }
+    const rd = r.body.getReader(), parts = []; let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; alive(); stop(n += value.length); parts.push(value); }
     return { status: r.status, b: new Blob(parts, { type: r.headers.get('Content-Type') || '' }) };
   } finally { clearTimeout(t); }
 }
@@ -277,6 +279,13 @@ export async function cloudFullUrl(item, { signal } = {}) {
     kept.then(() => setTimeout(() => { if (viewing.get(sha) === kept) viewing.delete(sha); }, 10000));
   }
   return URL.createObjectURL(await p);
+}
+/** 0.34.0 The full photo / video as a Blob, for the vault: a photo kept only in the cloud can be locked too. Gives up when nothing arrives any more. */
+export async function cloudFile(sha, max = 0) {
+  const r = await picture('/v1/photos/' + sha, new AbortController(), {}, max);
+  if (r.status === 404) { lost(sha); throw Object.assign(new Error('This photo is no longer in the cloud'), { code: 'gone' }); }
+  if (!r.b) throw new Error(`The cloud answered ${r.status}`);
+  return r.b;
 }
 async function fullBlob(sha, signal) {
   const r = await call('/v1/photos/' + sha, { signal });

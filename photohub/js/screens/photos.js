@@ -13,7 +13,7 @@
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
 import { canRead, listMedia, thumbnailUrl, fullImageUrl, heart, myAlbums, hasFullFile, canShare, shareItems } from '../native/media-library.js';
-import { pending as vaultPending } from './vault.js';
+import { canVault, toVault, vaultRow } from './to-vault.js';   // 0.34.0 the one way into the Private Vault
 import { albumName, albumsWith, toggleInAlbum, createAlbum, renameAlbum, deleteAlbum, removeManyFromAlbum, addManyToAlbum, lastAddFull, NO_ROOM } from '../lib/mine.js';
 import { cloudFullUrl, cloudThumbUrl } from '../lib/cloud-images.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';   // 0.18.0 fast grids: what is on the screen loads first
@@ -736,9 +736,9 @@ export function openViewer(item, nav = null) {
     // 11/22: a picked photo (web version) can go into the Private Vault; picked videos play right here.
     // 11/22 album sync: an album photo kept only in the cloud (put in on another phone) is fetched from the cloud to show it.
     const cloud = !!it.cloud;
-    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) || canFixVideo(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}${hasFullFile(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}`}</div>
+    body.innerHTML = `<div class="top"><button class="icon-btn" id="vclose" aria-label="Close">${icons.close}</button><button class="icon-btn vdel" id="vdel" aria-label="Delete this photo">${icons.trash}</button><span style="flex:1"></span>${cloud ? `<button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}` : `<button class="pill-btn heart-btn ${it.favorite ? 'on' : ''}" id="heart" aria-label="Keep on phone">${icons.heart} <span>${it.favorite ? 'On your phone' : 'Keep on phone'}</span></button><button class="pill-btn" id="toalbum">${icons.image} ${nav && nav.from ? 'Move to album' : 'Add to album'}</button><button class="pill-btn" id="totags">${icons.tag} Tags</button>${canFix(it) || canFixVideo(it) ? `<button class="pill-btn fix-btn" id="tofix">${icons.wand} Fix</button>` : ''}${canShare(it) ? `<button class="pill-btn" id="toshare">${icons.share} Share</button>` : ''}`}${canVault(it) ? `<button class="pill-btn" id="tovault">${icons.lock} Put in Vault</button>` : ''}</div>
       <div class="stage">${cloud ? (isVideo ? videoHtml({ wait: 'Loading the video...' }) : '<div class="loading">Loading from the cloud...</div>') : isVideo ? (hasFullFile(it) ? videoHtml({ src: fullImageUrl(it), size: it.size }) : it.web ? `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">` : `<div class="empty"><div class="ico">${icons.video}</div><b>Video</b>Playing videos comes in a later step.</div>`) : `<img alt="" draggable="false" src="${esc(fullImageUrl(it))}">`}</div>
-      ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''} or put it in the vault.</div>` : ''}
+      ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''}${canVault(it) ? '' : ' or put it in the vault'}.</div>` : ''}
       ${sendRow(it, places)}
       <div class="info"><b>${esc(rough.dayOf(it))}</b>${rough.roughOf(it) ? '' : ` &middot; ${esc(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}`} <button class="linkish" id="aboutWhen">About when</button>${it.favorite ? ' &middot; Favorite' : ''}${nav ? `<span class="vpos">${at() + 1} of ${formatCount(list().length)}${nav.hasMore && nav.hasMore() ? '+' : ''}</span>` : ''}<br>
         ${esc(it.name || '')}<br>${esc([formatBytes(it.size), dims, it.bucketName, isVideo ? formatDuration(it.durationMs) : ''].filter(Boolean).join(' · '))}</div>
@@ -782,7 +782,7 @@ export function openViewer(item, nav = null) {
       });
     }
     const tv = body.querySelector('#tovault');
-    if (tv) tv.addEventListener('click', () => { vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; });
+    if (tv) tv.addEventListener('click', () => toVault([it], { before: close }));
     // 11/27 SEND TO ROW (Scott: "click pic ... you get choices where it needs to go like cloud or vault or different folder"; his Day Hub
     // list 11/25: "when you highlight a pic, pick a symbol that matches a folder on the home page"): the home folders' own symbols, one tap
     // each - tap again to take it back out (the photo itself never moves) - plus the Private Vault and More (your albums, New album).
@@ -805,7 +805,7 @@ export function openViewer(item, nav = null) {
         if (moved) leave(it, 450); else if (on) moveOn(it);   // 11/27 Scott: "when you send a pic to another folder it should auto advance to next pic"
         return;
       }
-      if (e.target.closest('[data-vault]')) { noteSend('vault'); vaultPending.items = [it]; vaultPending.skipped = 0; close(); location.hash = '#vault'; return; }
+      if (e.target.closest('[data-vault]')) { toVault([it], { before: close }); return; }
       const m = e.target.closest('[data-more]');
       if (m) {
         const r = m.getBoundingClientRect();
@@ -818,7 +818,7 @@ export function openViewer(item, nav = null) {
       }
     });
     const ta = body.querySelector('#toalbum');
-    if (ta) ta.addEventListener('click', () => !gone.has(keyOf(it)) && albumPicker(it, { from: nav && nav.from, leaveFrom: (to) => leaveFrom(it, to), closed: (left) => { repaintRow(); if (left) leave(it, 0); } }));
+    if (ta) ta.addEventListener('click', () => !gone.has(keyOf(it)) && albumPicker(it, { from: nav && nav.from, leaveFrom: (to) => leaveFrom(it, to), onVault: close, closed: (left) => { repaintRow(); if (left) leave(it, 0); } }));
     const repaintRow = () => { for (const b of body.querySelectorAll('.vsend [data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed(); };
     const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join('') + (!cloud && !isVideo && looks.available() ? `<button class="vlike" data-like>${icons.search} Photos like this one</button>` : ''); };
     body.querySelector('#vtags').addEventListener('click', (e) => { if (e.target.closest('[data-like]')) { close(); location.hash = `#alike?id=${encodeURIComponent(it.id)}`; } });
@@ -889,7 +889,7 @@ export function openViewer(item, nav = null) {
 }
 
 // 11/27 the viewer's Send to row: places with their symbols (home folders = Home's own; your albums = a picture), lit when the photo is
-// in it, the Private Vault (a photo picked full size; not one kept only in the cloud) and More. Lives under the photo, where a thumb reaches.
+// in it, the Private Vault (0.34.0 always, also for a photo kept only in the cloud) and More. Lives under the photo, where a thumb reaches.
 // 11/27 RANKED (Scott: "most used moves to far left least used goes to more button"): the 4 places you send to most, most used on the
 // left; everything else is under More (which lists every place, in the same order). A new phone: Family, Personal Info, Cool Stuff, Vault.
 const ROW_SLOTS = 4;
@@ -901,8 +901,7 @@ function sendPlaces() {
   ]);
 }
 function sendRow(it, places) {
-  const canVault = !it.cloud && hasFullFile(it);
-  const show = places.filter((p) => p.id !== 'vault' || canVault).slice(0, ROW_SLOTS);
+  const show = places.slice(0, ROW_SLOTS);
   return `<div class="vsend" role="group" aria-label="Send to">
     <span class="vs-h">Send to</span>
     ${show.map((p) => {
@@ -959,8 +958,9 @@ export function note(text) {
 // YOUR OWN ALBUMS (11/22): tick the albums this photo goes in; "New album" makes one and puts the photo in it.
 // 0.28.1 MOVE (Scott 12/15: "When you move a photo to another album, it should disappear from the album it came from"): opened from an album or
 // a folder, the first tick takes the photo out of that one - its own tick goes off right there. Tick it again and it is in both; take the new
-// tick off again and the photo is back where it was. opts: { from: {album} | {folder}, leaveFrom(to) -> true when it left, closed(left) }
-function albumPicker(item, { from = null, leaveFrom = () => false, closed = () => {} } = {}) {
+// tick off again and the photo is back where it was. 0.34.0 the Private Vault is here too (Scott 12/16: "vault is not on list").
+// opts: { from: {album} | {folder}, leaveFrom(to) -> true when it left, closed(left), onVault() just before the vault opens }
+function albumPicker(item, { from = null, leaveFrom = () => false, closed = () => {}, onVault = null } = {}) {
   const back = document.createElement('div');
   back.className = 'sheet-backdrop';
   const home = from && from.album && inAlbum(from.album, item) ? from.album : '', folder = !home && from && from.folder ? from.folder : null;
@@ -989,11 +989,12 @@ function albumPicker(item, { from = null, leaveFrom = () => false, closed = () =
     back.innerHTML = `<div class="sheet"><div class="grab"></div><h2>${home || folder ? 'Move to album' : 'Add to album'}</h2>
       ${home || folder ? `<p class="pick-note">It leaves ${home ? esc(albumName(home)) : `the folder "${esc(folder.p.split('/').pop())}"`} when you pick another album.${home ? ' To keep it in both, tick that one again.' : ''}</p>` : ''}
       <div class="album-pick">${mine.length ? mine.map((a) => `<button data-a="${esc(a.id)}" class="${inn.has(a.id) ? 'on' : ''}"><span class="box">${inn.has(a.id) ? icons.check : ''}</span><span class="nm">${esc(a.name)}</span><span class="ct">${a.total}</span></button>`).join('') : '<p class="note">No albums yet - make your first one.</p>'}</div>
-      <div class="actions"><button class="primary-btn" data-new>+ New album</button><button class="ghost-btn" data-done>Done</button></div></div>`;
+      <div class="actions"><button class="primary-btn" data-new>+ New album</button>${vaultRow([item], { cls: 'ghost-btn pick-vault', role: '' })}<button class="ghost-btn" data-done>Done</button></div></div>`;
   };
   draw();
   back.addEventListener('click', async (e) => {
     if (e.target === back || e.target.closest('[data-done]')) { end(); return; }
+    if (e.target.closest('[data-vault]')) { toVault([item], { before: () => { end(); if (onVault) onVault(); } }); return; }   // what was ticked here counts
     const a = e.target.closest('[data-a]');
     if (a) {
       const id = isHomeFolder(a.dataset.a) ? ensureAlbum(a.dataset.a) : a.dataset.a;

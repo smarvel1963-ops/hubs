@@ -96,7 +96,7 @@ export async function render(root, params, ctx) {
     if (b.id === 'newAlbum') { plainAlbum(); return; }
     if (b.id === 'albNew') {   // 0.20.0 the + offers both kinds of album
       openSheet({ icon: 'image', title: 'New album', body: 'Make one and put photos in it yourself - or type what should be in it, and Photo Hub finds them.',
-        actions: [{ label: 'New album', primary: true, onClick: plainAlbum }, { label: 'New album that fills itself', onClick: () => ctx.go('#fill') }, { label: 'Cancel' }] });
+        actions: [{ label: 'New album', primary: true, onClick: plainAlbum }, { label: 'New album that fills itself', onClick: () => ctx.go('#fill') }, { label: 'Private Vault', onClick: () => ctx.go('#vault') }, { label: 'Cancel' }] });
       return;
     }
     // 0.17.0 the view: On Phone / Cloud, sort, grid or list - redraws Your albums only
@@ -138,7 +138,8 @@ export async function render(root, params, ctx) {
     for (const g of l) if (g.cover) addCover(box.querySelector(`[data-card="g-${g.id}"]`), g.cover);
   }).catch(() => {});
 
-  // 0.17.0 Your albums, drawn for the picked view: New album first, then Family / Personal Info / Cool Stuff, then yours in the picked order
+  // 0.17.0 Your albums, drawn for the picked view: New album first, then (0.34.0, Scott 12/16: "vault is not on list") the Private Vault - it says
+  // nothing about what is in it -, then Family / Personal Info / Cool Stuff, then yours in the picked order
   const phoneNow = new Map();   // phone app: album id -> photos the phone itself says it still has (albumPhoneCounts)
   function renderMine() {
     const box = root.querySelector('#mine');
@@ -146,6 +147,7 @@ export async function render(root, params, ctx) {
     const list = sortAlbums(albumList().map((a) => (phoneNow.has(a.id) ? { ...a, phone: phoneNow.get(a.id) } : a)), view.sort, view.where, isHomeFolder);
     box.classList.toggle('one-a-row', view.list);
     box.innerHTML = `<button class="album-card new-album" id="newAlbum"><span class="ph">+</span><span class="meta"><b>New album</b><span>Make your own</span></span></button>
+      ${card({ key: 'vault', name: 'Private Vault', icon: 'lock', sub: 'Opens with your code', hash: '#vault' })}
       ${list.map((a) => mineCard(a, view.where, web)).join('')}`;
     root.querySelector('#albN').textContent = formatCount(list.length);
     for (const s of root.querySelectorAll('#where [data-where]')) { const on = s.dataset.where === view.where; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on ? 'true' : 'false'); }

@@ -1,8 +1,8 @@
 // sendto.js - C:\MarvelApps\photohub\www\js\screens\sendto.js
 // 11/26 MANY TO THE VAULT (Scott: "When you have a lot of bunch of pictures and you highlight them it doesn't give you drop downs to send
 // them all to a particular place like the vault"): the select bar's "Send to" opens this menu for every picked photo, and "Private Vault"
-// now takes all of them (it used to show for one photo only). Photos kept only in the cloud or only as a small copy can't go in; the
-// row says how many can, and the vault says how many were left out.
+// now takes all of them (it used to show for one photo only). 0.34.0 the row is always there (screens/to-vault.js), also for photos kept only in
+// the cloud; a small copy that is not backed up can't go in - the row says how many can, and the vault says how many were left out.
 // SEND TO (11/25, Scott: "when you hold your finger on a pic a small drop down pops up for where you can send that pick"). Hold a photo
 // anywhere (Photos, Gallery, Memories, Photo Inbox, Unsorted Photos) and a small menu opens right by your finger: Family, Personal Info, Cool Stuff (the home
 // folders), then every album you made, "+ New album", "Private Vault" and - where you can pick several - "Select more" (what holding a
@@ -11,9 +11,9 @@
 
 import { icons } from '../icons.js';
 import { esc, askText } from '../ui.js';
-import { myAlbums, hasFullFile } from '../native/media-library.js';
-import { HOME_FOLDERS, ensureAlbum, addManyToAlbum, albumName, createAlbum, isHomeFolder, albumsWith, lastAddFull, NO_ROOM, dropNew } from '../lib/mine.js';
-import { pending as vaultPending } from './vault.js';
+import { myAlbums } from '../native/media-library.js';
+import { HOME_FOLDERS, ensureAlbum, addNewToAlbum, albumName, createAlbum, isHomeFolder, albumsWith, lastAddFull, NO_ROOM, dropNew } from '../lib/mine.js';
+import { vaultRow, toVault } from './to-vault.js';   // 0.34.0 the Private Vault's line, the same in every place
 import { noteSend, rank } from '../lib/send-use.js';   // 11/27 places ranked by how often you send to them (Scott)
 import { shaOf } from '../lib/album-sync.js';
 import * as account from '../lib/account.js';
@@ -41,10 +41,12 @@ export function closeSendMenu() { document.querySelectorAll('.send-back').forEac
 
 /**
  * Opens the menu by the point (x, y).
- * opts: { onSelectMore() - adds "Select more"; done(albumId, sent) - after photos went into an album, or into a folder (albumId null, sent =
- *        { folder: {id, p}, items: the ones that went in, waiting: how many follow by themselves (0.29.0 lib/moves.js) } - 0.28.1, so a photo can
- *        leave where it came from); from - { album: id } or { folder: {id, p} }: where the ones that follow leave then; onVault() - just before going to
- *        the vault with them; title - header text; exclude - path of the folder they are in now, not offered }
+ * opts: { onSelectMore() - adds "Select more"; done(albumId, sent, put) - after photos went into an album (put = { now: the ones that were not in it
+ *        before, made: the album was made for this }), or into a folder (albumId null, sent = { folder: {id, p}, items: the ones that went in,
+ *        waiting: how many follow by themselves (0.29.0 lib/moves.js), later: the ones that follow } - 0.28.1, so a photo can leave where it came
+ *        from); from - { album: id } or { folder: {id, p} }: where the ones that follow leave then; onVault(items) - just before going to the vault
+ *        with them; onLocked(went) - later, the ones that are really locked in; title - header text; exclude - path of the folder they are in now, not offered; notAlbum - an album not offered; placesOnly -
+ *        only places to put them (albums, New album, Folder, Private Vault), no tools }
  */
 export function sendMenu(items, at, opts = {}) {
   items = (items || []).filter(Boolean);
@@ -52,24 +54,23 @@ export function sendMenu(items, at, opts = {}) {
   closeSendMenu();
   const one = items.length === 1 ? items[0] : null;
   const inn = one ? new Set(albumsWith(one)) : new Set();
-  const mine = myAlbums().filter((a) => !isHomeFolder(a.id));
-  const toVault = items.filter((it) => !it.cloud && hasFullFile(it));
-  const toLab = labPhone.available() ? items.filter((it) => !it.cloud && !it.web) : [];   // 0.29.0 looked at and, when damaged, repaired
+  const mine = myAlbums().filter((a) => !isHomeFolder(a.id)), tools = !opts.placesOnly;
+  const toLab = tools && labPhone.available() ? items.filter((it) => !it.cloud && !it.web) : [];   // 0.29.0 looked at and, when damaged, repaired
   const row = (id, icon, name, extra = '') => `<button class="sm-row" role="menuitem" data-a="${esc(id)}">${icons[icon] || icons.image}
       <span>${esc(name)}</span>${inn.has(id) ? `<i class="sm-in">${icons.check}</i>` : extra}</button>`;
   const back = document.createElement('div');
   back.className = 'send-back';
   back.innerHTML = `<div class="send-menu" role="menu" aria-label="Send to">
       <div class="sm-h">${esc(opts.title || (one ? 'Send to' : `Send ${items.length} to`))}</div>
-      ${rank([...HOME_FOLDERS.map((f) => ({ id: f.id, icon: f.icon, name: f.name })), ...mine.map((a) => ({ id: a.id, icon: 'image', name: a.name }))])
+      ${rank([...HOME_FOLDERS.map((f) => ({ id: f.id, icon: f.icon, name: f.name })), ...mine.map((a) => ({ id: a.id, icon: 'image', name: a.name }))].filter((p) => p.id !== opts.notAlbum))
         .map((p) => row(p.id, p.icon, p.name)).join('')}
       <div class="sm-sep"></div>
       <button class="sm-row" role="menuitem" data-new>${icons.plus}<span>New album</span></button>
       ${account.available() && account.current() ? `<button class="sm-row" role="menuitem" data-folder>${icons.folder}<span>Folder...</span></button>` : ''}
-      ${toVault.length ? `<button class="sm-row" role="menuitem" data-vault>${icons.lock}<span>Private Vault${toVault.length < items.length ? ` (${toVault.length} of ${items.length})` : ''}</span></button>` : ''}
-      ${items.length === 2 && !items.some((x) => x.type === 'video') ? `<button class="sm-row" role="menuitem" data-pair>${icons.copies}<span>Before &amp; after</span></button>` : ''}
+      ${vaultRow(items)}
+      ${tools && items.length === 2 && !items.some((x) => x.type === 'video') ? `<button class="sm-row" role="menuitem" data-pair>${icons.copies}<span>Before &amp; after</span></button>` : ''}
       ${toLab.length ? `<button class="sm-row" role="menuitem" data-lab>${icons.wand}<span>Restore Lab${toLab.length < items.length ? ` (${toLab.length} of ${items.length})` : ''}</span></button>` : ''}
-      <button class="sm-row" role="menuitem" data-when>${icons.clock}<span>About when...</span></button>
+      ${tools ? `<button class="sm-row" role="menuitem" data-when>${icons.clock}<span>About when...</span></button>` : ''}
       ${opts.onSelectMore ? `<button class="sm-row" role="menuitem" data-sel>${icons.check}<span>Select more</span></button>` : ''}
     </div>`;
   document.body.appendChild(back);
@@ -85,12 +86,12 @@ export function sendMenu(items, at, opts = {}) {
   document.addEventListener('keydown', onKey);
   const put = (id) => {
     if (isHomeFolder(id)) ensureAlbum(id);
-    const n = addManyToAlbum(id, items);
+    const now = addNewToAlbum(id, items), n = now.length;
     if (n) noteSend(id);
     done();
     if (lastAddFull()) { toast(NO_ROOM); return; }   // nothing was saved: the photos stay where they are
     toast(n ? (one ? `Sent to ${albumName(id)}` : `${n} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`);
-    if (opts.done) opts.done(id);
+    if (opts.done) opts.done(id, null, { now, made: false });
   };
   back.addEventListener('click', async (e) => {
     if (e.target === back) { done(); return; }
@@ -99,7 +100,7 @@ export function sendMenu(items, at, opts = {}) {
     if (e.target.closest('[data-new]')) {
       done();
       const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' });
-      if (n) { const id = createAlbum(n); const k = addManyToAlbum(id, items); if (lastAddFull()) { dropNew(id); toast(NO_ROOM); return; } if (k) noteSend(id); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id); }
+      if (n) { const id = createAlbum(n), now = addNewToAlbum(id, items), k = now.length; if (lastAddFull()) { dropNew(id); toast(NO_ROOM); return; } if (k) noteSend(id); toast(k ? (one ? `Sent to ${albumName(id)}` : `${k} sent to ${albumName(id)}`) : `Already in ${albumName(id)}`); if (opts.done) opts.done(id, null, { now, made: true }); }
       return;
     }
     if (e.target.closest('[data-lab]')) {
@@ -111,10 +112,7 @@ export function sendMenu(items, at, opts = {}) {
     }
     if (e.target.closest('[data-vault]')) {
       done();
-      noteSend('vault');
-      vaultPending.items = toVault; vaultPending.skipped = items.length - toVault.length;
-      if (opts.onVault) opts.onVault();
-      location.hash = '#vault';
+      toVault(items, { before: opts.onVault, locked: opts.onLocked });
       return;
     }
     if (e.target.closest('[data-folder]')) {   // 11/28 Folders - the same as the PC's D: drive (Scott: "phone and d drive")
@@ -133,7 +131,7 @@ export function sendMenu(items, at, opts = {}) {
         if (w) runner.moved();
         if (!n && !w) { toast('Nothing was moved: this phone has no room for more waiting moves'); return; }
         toast([folderWords(to.p.split('/').pop(), n, w, opts.from ? 'moved' : 'sent'), over ? `${over.toLocaleString()} more ${over === 1 ? 'stays where it is' : 'stay where they are'}: this phone has no room for more waiting moves` : '', cant].filter(Boolean).join('. '), w || cant || over ? 4800 : 2600);
-        if (opts.done) opts.done(null, { folder: to, items: n ? sent : [], waiting: w });
+        if (opts.done) opts.done(null, { folder: to, items: n ? sent : [], waiting: w, later: w ? [...(late.length ? sent : []), ...later].slice(0, w) : [] });
       } catch (er) { toast(er.message || String(er)); }
       return;
     }

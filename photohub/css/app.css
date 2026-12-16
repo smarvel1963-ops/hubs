@@ -391,6 +391,7 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .album-pick .box svg { width: 16px; height: 16px; }
 .album-pick .nm { flex: 1; font-weight: 700; }
 .album-pick .ct { color: var(--muted); font-size: 13px; }
+.sheet .pick-vault { border: 1px solid var(--line); color: var(--text) !important; font-weight: 700; }   /* 0.34.0 the Private Vault, next to New album */
 .text-in { width: 100%; margin-top: 12px; padding: 13px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel-solid); color: var(--text); font-size: 16px; }
 
 /* The big green "Update ready" bar, the same as every Hub app. 0.7.11, Scott: "doesnt look like it gets green bar for updates". 0.31.0 AT THE TOP, in
