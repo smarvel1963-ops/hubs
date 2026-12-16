@@ -27,6 +27,14 @@ export async function shareApp() {
 }
 async function copy(text) { try { await navigator.clipboard.writeText(text); return 'copied'; } catch (e) { return 'failed'; } }
 
+/** 0.33.0 "Send an app to someone" (lib/appsend.js, one file for all our apps) asks the browser for its share menu. Inside the phone app there
+ *  is none: the phone's own share menu, the same one as Share this app, answers instead. */
+export function giveShare() {
+  if (!shell() || typeof navigator.share === 'function') return;
+  const share = async ({ title = '', text = '', url = '' } = {}) => { await shell().shareText({ title: title || 'Photo Hub', text: [text, url].filter(Boolean).join('\n') }); };
+  try { Object.defineProperty(navigator, 'share', { value: share, configurable: true }); } catch (e) { /* the list copies the link instead */ }
+}
+
 /** Only the phone app has a Google Play page to rate. */
 export const canRate = () => !!shell();
 export async function rateApp() { const p = shell(); if (!p) return false; try { await p.openStore(); return true; } catch (e) { return false; } }

@@ -13,7 +13,8 @@
 //     no button. An open photo or video, the slideshow, Fix and every sheet lie over it; the Vault's code screen does not show it (app.css).
 //   - More -> "Check for updates" with the version number, like a Hub's Settings.
 //   - WHAT'S NEW: after an update (the web version, or the phone app after Google Play updates it) the notes for the new versions show
-//     once. A brand-new user sees none. Notes are Play-safe (no prices, no Pro).
+//     once. A brand-new user sees none. Notes are Play-safe (no prices, no Pro). 0.33.0: "once" counts when the person closes it. Before, the
+//     version was written down as seen before the sheet showed, and a page drawn a moment later took the sheet away (Scott's phone, 0.32.0).
 
 import { openSheet } from '../ui.js';
 import { rateApp as openPlay } from '../native/shell.js';   // Photo Hub's page in Google Play
@@ -22,6 +23,8 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.33.0': ['New: Send an app to someone, the last row of More. It is the list of all our apps. Pick one and send it by text, email or any way your phone shares, or send the whole list.',
+    'What\'s New (this note) stays up until you close it. If Photo Hub closes too soon, it comes back the next time.'],
   '0.32.0': ['Faster with a lot of photos. The pictures you are looking at come first now, also when you stop after a fast scroll.',
     'Phone app: All Photos and the Gallery show your newest photos right away when you open them. The rest comes in behind.',
     'Albums, Events, Memories, Unsorted Photos and Life Story open quicker in a big library, and the screen no longer stands still while Photo Hub goes through it.'],
@@ -240,9 +243,11 @@ function stuck() { const my = turn; setTimeout(() => { if (busy && my === turn &
 function kept() { try { return JSON.parse(localStorage.getItem(PLAY_KEY) || 'null'); } catch (e) { return null; } }
 function keep(v) { try { localStorage.setItem(PLAY_KEY, JSON.stringify({ ...kept(), ...v })); } catch (e) { /* asks again next time */ } }
 
-// nothing is going on that Google's screen would cut off: something open over the page, picking photos, typing, a backup, photos coming back
-const free = () => document.visibilityState === 'visible' && !work.words() && !work.busy() && !(document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable]'))
-  && !document.querySelector('.viewer, .slideshow, .fixer, .sheet-backdrop, .send-back, .tour, .vault, .selbar:not([hidden]), #mbPanel:not(.hidden)');
+// the person is only looking at a page: nothing open over it, not picking photos, not typing
+const clear = () => document.visibilityState === 'visible' && !(document.activeElement && document.activeElement.matches('input, textarea, select, [contenteditable]'))
+  && !document.querySelector('.viewer, .slideshow, .fixer, .sheet-backdrop, .send-back, .tour, .vault, .as-dlg, .selbar:not([hidden]), #mbPanel:not(.hidden)');
+// nothing is going on that Google's screen would cut off: the same, and no backup and no photos coming back
+const free = () => clear() && !work.words() && !work.busy();
 
 /** Asks Google Play. how: 'open' | 'back' | 'menu' (always). -> true when it answered. */
 async function askPlay(how) {
@@ -281,14 +286,25 @@ export async function checkFromMenu() {
     : isNative() ? `Google Play has nothing newer for this phone (you have ${VERSION})` : `You have the newest Photo Hub (${VERSION})`);
 }
 
+const unseen = () => { const s = localStorage.getItem(SEEN_KEY); return !s || newer(VERSION, s); };   // another tab of the web version may have shown it meanwhile
+const told = () => { try { if (unseen()) localStorage.setItem(SEEN_KEY, VERSION); } catch (e) { /* it shows again next time */ } };
 function whatsNew() {
   let seen = null;
-  try { seen = localStorage.getItem(SEEN_KEY); localStorage.setItem(SEEN_KEY, VERSION); } catch (e) { return; }
-  if (!seen || !newer(VERSION, seen)) return;   // a brand-new user, or nothing new
+  try { seen = localStorage.getItem(SEEN_KEY); } catch (e) { return; }
+  if (!seen) { told(); return; }            // a brand-new user: nothing is new
+  if (!newer(VERSION, seen)) return;
   const vers = Object.keys(NOTES).filter((v) => newer(v, seen) && !newer(v, VERSION)).sort((a, b) => (newer(a, b) ? -1 : 1));
   const list = vers.flatMap((v) => NOTES[v]);
-  if (!list.length) return;
-  setTimeout(() => openSheet({ icon: 'sparkles', title: `What's new in Photo Hub ${VERSION}`, list, actions: [{ label: 'Got it', primary: true }] }), 1200);
+  if (!list.length) { told(); return; }
+  // seen = closed by the person. The app closed before that, or with the sheet still open: it shows again the next time. A finger that was on its
+  // way to something else (the bar at the bottom lies where Got it comes up) is not "seen" either: it comes when the screen had a second of rest
+  const show = () => {
+    try { if (!unseen()) return; } catch (e) { return; }
+    if (!clear() || Date.now() - touched < 1000) { setTimeout(show, 1500); return; }
+    const up = Date.now();
+    openSheet({ icon: 'sparkles', title: `What's new in Photo Hub ${VERSION}`, list, actions: [{ label: 'Got it', primary: true }], stay: true, onClose: () => { if (Date.now() - up > 700) told(); } });
+  };
+  setTimeout(show, 1200);
 }
 
 export function start(version, o = {}) {

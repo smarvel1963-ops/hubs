@@ -338,6 +338,10 @@ body:has(.viewer) .toast { bottom: auto; top: calc(env(safe-area-inset-top, 0px)
 .sheet p { color: var(--muted); font-size: 14px; margin: 10px 0 0; }
 .sheet ul { text-align: left; color: var(--muted); font-size: 13.5px; padding-left: 20px; margin: 10px 0 0; }
 .sheet li { margin: 4px 0; }
+/* 0.33.0 What's New after many versions: the notes scroll, its name and Got it stay on the screen (the top was cut off before) */
+.sheet-backdrop[data-stay] .sheet { max-height: calc(100vh - 44px); max-height: calc(100dvh - 44px); display: flex; flex-direction: column; }
+.sheet-backdrop[data-stay] .sheet > * { flex: none; }
+.sheet-backdrop[data-stay] .sheet ul { flex: 0 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 @keyframes up { from { transform: translateY(40px); opacity: 0.4; } to { transform: none; opacity: 1; } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
 

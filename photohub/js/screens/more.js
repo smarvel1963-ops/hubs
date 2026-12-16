@@ -4,6 +4,9 @@
 // date since Cloud Backup (0.3.0); the privacy policy is linked here and from the Cloud page.
 // 0.17.0 (Scott 12/11 "Yes, build them", from his 11/25 design): Look - Bright (the default) or Night (dark with glowing blue edges),
 // kept on this phone (lib/look.js).
+// 0.33.0 the last row: Send an app to someone, the list of all our apps (Scott 12/16: "a list of all our apps to be able to send to someopne
+// else is requirement for all apps"). lib/appsend.js fills it, the same file as in every app. data-store: inside the Google Play app each app
+// goes out with its own page.
 
 import { icons } from '../icons.js';
 import { askForPhotoAccess, openSheet } from '../ui.js';
@@ -67,6 +70,7 @@ export async function render(root, params, ctx) {
       <span class="txt"><b>About this build</b><span>Photo Hub ${ctx.version}</span></span>${icons.chevron}</button>
     ${updates.canCheck() ? `<button class="row" id="updcheck"><span class="ico">${icons.sparkles}</span>
       <span class="txt"><b>${updates.updateReady() ? 'Update now' : 'Check for updates'}</b><span>Version ${ctx.version}${updates.updateReady() ? ` - ${updates.updateReady()} is ready` : ''}</span></span>${icons.chevron}</button>` : ''}
+    <div data-appsend="photohub"${isNative() ? ' data-store="1"' : ''}></div>
     <p class="note">Photo Hub by Marvel Corp. Your photos stay on your phone unless you turn on Cloud Backup or link your own PC.
       Photo Hub never deletes a photo on its own - only ones you choose to clean up, and Android asks you first.</p>
   </div>`;
@@ -86,7 +90,7 @@ export async function render(root, params, ctx) {
       ctx.rerender();
     } else if (b.id === 'updcheck') {   // 11/25 like a Hub's Settings: Check for updates / Update now
       if (updates.updateReady()) updates.update();
-      else { await updates.checkFromMenu(); if (root.isConnected && !document.querySelector('.sheet-backdrop, .viewer')) ctx.rerender(); }   // Google Play may take a while: not over another page
+      else { await updates.checkFromMenu(); if (root.isConnected && !document.querySelector('.sheet-backdrop, .viewer, .as-dlg')) ctx.rerender(); }   // Google Play may take a while: not over another page
     } else if (b.id === 'tour') tour.open();
     else if (b.id === 'feedback') feedback(ctx.version);
     else if (b.id === 'shareapp') {

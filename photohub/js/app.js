@@ -57,10 +57,10 @@ import * as viewed from './lib/viewed.js';
 import * as back from './lib/back.js';                 // 0.18.0 the phone's Back button
 import * as tour from './lib/tour.js';
 import * as bar from './lib/bar.js';                   // 0.28.0 the Marvel Bar
-import { sendFeedback } from './native/shell.js';
+import { sendFeedback, giveShare } from './native/shell.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
 
-export const APP_VERSION = '0.32.0';
+export const APP_VERSION = '0.33.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -177,7 +177,8 @@ async function render() {
   // A fresh element per screen, so listeners a screen adds go away with it (no double handlers after re-renders).
   const view = document.createElement('div');
   app.appendChild(view);
-  document.querySelectorAll('.viewer, .sheet-backdrop, .fixer').forEach((n) => n.remove());   // 0.16.0: Fix's screen too
+  document.querySelectorAll('.viewer, .sheet-backdrop:not([data-stay]), .fixer').forEach((n) => n.remove());   // 0.16.0: Fix's screen too; 0.33.0 What's New stays until it is closed
+  if (window.appSend) window.appSend.close();   // 0.33.0 the list of our apps belongs to More
   window.scrollTo(0, 0);
   const tab = route.tab;
   renderNav(tab);
@@ -215,6 +216,7 @@ async function start() {
   });
   window.addEventListener('hashchange', render);
   back.start((h) => ctx.go(h));
+  giveShare();   // 0.33.0
   bar.start(ctx, { add: addPhotos, feedback: () => sendFeedback(APP_VERSION) });
   // Coming back from Android settings (photo access may have changed): re-check and redraw.
   document.addEventListener('visibilitychange', async () => {

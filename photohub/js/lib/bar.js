@@ -74,6 +74,9 @@ function pages() {
   L.push({ id: 'look', svg: icons[night ? 'sun' : 'moon'] || icons.sparkles, t: night ? 'Bright look' : 'Night look', y: 'dark mode, light mode, theme, night mode, colors', sub: 'Changes right away', run: () => { look.set(night ? 'bright' : 'night'); ctx.rerender(); } });
   L.push({ id: 'tour', svg: icons.play, t: 'How Photo Hub works', y: 'tour, tutorial, learn, show me around', run: () => tour.open() });
   L.push({ id: 'share', svg: icons.share, t: 'Share this app', y: 'tell a friend, send the app, recommend', run: async () => { if ((await shell.shareApp()) === 'copied') toast('Link copied - paste it in a text or an email'); } });
+  if (window.appSend) L.push({ id: 'sendapp', svg: icons.share, t: 'Send an app to someone', y: 'all our apps, list of apps, other apps, more apps, tell a friend', run: () => {   // 0.33.0 the same list as the last row of More
+    const row = document.createElement('div'); row.dataset.appsend = 'photohub'; if (isNative()) row.dataset.store = '1'; window.appSend.open(row);
+  } });
   L.push({ id: 'feedback', svg: icons.mail, t: 'Send feedback', y: 'contact, something is wrong, report a problem, email you', run: () => feedback() });
   if (shell.canRate()) L.push({ id: 'rate', svg: icons.star, t: 'Rate this app', y: 'review, stars, google play', run: () => shell.rateApp() });
   if (updates.canCheck()) L.push({ id: 'update', svg: icons.sparkles, t: 'Check for updates', y: 'update, new version, version', run: () => updates.checkFromMenu() });

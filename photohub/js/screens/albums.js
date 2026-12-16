@@ -144,7 +144,7 @@ export async function render(root, params, ctx) {
     const box = root.querySelector('#mine');
     if (!box || !alive) return;
     const list = sortAlbums(albumList().map((a) => (phoneNow.has(a.id) ? { ...a, phone: phoneNow.get(a.id) } : a)), view.sort, view.where, isHomeFolder);
-    box.classList.toggle('as-list', view.list);
+    box.classList.toggle('one-a-row', view.list);
     box.innerHTML = `<button class="album-card new-album" id="newAlbum"><span class="ph">+</span><span class="meta"><b>New album</b><span>Make your own</span></span></button>
       ${list.map((a) => mineCard(a, view.where, web)).join('')}`;
     root.querySelector('#albN').textContent = formatCount(list.length);

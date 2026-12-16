@@ -408,20 +408,20 @@ html[data-look="night"] .tmap { --map-sea: #0c1430; --map-land: #1c2750; --map-b
 .album-card.wb2 .meta { padding-right: 60px; }      /* room for both */
 .album-card.away { opacity: 0.55; }
 /* Your albums as a list */
-.album-grid.as-list { grid-template-columns: 1fr; gap: 8px; }
-.album-grid.as-list .album-card { height: 66px; display: flex; align-items: center; background: #fff; color: var(--text); border: 1px solid var(--line); box-shadow: 0 3px 12px rgba(60, 70, 160, 0.08); }
-.album-grid.as-list .album-card > img, .album-grid.as-list .album-card .ph { position: relative; inset: auto; flex: none; width: 66px; height: 66px; }
-.album-grid.as-list .album-card .ph { background: linear-gradient(160deg, #6a7fd6, #8b6fe0); }
-.album-grid.as-list .album-card.new-album .ph { background: none; }
-.album-grid.as-list .album-card .ph svg { width: 30px; height: 30px; }
-.album-grid.as-list .album-card .meta { position: static; flex: 1; min-width: 0; padding: 0 12px; background: none; }
-.album-grid.as-list .album-card .meta b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.album-grid.as-list .album-card .meta span { color: var(--muted); }
-.album-grid.as-list .album-card.has-wb .meta, .album-grid.as-list .album-card.wb2 .meta { padding-right: 12px; }
-.album-grid.as-list .album-card .wb { position: static; margin-right: 12px; }
-.album-grid.as-list .album-card .wb i { background: #eef1ff; }
-.album-grid.as-list .album-card .wb i.wb-p { color: #16a34a; }
-.album-grid.as-list .album-card .wb i.wb-c { color: #2f7df5; }
+.album-grid.one-a-row { grid-template-columns: 1fr; gap: 8px; }   /* 0.33.0 was "as-list": the shared list of our apps (lib/appsend.js) has that name too */
+.album-grid.one-a-row .album-card { height: 66px; display: flex; align-items: center; background: #fff; color: var(--text); border: 1px solid var(--line); box-shadow: 0 3px 12px rgba(60, 70, 160, 0.08); }
+.album-grid.one-a-row .album-card > img, .album-grid.one-a-row .album-card .ph { position: relative; inset: auto; flex: none; width: 66px; height: 66px; }
+.album-grid.one-a-row .album-card .ph { background: linear-gradient(160deg, #6a7fd6, #8b6fe0); }
+.album-grid.one-a-row .album-card.new-album .ph { background: none; }
+.album-grid.one-a-row .album-card .ph svg { width: 30px; height: 30px; }
+.album-grid.one-a-row .album-card .meta { position: static; flex: 1; min-width: 0; padding: 0 12px; background: none; }
+.album-grid.one-a-row .album-card .meta b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.album-grid.one-a-row .album-card .meta span { color: var(--muted); }
+.album-grid.one-a-row .album-card.has-wb .meta, .album-grid.one-a-row .album-card.wb2 .meta { padding-right: 12px; }
+.album-grid.one-a-row .album-card .wb { position: static; margin-right: 12px; }
+.album-grid.one-a-row .album-card .wb i { background: #eef1ff; }
+.album-grid.one-a-row .album-card .wb i.wb-p { color: #16a34a; }
+.album-grid.one-a-row .album-card .wb i.wb-c { color: #2f7df5; }
 #where { margin-top: 16px; }   /* the switch over Your albums, clear of the Folders tile */
 /* a 360-wide phone: the Cloud Sync title stays on one line next to the refresh button */
 @media (max-width: 380px) {
@@ -470,3 +470,15 @@ html[data-look="night"] .tmap { --map-sea: #0c1430; --map-land: #1c2750; --map-b
 /* 0.18.0 the viewer: the small copy fills the screen while the full photo is on its way */
 .viewer .stage img.vsmall { width: 100%; height: 100%; }
 .viewer .vwait { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 7px 14px; border-radius: 999px; background: rgba(10, 20, 50, 0.82); color: #fff; font-size: 13px; text-align: center; max-width: 86%; pointer-events: none; }
+
+/* 0.33.0 SEND AN APP TO SOMEONE (lib/appsend.js, the same file in every app; its own look is in there). The row looks like the rows above it, and the
+   list follows Photo Hub's own Look - Bright or Night - not the phone's dark setting. */
+[data-appsend] .as-row { margin-top: 10px; padding: 12px; gap: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--panel); box-shadow: 0 4px 18px rgba(60, 70, 160, 0.08); }
+[data-appsend] .as-ic { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: #ecebff; }
+[data-appsend] .as-grow b { font-size: 15px; }
+[data-appsend] .as-grow small { color: var(--muted); opacity: 1; }
+html .as-dlg { background: #fff; color: #171a3a; color-scheme: light; }
+html .as-x, html .as-pic { background: #eceef7; color: #171a3a; }
+html .as-list li { border-color: #e3e6f1; }
+html .as-txt span { color: #4b5068; }
+html .as-all { background: #171a3a; color: #fff; }

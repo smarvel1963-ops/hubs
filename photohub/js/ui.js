@@ -15,8 +15,9 @@ export function el(html) {
   return t.content.firstElementChild;
 }
 
-/** Bottom sheet. actions: [{ label, primary, onClick }]. Returns close(). */
-export function openSheet({ icon = 'info', title, phase = '', body = '', list = [], actions = [{ label: 'OK', primary: true }] }) {
+/** Bottom sheet. actions: [{ label, primary, onClick }]. Returns close(). 0.33.0 stay: the page under it may be drawn again, the sheet stays
+ *  (app.js render takes every other sheet away). onClose: the person closed it (a button, a tap beside it, the phone's Back). */
+export function openSheet({ icon = 'info', title, phase = '', body = '', list = [], actions = [{ label: 'OK', primary: true }], stay = false, onClose = null }) {
   const back = el(`<div class="sheet-backdrop" role="dialog" aria-modal="true">
     <div class="sheet">
       <div class="grab"></div>
@@ -28,14 +29,15 @@ export function openSheet({ icon = 'info', title, phase = '', body = '', list = 
       <div class="actions"></div>
     </div>
   </div>`);
-  const close = () => back.remove();
+  if (stay) back.dataset.stay = '1';
+  const close = () => back.remove(), byHand = () => { close(); if (onClose) onClose(); };
   const box = back.querySelector('.actions');
   for (const a of actions) {
     const b = el(`<button class="${a.primary ? 'primary-btn' : 'ghost-btn'}">${esc(a.label)}</button>`);
-    b.addEventListener('click', async () => { close(); if (a.onClick) await a.onClick(); });
+    b.addEventListener('click', async () => { byHand(); if (a.onClick) await a.onClick(); });
     box.appendChild(b);
   }
-  back.addEventListener('click', (e) => { if (e.target === back) close(); });
+  back.addEventListener('click', (e) => { if (e.target === back) byHand(); });
   document.body.appendChild(back);
   return close;
 }
