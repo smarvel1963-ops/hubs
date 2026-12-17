@@ -8,6 +8,9 @@
 // A tapped phone notification opens the screen it names (native/alerts.js takeGo).
 // 0.17.0 NEW LOOK (Scott 12/11 "Yes, build them", from his 11/25 design): a big round + in the middle of the bottom bar opens Add photos
 // (the same ask as Home's "Pick more photos" / "See your photos here"); all five tabs stay. The Night look is picked on More (lib/look.js).
+// 0.35.0 (Scott 12/17: "Photo app need to be default when people attach photos to other apps"): when ANOTHER APP asks for a photo, Android
+// opens Photo Hub in its own window (PickActivity) and this file starts the small version: Photos, Albums and Cancel at the bottom, every
+// photo grid picks for that app (lib/attach.js). Nothing else runs in that window - no backup, no reading, no updates, no tour.
 
 import { icons } from './icons.js';
 import { getAccess, canRead, isNative } from './native/media-library.js';
@@ -59,8 +62,10 @@ import * as tour from './lib/tour.js';
 import * as bar from './lib/bar.js';                   // 0.28.0 the Marvel Bar
 import { sendFeedback, giveShare } from './native/shell.js';
 import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers Community)
+import * as attach from './lib/attach.js';             // 0.35.0 picking photos for another app
+import * as attachPhone from './native/attach.js';
 
-export const APP_VERSION = '0.34.0';
+export const APP_VERSION = '0.35.0';
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -124,15 +129,29 @@ export const ctx = {
   rerender: () => render(),
 };
 
+// 0.35.0 the only screens of the window another app opened: photo grids and Albums
+const ATTACH_ROUTES = new Set(['photos', 'videos', 'albums']);
+
 function parseHash() {
-  const raw = (location.hash || '#home').slice(1);
+  const raw = (location.hash || (attach.on() ? attach.home() : '#home')).slice(1);
   const [name, query] = raw.split('?');
   const params = Object.fromEntries(new URLSearchParams(query || ''));
+  if (attach.on() && !ATTACH_ROUTES.has(name)) {
+    const [h, q] = attach.home().slice(1).split('?');
+    return { name: h, params: Object.fromEntries(new URLSearchParams(q || '')) };
+  }
   return { name: ROUTES[name] ? name : 'home', params };
 }
 
 function renderNav(activeTab) {
   const nav = document.getElementById('nav');
+  if (attach.on()) {   // 0.35.0 picking for another app: Photos, Albums, Cancel
+    const h = location.hash.split('?')[0];
+    nav.innerHTML = `<button data-hash="${attach.home()}" class="${h !== '#albums' ? 'on' : ''}" aria-label="${attach.kind() === 'video' ? 'Videos' : 'Photos'}">${icons.image}<span>${attach.kind() === 'video' ? 'Videos' : 'Photos'}</span></button>`
+      + `<button data-hash="#albums" class="${h === '#albums' ? 'on' : ''}" aria-label="Albums">${icons.layers}<span>Albums</span></button>`
+      + `<button id="navCancel" aria-label="Cancel">${icons.close}<span>Cancel</span></button>`;
+    return;
+  }
   const tab = (t) => `<button data-hash="${t.hash}" class="${t.id === activeTab ? 'on' : ''}" aria-label="${t.label}">${icons[t.icon]}<span>${t.label}</span></button>`;
   // 0.17.0: the round + sits in the middle (after Gallery); it has no label under it, so the five tabs read the same as before
   nav.innerHTML = TABS.slice(0, 2).map(tab).join('') + `<button class="nav-add" id="navAdd" aria-label="Add photos">${icons.plus}</button>` + TABS.slice(2).map(tab).join('');
@@ -242,6 +261,41 @@ async function start() {
   cloudImages.ready().catch(() => {});   // 0.18.0 small copies kept on this phone belong to whoever is signed in - signed out: wiped
 }
 
-start();
-// 11/25 the Update ready bar, What's New and Check for updates - the same as every Hub app (lib/updates.js)
-updates.start(APP_VERSION, { words: going.words, busy: runner.busy });
+/** 0.35.0 Another app asked for a photo: the small window. Everything the normal window starts in the background stays off. */
+async function startAttach(req) {
+  runner.stayQuiet();   // (second review) nothing in this window carries out backups or waiting moves
+  attach.begin(req, (items) => attachPhone.give(items));
+  document.body.classList.add('attaching');
+  document.body.classList.toggle('attach-one', !attach.multiple());
+  look.apply();
+  const nav = document.getElementById('nav');
+  nav.addEventListener('click', (e) => {
+    if (e.target.closest('#navCancel')) { attachPhone.cancel(); return; }
+    const b = e.target.closest('button[data-hash]');
+    if (b) ctx.go(b.dataset.hash);
+  });
+  window.addEventListener('hashchange', render);
+  back.start((h) => ctx.go(h), { home: attach.home(), roots: ['#albums'], leave: () => attachPhone.cancel() });
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    const before = state.access.state;
+    if ((await ctx.refreshAccess()).state !== before) render();
+  });
+  await ctx.refreshAccess();
+  if (attach.kind() === 'none') {   // it wants something Photo Hub does not keep (a PDF, a song...)
+    renderNav('');
+    openSheet({ icon: 'image', title: 'Nothing to pick here', body: `${attach.app()} asked for a kind of file Photo Hub does not keep. Photo Hub has photos and videos.`,
+      actions: [{ label: 'Close', primary: true }], onClose: () => attachPhone.cancel() });   // Close, a tap beside it or Back: the window closes
+    return;
+  }
+  if (!ATTACH_ROUTES.has((location.hash || '#').slice(1).split('?')[0])) history.replaceState(null, '', attach.home());
+  render();
+}
+
+// 0.35.0 the normal window starts as before; the window another app opened (it has the Picker plugin) starts small
+attachPhone.ask().then((req) => {
+  if (req) { startAttach(req); return; }
+  start();
+  // 11/25 the Update ready bar, What's New and Check for updates - the same as every Hub app (lib/updates.js)
+  updates.start(APP_VERSION, { words: going.words, busy: runner.busy });
+});

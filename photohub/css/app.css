@@ -232,6 +232,13 @@ h1, h2, h3 { margin: 0; }
 .cell.sel::after, .tl-cell.sel::after { content: '\2713'; position: absolute; left: 5px; top: 4px; width: 24px; height: 24px; border-radius: 50%; background: #2f7df5;
   border: 2px solid #fff; color: #fff; font-size: 14px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px #000; z-index: 2; }
 .tl-cell { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+/* 0.35.0 picking for another app (lib/attach.js): only what picks shows - no Select, Share, Tag, Delete, slideshow, New album or round +.
+   An app that takes one photo: a tap sends it, so no circles and no Send button. */
+body.attaching #albNew, body.attaching .nav-add, body.attaching #show, body.attaching #dayName, body.attaching #selBtn, body.attaching #albumEdit,
+body.attaching #bdayEdit, body.attaching #selX, body.attaching #selAll, body.attaching #selOut, body.attaching #selNot, body.attaching #selUntag,
+body.attaching #selShare, body.attaching #selTag, body.attaching #selDel, body.attach-one #selSend { display: none !important; }
+body.attach-one .selecting .cell:not(.sel)::after, body.attach-one .selecting .tl-cell:not(.sel)::after { display: none; }
+body.attaching #navCancel { color: #c62828; }
 .tl-cell img { -webkit-user-drag: none; pointer-events: none; }
 /* 0.9.0 the picked photos, as the top row of the select bar: every one you picked (even scrolled away); tap one to take it out */
 .selbar .selstrip { order: -1; flex: 1 0 100%; display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 2px; scrollbar-width: none; }

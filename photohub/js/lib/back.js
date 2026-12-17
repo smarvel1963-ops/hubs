@@ -5,6 +5,8 @@
 //   2. picking photos: stops picking
 //   3. another screen: the one you came from; from Gallery / Albums / Cloud / More: Home
 //   4. Home: "Leave Photo Hub?" - Back again there means Stay
+// 0.35.0 the window another app opened to pick a photo (lib/attach.js): its first screen is the photos, Albums goes back there, and Back on
+// the photos closes the window with nothing picked (no question - the app that asked is right behind it). Picking stays on there.
 
 import { openSheet } from '../ui.js';
 import { hasBackground, busy } from '../backup/runner.js';
@@ -13,14 +15,14 @@ import * as going from './going.js';
 import * as tour from './tour.js';
 import { leaveFull } from './player.js';
 
-const ROOTS = ['#home', '#gallery', '#albums', '#storage', '#more'];
+let HOME = '#home', ROOTS = ['#home', '#gallery', '#albums', '#storage', '#more'], leave = null;   // 0.35.0 other ones while picking for another app
 let trail = ['#home'];   // the screens on the way here, Home first
 
-const here = () => location.hash || '#home';
+const here = () => location.hash || HOME;
 /** app.js calls this on every screen change. */
 export function moved() {
   const h = here();
-  if (h === '#home') trail = ['#home'];
+  if (h === HOME) trail = [HOME];
   else if (trail[trail.length - 2] === h) trail.pop();      // went back to the one before
   else if (trail[trail.length - 1] !== h) trail.push(h);
   if (trail.length > 60) trail.splice(1, 20);
@@ -43,13 +45,14 @@ export function press(go) {
   if (tour.isOpen()) { tour.back(); return true; }
   const top = [...document.body.children].reverse().find((n) => LAYERS.some(([s]) => n.matches(s)));   // opened last = on top
   if (top) { LAYERS.find(([s]) => top.matches(s))[1](top); return true; }
-  const picking = [...document.querySelectorAll('.selbar:not([hidden]) #selX, .selbar:not([hidden]) #fdone')][0];
+  const picking = leave ? null : [...document.querySelectorAll('.selbar:not([hidden]) #selX, .selbar:not([hidden]) #fdone')][0];   // 0.35.0 for another app picking never stops
   if (picking) { picking.click(); return true; }
   const h = here();
-  if (h !== '#home') {
-    go(ROOTS.includes(h) ? '#home' : trail[trail.length - 1] === h && trail.length > 1 ? trail[trail.length - 2] : '#home');
+  if (h !== HOME) {
+    go(ROOTS.includes(h) ? HOME : trail[trail.length - 1] === h && trail.length > 1 ? trail[trail.length - 2] : HOME);
     return true;
   }
+  if (leave) { leave(); return true; }   // 0.35.0 back to the app that asked, nothing picked
   openSheet({
     icon: 'home', title: 'Leave Photo Hub?',
     body: going.words() ? going.words() : !busy() ? 'Your photos stay just as they are.'
@@ -59,7 +62,9 @@ export function press(go) {
   return true;
 }
 
-export function start(go) {
+/** opt (0.35.0, the window another app opened): { home, roots, leave } */
+export function start(go, opt = null) {
+  if (opt && opt.home) { HOME = opt.home; ROOTS = [HOME, ...(opt.roots || [])]; leave = opt.leave || null; trail = [HOME]; }
   moved();
   window.addEventListener('hashchange', moved);
   globalThis.phBack = () => { try { return press(go); } catch (e) { return false; } };   // false: the phone does its usual (MainActivity)

@@ -182,10 +182,14 @@ function shaForKey(key, mod = 0) {
   return m ? kept(id, m) || null : null;
 }
 let kept = () => null, keptOk = false;
+/** 0.35.0 (second review 12/17) The window another app opened to pick photos reads only: no backups, and no waiting moves are carried out from
+ *  there (the normal Photo Hub window does those - two windows doing them at once could do one twice). app.js startAttach calls quiet(). */
+let quiet = false;
+export function stayQuiet() { quiet = true; }
 /** lib/backup-marks.js keeps the phone's list: fn(id, dateModified) -> the cloud name of that version, or null. */
 export function setKept(fn) { kept = fn; }
 /** ... and read it again: what it knows now can move now. */
-export function keptChanged() { keptOk = true; firstKept = null; if (moves.count().ready) nudge({ look: false }); }   // (no backup pass from here: the end of a pass brings this too)
+export function keptChanged() { keptOk = true; firstKept = null; if (moves.count().ready && !quiet) nudge({ look: false }); }   // (no backup pass from here: the end of a pass brings this too)
 function addSha(sha, id) { const l = shaToIds.get(sha) || []; if (!l.includes(String(id))) l.push(String(id)); shaToIds.set(sha, l); }
 function itemsForSha(sha) {
   if (!engine) return [];
@@ -233,6 +237,7 @@ async function newOnes() {
 }
 /** look: also start a backup when something moved still has to go up. moved: somebody moved something just now. */
 function nudge({ look = true, moved = false } = {}) {
+  if (quiet) return;   // 0.35.0 the pick window
   firstKept = null; nudgeLook = nudgeLook || look; nudgeMoved = nudgeMoved || moved;
   clearTimeout(nudgeT);
   nudgeT = setTimeout(async () => {

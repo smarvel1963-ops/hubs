@@ -6,6 +6,8 @@
 // 0.17.0 NEW LOOK (Scott 12/11 "Yes, build them", from his 11/25 design): an On Phone / Cloud switch over your albums, "Albums (N)" with
 // + (New album), sort (name / newest / most photos) and grid / list, and a small phone / cloud badge on each album (lib/album-view.js).
 // The switch, sort and grid are a VIEW kept on this phone - they never change an album, a photo or the cloud. Album covers stay.
+// 0.35.0 in the window another app opened to pick photos (lib/attach.js): your albums, All Photos / Favorites / Videos and the phone folders
+// only - no New album, no Private Vault, no Folders, no smart albums. Every one opens a grid that picks for that app.
 
 import { icons } from '../icons.js';
 import { esc, comingLater, askForPhotoAccess, openSheet } from '../ui.js';
@@ -17,6 +19,7 @@ import { loadView, saveView, sortAlbums, countFor, subFor, SORTS } from '../lib/
 import * as pets from '../native/pets.js';
 import * as faces from '../native/faces.js';   // 0.14.0 People (phone app)
 import * as groups from '../lib/groups.js';     // 0.20.0 groups that fill themselves (phone app)
+import * as attach from '../lib/attach.js';     // 0.35.0 picking for another app
 
 const WB_PHONE = `<i class="wb-p" title="On this phone">${icons.phone}</i>`, WB_CLOUD = `<i class="wb-c" title="In the cloud">${icons.cloud}</i>`;
 
@@ -52,11 +55,12 @@ export async function render(root, params, ctx) {
   const web = !!ctx.access.web;
   // 0.17.0 the view (kept on this phone): nothing picked yet on the web version -> start on Cloud, where its albums are
   const view = loadView(readable ? 'phone' : 'cloud');
+  const forApp = attach.on();   // 0.35.0
 
   root.innerHTML = `<div class="screen">
-    <div class="subbar"><h1>Albums</h1></div>
-    <div class="section-title">Folders</div>
-    <div class="album-grid">${card({ key: 'folders', name: 'Folders', icon: 'folder', sub: 'The same as your PC', hash: '#folders' })}</div>
+    <div class="subbar"><h1>${forApp ? esc(`Pick for ${attach.app()}`) : 'Albums'}</h1></div>
+    ${forApp ? '' : `<div class="section-title">Folders</div>
+    <div class="album-grid">${card({ key: 'folders', name: 'Folders', icon: 'folder', sub: 'The same as your PC', hash: '#folders' })}</div>`}
     ${readable ? '' : `<div class="empty"><div class="ico">${icons.image}</div><b>Your albums show up here</b>
       ${ctx.access.web ? 'Pick photos from your phone and Photo Hub sorts them into albums by month.' : ctx.access.state === 'unavailable' ? 'Open Photo Hub on your Android phone.' : 'Allow photo access to see your phone\'s albums.'}
       ${ctx.access.state === 'unavailable' ? '' : `<button class="primary-btn" id="ask">${ctx.access.web ? 'Pick photos' : 'Allow photo access'}</button>`}</div>`}
@@ -71,11 +75,11 @@ export async function render(root, params, ctx) {
     <div class="album-grid" id="top">
       ${card({ key: 'all', name: 'All Photos', icon: 'image', sub: '--', hash: '#photos?type=all&title=All%20Photos', wb: 'p' })}
       ${card({ key: 'fav', name: 'Favorites', icon: 'heart', sub: '--', hash: '#photos?type=all&fav=1&title=Favorites', wb: 'p' })}
-      ${card({ key: 'video', name: 'Videos', icon: 'play', sub: '--', hash: '#videos', wb: 'p' })}
+      ${attach.kind() === 'image' ? '' : card({ key: 'video', name: 'Videos', icon: 'play', sub: '--', hash: '#videos', wb: 'p' })}
     </div>
     <div class="section-title">${ctx.access.web ? 'By month' : 'Phone folders'}</div>
     <div class="album-grid" id="folders">${readable ? '<div class="loading">Reading albums...</div>' : '<div class="note">--</div>'}</div>
-    <div class="section-title">Smart albums</div>
+    ${forApp ? '' : `<div class="section-title">Smart albums</div>
     <div class="album-grid">${card({ key: 'places', name: 'Places', icon: 'pin', sub: 'By town', hash: '#places' })}
       ${card({ key: 'trips', name: 'Trips', icon: 'plane', sub: 'Away from home', hash: '#trips' })}
       ${card({ key: 'story', name: 'Life Story', icon: 'calHeart', sub: 'A chapter for every year', hash: '#story' })}
@@ -83,7 +87,7 @@ export async function render(root, params, ctx) {
       ${card({ key: 'events', name: 'Events', icon: 'cake', sub: 'Your big days', hash: '#events' })}
       ${faces.available() ? card({ key: 'people', name: 'People', icon: 'people', sub: 'Faces, on your phone', hash: '#people' }) : ''}
       ${pets.available() ? card({ key: 'pets', name: 'Pets', icon: 'paw', sub: 'Dogs, cats and more', hash: '#pets' }) : ''}</div>
-    <div id="groups"></div>
+    <div id="groups"></div>`}
   </div>`;
 
   const plainAlbum = async () => {
@@ -130,7 +134,7 @@ export async function render(root, params, ctx) {
   };
 
   // 0.20.0 groups that fill themselves, from what the phone read in your photos (lib/groups.js) - a view: nothing is copied or moved
-  if (groups.available()) groups.list().then((l) => {
+  if (!forApp && groups.available()) groups.list().then((l) => {
     const box = root.querySelector('#groups');
     if (!alive || !box || !l.length) return;
     box.innerHTML = `<div class="section-title">Groups that fill themselves</div><p class="note">From what Photo Hub sees in your photos. A photo can be in more than one, and it stays where it is.</p>
@@ -146,8 +150,8 @@ export async function render(root, params, ctx) {
     if (!box || !alive) return;
     const list = sortAlbums(albumList().map((a) => (phoneNow.has(a.id) ? { ...a, phone: phoneNow.get(a.id) } : a)), view.sort, view.where, isHomeFolder);
     box.classList.toggle('one-a-row', view.list);
-    box.innerHTML = `<button class="album-card new-album" id="newAlbum"><span class="ph">+</span><span class="meta"><b>New album</b><span>Make your own</span></span></button>
-      ${card({ key: 'vault', name: 'Private Vault', icon: 'lock', sub: 'Opens with your code', hash: '#vault' })}
+    box.innerHTML = `${forApp ? '' : `<button class="album-card new-album" id="newAlbum"><span class="ph">+</span><span class="meta"><b>New album</b><span>Make your own</span></span></button>
+      ${card({ key: 'vault', name: 'Private Vault', icon: 'lock', sub: 'Opens with your code', hash: '#vault' })}`}
       ${list.map((a) => mineCard(a, view.where, web)).join('')}`;
     root.querySelector('#albN').textContent = formatCount(list.length);
     for (const s of root.querySelectorAll('#where [data-where]')) { const on = s.dataset.where === view.where; s.classList.toggle('on', on); s.setAttribute('aria-pressed', on ? 'true' : 'false'); }

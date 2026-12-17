@@ -50,6 +50,7 @@ html[data-look="night"] .tl-more { background: rgba(77, 163, 255, 0.16); color: 
 /* the bottom bar */
 html[data-look="night"] .nav { background: rgba(9, 14, 30, 0.96); border-top: 1px solid rgba(96, 165, 255, 0.38); box-shadow: 0 -8px 26px rgba(30, 90, 200, 0.22); }
 html[data-look="night"] .nav button { color: #9fb0d8; }
+html[data-look="night"] body.attaching #navCancel { color: #ff9a9a; }   /* 0.35.0 Cancel in the window another app opened */
 html[data-look="night"] .nav button.on { background: rgba(77, 163, 255, 0.16); color: #7cc0ff; box-shadow: inset 0 0 0 1px rgba(96, 165, 255, 0.4); }
 html[data-look="night"] .nav .nav-add { background: var(--fill); color: #fff; box-shadow: 0 0 18px rgba(61, 139, 255, 0.65), 0 0 0 4px #0a1020; }
 

@@ -9,6 +9,9 @@
 // 0.19.0 ONE LIBRARY (Scott 12/12): All Photos, Videos and Favorites show the phone's photos and the ones only in your cloud together,
 //   each photo once (lib/library.js); month=YYYY-MM = one month of it. Only the part of the list near the screen is kept as pictures -
 //   the rest is an empty space of the same height - so 100,000 photos scroll like 1,000.
+// 0.35.0 PICKING FOR ANOTHER APP (lib/attach.js, Scott 12/17): in the window another app opened, every grid picks - one tap sends a photo to
+//   that app (or, when it takes several, tap them and then "Send to ..."). Only photos / only videos when that is all the app takes. No
+//   Select, Share, Tag, Delete, Send to or slideshow there, and a tap never opens the photo.
 
 import { icons } from '../icons.js';
 import { esc, askForPhotoAccess } from '../ui.js';
@@ -56,6 +59,7 @@ import * as dayNames from '../lib/day-names.js';
 import * as hearts from '../lib/hearts.js';   // 0.27.0 suggested favorites
 let heartsDone = false;   // 0.27.0 the suggested favorites were answered: not again until the app is opened again
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
+import * as attach from '../lib/attach.js';   // 0.35.0 picking for another app
 
 const PAGE = 120;
 const BLOCK = 48;           // cells in one block (12 rows of 4)
@@ -65,7 +69,8 @@ const KEEP_PX = 2500;       // a block this far from the screen is emptied (its 
 export async function render(root, params, ctx) {
   marks.refresh();   // 12/05 the backed-up mark (painted on every grid once known - lib/backup-marks.js)
   let alive = true;
-  const type = ['all', 'image', 'video'].includes(params.type) ? params.type : 'all';
+  const forApp = attach.on();   // 0.35.0 this window was opened by another app to pick photos
+  const type = attach.typeFor(['all', 'image', 'video'].includes(params.type) ? params.type : 'all');
   const bucketId = params.bucket || null;
   const fav = params.fav === '1';
   const albumId = params.album || null;   // one of your own albums (11/22)
@@ -97,9 +102,9 @@ export async function render(root, params, ctx) {
     </div>
     ${into ? `<input class="text-in" id="intoFind" type="text" enterkeyhint="search" autocomplete="off" placeholder="Narrow them - a place, a day, a thing" value="${esc(findText ? findText.split('\n').join(' ') : '')}">` : ''}
     ${dayIs ? '<div class="chips" id="years"></div>' : ''}${bucketId || albumId || placeKey || tagKey || tripId || dayIs || findText || month || chapter || group || into || pairing ? '' : `<div class="chips">
-      <button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>
-      <button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>
-      <button class="chip ${type === 'video' ? 'on' : ''}" data-go="#videos">Videos</button>
+      ${attach.kind() === 'all' ? `<button class="chip ${type === 'all' && !fav ? 'on' : ''}" data-go="#photos?type=all&title=All%20Photos">All</button>` : ''}
+      ${attach.kind() !== 'video' ? `<button class="chip ${type === 'image' && !fav ? 'on' : ''}" data-go="#photos?type=image&title=Photos">Photos</button>` : ''}
+      ${attach.kind() !== 'image' ? `<button class="chip ${type === 'video' && !fav ? 'on' : ''}" data-go="#videos">Videos</button>` : ''}
       ${access.favoritesSupported ? `<button class="chip ${fav ? 'on' : ''}" data-go="#photos?type=all&fav=1&title=Favorites">Favorites</button>` : ''}
     </div>`}
     <div id="banner"></div>
@@ -110,7 +115,7 @@ export async function render(root, params, ctx) {
     <div id="status"></div>
     <div class="selbar" id="selbar" hidden><div class="selstrip" id="selStrip" hidden></div><button class="icon-btn" id="selX" aria-label="Stop selecting">${icons.close}</button>
       <b id="selN">Tap photos to pick them</b><span style="flex:1"></span><button class="pill-btn" id="selAll">All</button>
-      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : group ? '<button class="pill-btn" id="selNot">Does not belong</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">${pairing ? 'Make the pair' : into ? 'Add' : 'Send to'}</button></div>
+      ${albumId ? '<button class="pill-btn" id="selOut">Take out</button>' : group ? '<button class="pill-btn" id="selNot">Does not belong</button>' : tagKey ? '<button class="pill-btn" id="selUntag">Remove tag</button>' : ''}<button class="pill-btn" id="selShare">Share</button><button class="pill-btn" id="selTag">Tag</button><button class="pill-btn" id="selDel">${icons.trash} Delete</button><button class="primary-btn" id="selSend">${forApp ? esc(`Send to ${attach.app()}`) : pairing ? 'Make the pair' : into ? 'Add' : 'Send to'}</button></div>
   </div>`;
 
   const list = root.querySelector('#list');
@@ -238,6 +243,7 @@ export async function render(root, params, ctx) {
       { label: 'Rename', primary: !fill.get(albumId), onClick: async () => { const n = await askText({ title: 'Rename album', value: title }); if (n) { renameAlbum(albumId, n); ctx.rerender(); } } },
       { label: 'Delete album', onClick: () => { fill.drop(albumId); deleteAlbum(albumId); ctx.go('#albums'); } }, { label: 'Cancel' }] }));
   root.querySelector('#back').addEventListener('click', () => (history.length > 1 ? history.back() : ctx.go('#home')));
+  if (forApp && location.hash === attach.home()) root.querySelector('#back').hidden = true;   // the first page of the pick window: Cancel is at the bottom
   root.addEventListener('click', (e) => {
     const chip = e.target.closest('[data-go]');
     if (chip) ctx.go(chip.dataset.go);
@@ -279,6 +285,7 @@ export async function render(root, params, ctx) {
 
   // ---------- timeline ----------
   const picked = new Set();       // ids picked with Select (0.6.0)
+  const held = new Map();         // 0.35.0 (second review) the pick window: each picked photo itself, so a redraw (Show) never drops one
   const byId = new Map();
   let order = [];                 // 0.19.0 every photo loaded so far, in screen order (the pictures of far ones are not on the page)
   const blocks = new Map();       // block element -> { items, off } (off = emptied, only its height is left)
@@ -379,7 +386,7 @@ export async function render(root, params, ctx) {
       if (hasMore) { pageObserver.unobserve(sentinel); pageObserver.observe(sentinel); }
       return;
     }
-    if (selecting || document.querySelector('.viewer, .sheet-backdrop, .send-back')) { setTimeout(takeOver, 400); return; }
+    if ((selecting && (!forApp || picked.size)) || document.querySelector('.viewer, .sheet-backdrop, .send-back')) { setTimeout(takeOver, 400); return; }   // 0.35.0 picking for an app with nothing picked yet: the list may change
     const at = window.scrollY > 20 ? [...list.querySelectorAll('.cell')].find((c) => c.getBoundingClientRect().bottom > 60) : null, id = at && at.dataset.id, top = at && at.getBoundingClientRect().top;
     const last = id ? now.findIndex((x) => x.id === order[order.length - 1].id) : -1;
     if (last >= order.length && now.findIndex((x) => String(x.id) === id) > 25 * PAGE) {   // thousands stand before it: the page stays and goes on behind its last photo, a line on top offers them
@@ -397,7 +404,7 @@ export async function render(root, params, ctx) {
     const el = root.querySelector('#libNew') || document.createElement('div');
     el.id = 'libNew'; el.className = 'banner';
     el.innerHTML = `<span style="flex:1">${more > 0 ? `${formatCount(more)} more ${more === 1 ? 'photo is' : 'photos are'} here from your cloud.` : 'Your photos changed.'}</span><button>Show</button>`;
-    el.querySelector('button').addEventListener('click', () => { el.remove(); setSelecting(false); if (pairing) setSelecting(true); window.scrollTo(0, 0); startOver(); });
+    el.querySelector('button').addEventListener('click', () => { el.remove(); if (!forApp) setSelecting(false); if (pairing) setSelecting(true); window.scrollTo(0, 0); startOver(); });   // the pick window keeps its picks
     root.querySelector('#banner').appendChild(el);
   }
   const tellCount = () => { root.querySelector('#count').textContent = `${formatCount(howMany)} ${howMany === 1 ? 'item' : 'items'}`; };
@@ -430,12 +437,13 @@ export async function render(root, params, ctx) {
       offset = r.offset + r.items.length;
       hasMore = r.hasMore;
       if (r.total !== null) { howMany = r.total; tellCount(); }   // null = only the first ones are here (0.32.0)
+      const items = forApp && attach.kind() !== 'all' ? r.items.filter((i) => i && (i.type === 'video' ? 'video' : 'image') === attach.kind()) : r.items;   // 0.35.0 a safety net: the lists already ask for that kind
       if (findText && offset === 0 && !r.items.length) {
         list.innerHTML = '';   // 0.19.0 the bar above says which part had no match
-      } else if (offset === 0 && !r.items.length) {
+      } else if ((offset === 0 && !r.items.length) || (forApp && !items.length && !order.length && !hasMore)) {
         list.innerHTML = `<div class="empty"><div class="ico">${icons.image}</div><b>Nothing here yet</b>${group ? 'Photo Hub has not found any yet.' : tagKey ? 'Open any photo and tap Tags to add this tag.' : albumId ? 'Hold any photo and send it here - or open it and tap "Add to album".' : fav ? (access.web ? 'Open a photo and tap the heart - it stays on your phone.' : 'Heart a photo in your phone\'s gallery and it shows up here.') : 'No photos or videos on this phone match.'}</div>`;
-      } else {
-        appendItems(r.items);
+      } else if (items.length || !forApp) {
+        appendItems(items);
         if (!into && !pairing && type !== 'video') root.querySelector('#show').hidden = order.filter((x) => x.type !== 'video').length < 2;
       }
       status.innerHTML = '';
@@ -463,27 +471,29 @@ export async function render(root, params, ctx) {
   let selecting = false, longFired = false, pressT = null, pressAt = null;
   const selbar = root.querySelector('#selbar');
   function paintSel() {
-    root.querySelector('#selN').textContent = picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
-    root.querySelector('#selSend').disabled = pairing ? picked.size !== 2 : !picked.size;
+    root.querySelector('#selN').textContent = forApp ? (picked.size ? `${formatCount(picked.size)} picked` : attach.multiple() ? `Pick ${attach.exactWords()} for ${attach.app()}` : `Tap one to send it to ${attach.app()}`)
+      : picked.size ? `${formatCount(picked.size)} selected` : 'Tap photos to pick them';
+    root.querySelector('#selSend').disabled = pairing ? picked.size !== 2 : !picked.size || (forApp && attach.isBusy());
     for (const id of ['#selNot', '#selOut', '#selTag', '#selUntag', '#selShare', '#selDel']) { const b = root.querySelector(id); if (b) b.disabled = !picked.size; }
     // 0.9.0 (Scott 11/28 "be able to see what pics you have highlighted"): every picked photo in a strip above the bar; tap one to take it out
-    paintStrip(root.querySelector('#selStrip'), selecting ? [...picked].map((id) => byId.get(id)) : [], (id) => {
-      picked.delete(id);
+    paintStrip(root.querySelector('#selStrip'), selecting ? [...picked].map((id) => byId.get(id) || held.get(id)) : [], (id) => {
+      picked.delete(id); held.delete(id);
       list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`)?.classList.remove('sel');
       paintSel();
     });
   }
   function setSelecting(on) {
-    selecting = on;
-    selbar.hidden = !on;
-    root.classList.toggle('selecting', on);
-    root.querySelector('#selBtn').textContent = on ? 'Done' : 'Select';
-    if (!on) { picked.clear(); list.querySelectorAll('.cell.sel').forEach((c) => c.classList.remove('sel')); }
+    selecting = on || forApp;   // 0.35.0 picking for another app never stops (a "stop" only lets go of the picked ones)
+    selbar.hidden = !selecting;   // (review 12/17) by what is true now, so the Send bar never goes in the pick window
+    root.classList.toggle('selecting', selecting);
+    root.querySelector('#selBtn').textContent = selecting ? 'Done' : 'Select';
+    if (!on) { picked.clear(); held.clear(); list.querySelectorAll('.cell.sel').forEach((c) => c.classList.remove('sel')); }
     paintSel();
   }
   function toggleCell(cell) {
     const id = cell.dataset.id;
-    if (picked.has(id)) picked.delete(id); else picked.add(id);
+    if (forApp && !picked.has(id) && !attach.fitsNow(byId.get(id))) { note(attach.words({ why: 'kind', n: 1 })); return; }   // 0.35.0
+    if (picked.has(id)) { picked.delete(id); held.delete(id); } else { picked.add(id); if (forApp && byId.get(id)) held.set(id, byId.get(id)); }
     if (pairing && picked.size > 2) { const [first] = picked; picked.delete(first); list.querySelector(`.cell[data-id="${CSS.escape(first)}"]`)?.classList.remove('sel'); }   // a third takes the first one's place
     cell.classList.toggle('sel', picked.has(id));
     paintSel();
@@ -493,6 +503,7 @@ export async function render(root, params, ctx) {
   function longPress(cell, x, y) {
     longFired = true;
     try { navigator.vibrate && navigator.vibrate(15); } catch (e) { /* no buzz */ }
+    if (forApp && !attach.multiple()) { toApp([byId.get(cell.dataset.id)]); return; }   // 0.35.0 holding is the same as a tap there
     if (selecting) { if (!picked.has(cell.dataset.id)) toggleCell(cell); return; }
     const one = byId.get(cell.dataset.id);
     sendMenu([one], { x, y }, {
@@ -522,6 +533,7 @@ export async function render(root, params, ctx) {
     const cell = e.target.closest('.cell');
     if (!cell) return;
     if (longFired) { longFired = false; return; }   // the finger that started the selection lifting off
+    if (forApp && !attach.multiple()) { toApp([byId.get(cell.dataset.id)]); return; }   // 0.35.0 one tap = that photo goes to the app
     if (selecting) { toggleCell(cell); return; }
     // 11/25 swipe: left / right pages through this screen's photos, loading more at the end
     openViewer(byId.get(cell.dataset.id), { items: () => order, hasMore: () => hasMore, more: () => loadMore(),
@@ -530,13 +542,25 @@ export async function render(root, params, ctx) {
   });
   root.querySelector('#selBtn').addEventListener('click', () => setSelecting(!selecting));
   if (pairing) { setSelecting(true); for (const id of ['#selShare', '#selTag', '#selDel', '#selAll', '#selBtn']) root.querySelector(id).hidden = true; }
+  // 0.35.0 picking for another app: the bar is up from the start; the photos go to the app, and this window closes (native/attach.js)
+  async function toApp(items) {
+    if (attach.isBusy()) return;
+    const cloud = items.filter((i) => i && i.cloud).length;
+    if (cloud) note(`Getting ${cloud === 1 ? 'it' : `${formatCount(cloud)} of them`} from your cloud...`);
+    const sb = root.querySelector('#selSend'); if (sb) sb.disabled = true;
+    const r = await attach.send(items);
+    if (!alive) return;
+    paintSel();
+    if (!r.ok && attach.words(r)) note(attach.words(r));
+  }
+  if (forApp) setSelecting(true);
   root.querySelector('#selX').addEventListener('click', () => { if (pairing) { history.back(); return; } if (into) { ctx.go(`#photos?type=all&album=${encodeURIComponent(into)}`); return; } setSelecting(false); });
   root.querySelector('#selAll').addEventListener('click', () => {
     for (const it of order) picked.add(String(it.id));   // every photo loaded so far (as before 0.19.0), also the ones far from the screen
     list.querySelectorAll('.cell').forEach((c) => c.classList.add('sel'));
     paintSel();
   });
-  const pickedItems = () => [...picked].map((id) => byId.get(id)).filter(Boolean);
+  const pickedItems = () => [...picked].map((id) => byId.get(id) || held.get(id)).filter(Boolean);   // held: the pick window's picks, also once redrawn
   // 11/29 (Scott: "anything that moves to another folder needs to leave current one"): from inside an album, sending photos to a
   // different album takes them out of this one - a move, not a copy. (A phone folder in the Gallery is the phone's own: a photo
   // there stays on the phone; only Photo Hub's albums and folders move.)
@@ -558,7 +582,7 @@ export async function render(root, params, ctx) {
   function dropCell(it) {
     if (!it) return;
     const id = String(it.id), had = order.length;
-    list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`)?.remove(); picked.delete(id);
+    list.querySelector(`.cell[data-id="${CSS.escape(id)}"]`)?.remove(); picked.delete(id); held.delete(id);
     order = order.filter((x) => x !== it && String(x.id) !== id);
     // 0.28.1 the album is one shorter: so is its count, and the next page starts one earlier (or a photo would be skipped). Not for "Phone only":
     // that photo is still in the album, as its cloud copy.
@@ -587,6 +611,7 @@ export async function render(root, params, ctx) {
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
   // It took the place of "Add to album" (its albums are all in this menu).
   root.querySelector('#selSend').addEventListener('click', (e) => {
+    if (forApp) { toApp(pickedItems()); return; }   // 0.35.0
     if (pairing) { const [a, b] = pickedItems(), p = a && b ? pairs.add(a, b) : null; if (p) { history.replaceState(null, '', `#pairs?id=${encodeURIComponent(p.id)}`); ctx.rerender(); } else note(pairs.why() === 'full' ? 'No room for another pair - take one apart first' : 'Pick two photos'); return; }
     if (into) {   // 0.20.0 into the album being filled; stay here, so more can be found and added
       const n = addManyToAlbum(into, pickedItems());
@@ -667,7 +692,7 @@ export async function render(root, params, ctx) {
       if (no) { heartsDone = true; if (on.size) ctx.rerender(); else { hearts.notThese(l); box.innerHTML = ''; } }   // Done = enough for now, only "Not these" is a no
     });
   }
-  if (fav && whole && type === 'all' && !month && !chapter && !heartsDone) suggestHearts();
+  if (fav && whole && type === 'all' && !month && !chapter && !heartsDone && !forApp) suggestHearts();   // (review 12/17) no hearts are given in the pick window
 
   // 0.29.0 photos of this album that go to a folder once they are backed up (lib/moves.js): said here, and gone from the page when they went
   function paintWaiting(went = true) {
@@ -690,7 +715,7 @@ export async function render(root, params, ctx) {
       const now = library.pick((await library.load().catch(() => ({ list: lib || [] }))).list, { type, fav, month, chapter });
       if (!alive || !lib) return;
       if (!behind && now.length === lib.length && now.every((x, i) => x.id === lib[i].id && x.date === lib[i].date && (x.rough || {}).label === (lib[i].rough || {}).label)) { root.querySelector('#libNew')?.remove(); return; }
-      if (window.scrollY < 200 && !selecting && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) { startOver(); return; }
+      if (window.scrollY < 200 && !(forApp ? picked.size : selecting) && !document.querySelector('.viewer, .sheet-backdrop, .send-back')) { startOver(); return; }
       offerNew(now.length - lib.length);
     }, 300);
   }) : null;

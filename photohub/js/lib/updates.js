@@ -23,6 +23,8 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.35.0': ['New: attach photos from Photo Hub. When another app asks for a photo and your phone lists Photo Hub, pick it: choose from All Photos or your albums. Only the photos you pick go to that app.',
+    'To have it every time, tap Photo Hub and then Always where your phone asks which app to use. Help has the steps for phones that open their own photo picker first.'],
   '0.34.0': ['The Organizer\'s "Do these belong?" has a third answer: Different album. Pick another album or make a new one for the photos you ticked. Photo Hub does not ask about them for the old one again.',
     'Photo Inbox and Unsorted Photos: when the suggested place is wrong, tap Different album right there.',
     'The Private Vault is now in every list where you pick an album, and on the Albums page. Photos that are only in your cloud can go in too.'],
