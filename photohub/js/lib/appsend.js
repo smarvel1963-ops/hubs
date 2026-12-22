@@ -39,6 +39,7 @@
     ["jobhub", "Job Hub", "💼", "Your next job, found - today's openings matched to you, a resume studio and your applications in one place.", HUB + "/jobhub/", WHOP + "/job-hub-marvel"],
     ["collectionhub", "Collection Hub", "🪙", "Take a picture, see what it is and what it's worth, and keep track of your whole collection.", HUB + "/collectionhub/", ""],
     ["seniorhub", "Senior Hub", "🧓", "Big buttons and big words, one thing at a time: your plans, your people, your bills, your mail read to you, and a scam check.", HUB + "/seniorhub/", ""],
+    ["granthub", "Grant Hub", "🌿", "Find federal grants for your small business, see which rules you meet, and keep every deadline, task and paper in one place.", HUB + "/granthub/", ""],
     ["hubuniverse", "Hub Universe", "🌌", "Every Hub app on your phone, in one place.", HUB + "/hubuniverse/", ""],
     ["marvelmagic", "Marvel Magic", "📺", "One guide for everything you watch - your streaming services, live TV, free channels and sports.", HUB + "/marvelmagic/", WHOP + "/marvel-magic"],
     ["photohub", "Photo Hub", "📷", "Your photos and videos, safe and sorted - backup, albums, places and a private vault.", HUB + "/hubs/photohub/", "", HUB + "/hubs/photohub/icons/icon-192.png"],
