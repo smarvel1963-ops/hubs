@@ -43,6 +43,7 @@ html[data-look="night"] .text-in { background: #0d1528; color: var(--text); bord
 html[data-look="night"] .selbar { background: #121a30; color: var(--text); border-color: var(--line); box-shadow: 0 0 22px rgba(30, 90, 200, 0.35); }
 html[data-look="night"] .selbar .icon-btn { color: var(--text); }
 html[data-look="night"] .selbar .pill-btn { background: rgba(77, 163, 255, 0.18); color: #cfe4ff; }
+html[data-look="night"] .sheet .fren-err { color: #ff8a80; }   /* 0.36.0 the Rename folders sheet: a name that is there already */
 html[data-look="night"] .toast { background: #e8eeff; color: #0b1222; }
 html[data-look="night"] .sugg { background: #17213d; }
 html[data-look="night"] .tl-more { background: rgba(77, 163, 255, 0.16); color: var(--accent); }

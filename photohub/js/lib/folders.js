@@ -10,13 +10,15 @@ import { cloudBase } from '../backup/cloud-target.js';
 import { cleanDoc, merge, tidy, same, members, cleanPath, newId, FOLDER_ID } from './folder-merge.js';
 import * as cloudList from './cloud-list.js';
 import * as rough from './rough.js';
+import { planMoves, cleanName } from './folder-plan.js';   // 0.36.0 rename and file many folders at once
 
-export { members, cleanPath };
+export { members, cleanPath, planMoves, cleanName };
 let cache = { at: 0, list: null };
 const listeners = new Set();
 /** fn() runs after any folder changes here (screens redraw). -> stop() */
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
-const changed = () => { cache = { at: 0, list: null }; for (const fn of listeners) { try { fn(); } catch (e) { /* a screen went away */ } } };
+let hold = 0, held = false;   // 0.36.0 while a batch of folders is saved, the screens redraw once at the end (not once a folder)
+const changed = () => { cache = { at: 0, list: null }; if (hold) { held = true; return; } for (const fn of listeners) { try { fn(); } catch (e) { /* a screen went away */ } } };
 
 async function call(method, path, body, headers = {}) {
   const tok = await account.token().catch(() => '');
@@ -67,12 +69,13 @@ async function sha1Hex(bytes) {
 const goneErr = (p) => Object.assign(new Error(`"${String(p || '').split('/').pop()}" was deleted on another device - pick another folder`), { code: 'GONE' });
 /** Puts a change into a folder (later change wins). -> the folder as now saved. late (0.29.0 lib/moves.js): a move made earlier that comes through only now -
  *  what was done after it, here or on another device, still wins, and it never brings a deleted folder back. */
-export async function save(id, change, { late = false } = {}) {
+export async function save(id, change, { late = false, lead = false } = {}) {
   const ch = cleanDoc(change);
   for (let i = 0; i < 6; i++) {
     const { doc: cur, ver } = await get(id);
     // 0.28.1 what you do now is the latest word, also when the PC's clock ran ahead of this phone's (or a photo moved out would stay)
     if (late && (!cur || cur.g > 0)) throw goneErr(ch.p);
+    if (lead && cur && cur.pt >= ch.pt) ch.pt = cur.pt + 1;   // 0.36.0 a folder moved just now: its new place is the latest word, also against the PC's fast clock
     if (cur && i === 0 && !late) for (const [sha, t] of Object.entries(ch.m)) { const c = cur.m[sha] || 0; if (c * t < 0 && Math.abs(c) >= Math.abs(t)) ch.m[sha] = Math.sign(t) * (Math.abs(c) + 1); }
     const doc = tidy(cur ? merge(cur, ch) : ch);
     if (cur && same(doc, tidy(cur))) return doc;
@@ -140,15 +143,132 @@ export async function remove(id, path, shas, { at = 0 } = {}) {
   if (Object.keys(m).length) try { await save(id, { p: path, m }, { late: !!at }); } catch (e) { if (!at || e.code !== 'GONE') throw e; }   // 0.29.0 a folder that is gone has nothing in it any more
 }
 
-/** Renames (or moves) a folder - and every folder inside it, so the tree stays the same on the PC. */
+/** Renames (or moves) a folder - and every folder inside it, so the tree stays the same on the PC. 0.36.0: the same checked batch as moveMany()
+ *  (a name that is there already is refused, not two folders turned into one). id is not needed any more (a folder that only holds folders has none). */
 export async function rename(id, oldPath, newPath) {
   const p = cleanPath(newPath);
   if (!p || p === oldPath) return oldPath;
-  const now = Date.now();
-  const inside = (await list(true)).filter((f) => f.id !== id && f.p.startsWith(oldPath + '/'));
-  await save(id, { p, pt: now });
-  for (const f of inside) await save(f.id, { p: p + f.p.slice(oldPath.length), pt: now });
+  const parts = p.split('/');
+  await moveMany([oldPath], { to: parts.slice(0, -1).join('/'), names: { [oldPath]: parts[parts.length - 1] } });
   return p;
+}
+
+// 0.36.0 MANY FOLDERS RENAMED / FILED AT ONCE (Scott 12/24: "rename folders ... and then file them where you want as well all is one batch just by
+// clicking"). lib/folder-plan.js works out every folder that changes; each one is then saved with the same time, parents first. The batch is kept
+// on this phone until every folder is saved, so no internet halfway, or the app closed halfway, never leaves a tree half moved on the PC: it is
+// finished by finishMoves() (the Folders screen, the internet coming back). What another device did to one of them after that time still wins,
+// and a folder deleted meanwhile is left deleted.
+const JOB_KEY = 'photohub.folderMoves.v1', JOB_DAYS = 14;
+const store = () => { try { return globalThis.localStorage || null; } catch (e) { return null; } };
+const uidNow = () => { try { const u = account.current(); return u ? u.uid : ''; } catch (e) { return ''; } };
+function readJob() {
+  try { const j = JSON.parse(store()?.getItem(JOB_KEY) || 'null'); return j && Array.isArray(j.saves) ? j : null; } catch (e) { return null; }
+}
+function keepJob(j) { try { if (j && j.saves.length) store()?.setItem(JOB_KEY, JSON.stringify(j)); else store()?.removeItem(JOB_KEY); } catch (e) { /* no storage: this visit only */ } }
+const STOP_KEY = 'photohub.folderMoves.stopped', STUCK_MS = 3600000;
+let running = null, hooked = false, busy = false, retryT = 0, retryMs = 30000;
+const jobListeners = new Set();
+/** fn() when the folders still waiting to move change (a screen's note). -> stop() */
+export function onMovesChange(fn) { jobListeners.add(fn); return () => jobListeners.delete(fn); }
+const jobChanged = () => { for (const fn of jobListeners) { try { fn(); } catch (e) { /* a screen went away */ } } };
+/** How many folders still wait to be saved in their new place on this phone (0 = none). */
+export function waitingMoves() { const j = readJob(); return j && j.uid === uidNow() ? j.saves.length : 0; }
+/** How many folders of a batch could NOT be moved (the cloud kept saying no for an hour): the screen says so until the next move. 0 = none. */
+export function stoppedMoves() {
+  try { const x = JSON.parse(store()?.getItem(STOP_KEY) || 'null'); return x && x.uid === uidNow() && Date.now() - x.at < 86400000 ? x.n : 0; } catch (e) { return 0; }
+}
+const setStopped = (n) => { try { if (n) store()?.setItem(STOP_KEY, JSON.stringify({ uid: uidNow(), n, at: Date.now() })); else store()?.removeItem(STOP_KEY); } catch (e) { /* fine */ } };
+// a batch that stopped halfway goes on by itself: the internet back, the app back on screen, and after a save the cloud said no to, again in a while
+function hook() {
+  if (hooked || typeof window === 'undefined' || !window.addEventListener) return;
+  hooked = true;
+  window.addEventListener('online', () => { finishMoves().catch(() => null); });
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && waitingMoves()) finishMoves().catch(() => null); });
+}
+function retryLater() {
+  if (retryT || typeof setTimeout === 'undefined') return;
+  retryT = setTimeout(() => { retryT = 0; finishMoves().catch(() => null); }, retryMs);
+  retryMs = Math.min(retryMs * 2, 600000);
+}
+
+async function runJob(j, fresh) {
+  hook();
+  hold++;
+  try {
+    // a batch finished later (no internet, the app closed): a place another device gave a folder of its own meanwhile stays that folder's - the one
+    // from this batch, and what is inside it, stay where they are (never two folders with one name)
+    const all = fresh ? null : await list(true);
+    // this folder stays where it is - so the folders inside it stay with it, and the screen says how many could not move
+    const keepHere = (s, k) => { const was = j.saves.length; j.saves = j.saves.filter((x) => x !== s && !x.p.toLowerCase().startsWith(k + '/')); setStopped(stoppedMoves() + was - j.saves.length); keepJob(j); };
+    while (j.saves.length) {
+      const s = j.saves[0], k = s.p.toLowerCase();
+      if (all) {   // the same rule as lib/folder-plan.js: that name, or folders under it, belong to another folder now
+        const mine = new Set(j.saves.map((x) => x.id));
+        if (all.some((f) => !mine.has(f.id) && (f.p.toLowerCase() === k || f.p.toLowerCase().startsWith(k + '/')))) { keepHere(s, k); continue; }
+      }
+      let doc = null;
+      try { doc = await save(s.id, { p: s.p, pt: j.at }, { late: true, lead: fresh }); }
+      catch (e) { if (e.code !== 'GONE') throw e; }   // deleted on another device: nothing to move
+      if (doc && doc.p.toLowerCase() !== k) { keepHere(s, k); continue; }   // another device moved it after this batch: that wins, and its folders stay in it
+      j.saves.shift(); j.bad = 0; retryMs = 30000;
+      keepJob(j);
+    }
+  } catch (e) {
+    if (!noNet(e)) {   // the cloud said no (not the internet): again in a while; after an hour of that it stops, and the screen says so
+      j.bad = j.bad || Date.now();
+      if (Date.now() - j.bad > STUCK_MS) { console.warn('Folders: stopped moving', j.saves.length, 'folders -', e && e.message); setStopped(stoppedMoves() + j.saves.length); j.saves = []; }
+      else retryLater();
+    } else if (typeof navigator === 'undefined' || navigator.onLine !== false) retryLater();   // the cloud could not be reached, though the phone is online: no "online" comes
+    throw e;
+  } finally {
+    keepJob(j);
+    hold--; if (!hold && held) { held = false; changed(); }
+    jobChanged();
+  }
+}
+
+/** Finishes a batch that stopped halfway (no internet, the app closed). -> folders saved now (0 = nothing waited or still no internet). */
+export function finishMoves() {
+  if (running) return running;
+  const j = readJob(), me = uidNow();
+  if (!j || !me) return Promise.resolve(0);   // not signed in (yet): it waits
+  if (j.uid !== me || Date.now() - (j.at || 0) > JOB_DAYS * 86400000) {   // another account's (never run here), or too old (said on the screen)
+    if (j.uid === me) setStopped(stoppedMoves() + j.saves.length);
+    keepJob(null); jobChanged(); return Promise.resolve(0);
+  }
+  const n = j.saves.length;
+  running = runJob(j, false).then(() => n, (e) => { if (!noNet(e)) console.warn('Folders: a move did not finish yet -', e && e.message); return 0; }).finally(() => { running = null; });
+  return running;
+}
+
+/** Renames and / or files many folders in one go. picks = their paths; to = null (they stay where they are), '' (the top) or a folder's path;
+ *  names = { path: 'new name' }. Throws with .code 'PLAN' (and .bad = the folder it is about) when it can't be done - then nothing changed;
+ *  with no internet halfway it throws with .later = true: the rest is kept and finishes by itself. -> { moves: [{ from, to }], n: folders saved } */
+export async function moveMany(picks, { to = null, names = {} } = {}) {
+  if (busy) throw new Error('Folders are being moved right now - try again in a moment');   // two batches worked out on the same list would undo each other
+  busy = true;
+  try {
+    if (running || readJob()) await finishMoves().catch(() => 0);   // an older batch first: this one is worked out on what the cloud says after it
+    if (waitingMoves()) throw new Error('Some folders from before are still moving - try again in a moment');   // never written over (they would stay half moved)
+    const pl = planMoves(await list(true), picks, { to, names });
+    if (pl.error) throw Object.assign(new Error(pl.error), { code: 'PLAN', bad: pl.bad });
+    setStopped(0);
+    if (!pl.saves.length) return { moves: pl.moves, n: 0 };
+    const j = { uid: uidNow(), at: Date.now(), saves: pl.saves.map(({ id, p }) => ({ id, p })) }, total = j.saves.length;
+    keepJob(j); jobChanged();
+    try { running = runJob(j, true); await running; }
+    catch (e) {
+      if (!noNet(e) && j.saves.length === total) {   // the cloud said no to the first one: nothing changed, say why (nothing left to try again)
+        keepJob(null); jobChanged();
+        if (retryT) { clearTimeout(retryT); retryT = 0; }
+        retryMs = 30000;
+        throw e;
+      }
+      throw Object.assign(new Error(noNet(e) ? 'No internet - the rest of the folders move by themselves when it is back'
+        : 'Some folders could not move yet - the rest move by themselves in a moment'), { later: true, moves: pl.moves });
+    } finally { running = null; }
+    return { moves: pl.moves, n: pl.saves.length };
+  } finally { busy = false; }
 }
 
 /** Deletes a folder and the folders inside it. Every photo stays in Photo Hub (and in the PC's dated folders). */

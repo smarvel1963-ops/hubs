@@ -483,6 +483,25 @@ body:has(.vault .keypad) .upd-bar { display: none; }   /* not on the Vault's cod
 .fpick .sm-row { display: flex; align-items: center; gap: 10px; width: 100%; padding: 11px 10px; border-radius: 10px; font-size: 15px; font-weight: 600; text-align: left; color: inherit; }
 .fpick .sm-row:active, .fpick .sm-row:hover { background: rgba(255, 255, 255, 0.08); }
 .fpick .sm-row svg { width: 20px; height: 20px; flex: none; }
+/* 0.36.0 picking FOLDERS (Scott 12/24 "rename folders ... file them where you want ... all is one batch"): the same circle, blue frame and check as a
+   picked photo; the Rename sheet lists every picked folder's name and where they all go */
+.folders .album-card { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }   /* a long press picks - no text menu */
+.fselecting { padding-bottom: 190px; }
+.fselecting .album-card[data-fp]::after { content: ''; position: absolute; left: 7px; top: 6px; width: 22px; height: 22px; border-radius: 50%;
+  border: 2px solid #fff; background: rgba(0, 0, 0, 0.28); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7); z-index: 2; }
+.album-card.sel { outline: 4px solid #2f7df5; outline-offset: -4px; }
+.fselecting .album-card.sel[data-fp]::after, .album-card.sel::after { content: '\2713'; position: absolute; left: 7px; top: 6px; width: 26px; height: 26px; border-radius: 50%; background: #2f7df5;
+  border: 2px solid #fff; color: #fff; font-size: 15px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px #000; z-index: 2; }
+.fren-sheet { max-height: 90vh; display: flex; flex-direction: column; }
+.fren-list { overflow-y: auto; max-height: 42vh; text-align: left; display: flex; flex-direction: column; gap: 10px; margin: 6px 0 4px; }
+.fren-row { display: block; }
+.fren-row span { font-size: 12.5px; color: var(--muted); }
+.fren-row .text-in { margin-top: 4px; padding: 11px 12px; }
+.fren-row .text-in.bad, .fren-row .text-in.bad:focus { border: 2px solid #d32f2f; outline: none; box-shadow: 0 0 0 3px rgba(211, 47, 47, 0.22); }
+.fren-place { display: flex; align-items: center; gap: 8px; margin: 8px 0 2px; text-align: left; font-size: 14px; }
+.fren-place span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sheet .fren-err { color: #c62828; font-size: 13.5px; font-weight: 600; margin: 8px 0 0; text-align: left; }
+.sheet .fren-err[hidden] { display: none; }
 /* 0.16.0 FIX (AI Projects f91198ed): the photo viewer's Fix screen - above the viewer (40), below sheets (50) and toasts (60) */
 .slideshow { position: fixed; inset: 0; z-index: 46; background: #000; color: #fff; overflow: hidden; outline: none; user-select: none; -webkit-user-select: none; }
 .slideshow .sl-stage { position: absolute; inset: 0; display: grid; place-items: center; }

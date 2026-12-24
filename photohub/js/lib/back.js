@@ -45,7 +45,7 @@ export function press(go) {
   if (tour.isOpen()) { tour.back(); return true; }
   const top = [...document.body.children].reverse().find((n) => LAYERS.some(([s]) => n.matches(s)));   // opened last = on top
   if (top) { LAYERS.find(([s]) => top.matches(s))[1](top); return true; }
-  const picking = leave ? null : [...document.querySelectorAll('.selbar:not([hidden]) #selX, .selbar:not([hidden]) #fdone')][0];   // 0.35.0 for another app picking never stops
+  const picking = leave ? null : [...document.querySelectorAll('.selbar:not([hidden]) #selX, .selbar:not([hidden]) #fdone, .selbar:not([hidden]) #ffdone')][0];   // 0.35.0 for another app picking never stops; 0.36.0 picked folders too
   if (picking) { picking.click(); return true; }
   const h = here();
   if (h !== HOME) {
