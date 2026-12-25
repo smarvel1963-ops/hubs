@@ -50,7 +50,7 @@ export async function render(root, params, ctx) {
     <button class="row" data-go="#plan"><span class="ico">${icons.database}</span>
       <span class="txt"><b>Storage &amp; Plan</b><span>${isNative() ? 'Space used in your cloud' : 'Space used in your cloud and monthly prices'}</span></span>${icons.chevron}</button>
     <div class="row look-row"><span class="ico">${icons.moon}</span>
-      <span class="txt"><b>Look</b><span>Bright is the default. Night is dark with glowing blue edges.</span></span></div>
+      <span class="txt"><b>Look</b><span>Midnight is the default: dark, with your photos up front. Bright is light and colorful.</span></span></div>
     <div class="seg look-seg" id="lookSeg" role="group" aria-label="Look">${look.LOOKS.map((l) => `<button data-look="${l.id}" class="${look.current() === l.id ? 'on' : ''}" aria-pressed="${look.current() === l.id}">${icons[l.icon]}<span>${l.label}</span></button>`).join('')}</div>
     <div class="section-title">Help and sharing</div>
     <button class="row" id="tour"><span class="ico">${icons.play}</span>

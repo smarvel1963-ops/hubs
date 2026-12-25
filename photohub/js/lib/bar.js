@@ -71,7 +71,7 @@ function pages() {
   L.push({ id: 'new', svg: icons.plus, t: 'New album', y: 'make an album, create album, start an album', run: async () => { const n = await askText({ title: 'New album', label: 'Give it a name - like "Grandkids", "Beach 2026" or "Recipes".', ok: 'Make album' }); if (n) make(n); } });
   L.push({ id: 'add', svg: icons.plus, t: 'Add photos', y: 'pick photos, more photos, upload, import', run: () => add() });
   const night = look.current() === 'night';
-  L.push({ id: 'look', svg: icons[night ? 'sun' : 'moon'] || icons.sparkles, t: night ? 'Bright look' : 'Night look', y: 'dark mode, light mode, theme, night mode, colors', sub: 'Changes right away', run: () => { look.set(night ? 'bright' : 'night'); ctx.rerender(); } });
+  L.push({ id: 'look', svg: icons[night ? 'sun' : 'moon'] || icons.sparkles, t: night ? 'Bright look' : 'Midnight look', y: 'dark mode, light mode, theme, night mode, night look, midnight, colors', sub: 'Changes right away', run: () => { look.set(night ? 'bright' : 'night'); ctx.rerender(); } });
   L.push({ id: 'tour', svg: icons.play, t: 'How Photo Hub works', y: 'tour, tutorial, learn, show me around', run: () => tour.open() });
   L.push({ id: 'share', svg: icons.share, t: 'Share this app', y: 'tell a friend, send the app, recommend', run: async () => { if ((await shell.shareApp()) === 'copied') toast('Link copied - paste it in a text or an email'); } });
   if (window.appSend) L.push({ id: 'sendapp', svg: icons.share, t: 'Send an app to someone', y: 'all our apps, list of apps, other apps, more apps, tell a friend', run: () => {   // 0.33.0 the same list as the last row of More

@@ -21,7 +21,7 @@ import * as library from '../lib/library.js';
 import { lazyThumbs } from '../lib/lazy-thumbs.js';
 import { esc, askForPhotoAccess } from '../ui.js';
 import { allTags, tagMany, parseTags } from '../lib/tags.js';
-import { canRead, thumbnailUrl, shareItems } from '../native/media-library.js';
+import { canRead, thumbnailUrl, bigThumbUrl, shareItems } from '../native/media-library.js';
 import { formatCount } from '../lib/timeline.js';
 import { openViewer, note, shareNote } from './photos.js';
 import { holdToSend, sendMenu } from './sendto.js';
@@ -206,7 +206,14 @@ export async function render(root, params, ctx) {
     return () => { alive = false; stopWait(); };
   }
 
-  const thumbs = lazyThumbs({ ask: thumbnailUrl, paint: (cell, url) => { const img = cell.querySelector('img'); if (img) { img.onload = () => img.classList.add('ready'); img.src = url; } } });
+  // 0.37.0 each group's first photo is 2 x 2: in the phone app it gets the phone's sharper 1,024 px picture once its small one is on (so only when
+  // it is near the screen, one per group), swapped in after it has loaded. The web version and cloud photos keep the small one.
+  const sharpen = (cell, img) => {
+    const it = cell.matches('.tl-pics > .tl-cell:first-child') ? itemOf(cell) : null;
+    if (!it || it.cloud || it.web) return;
+    bigThumbUrl(it).then((u) => { if (!u || !alive || !cell.isConnected) return; const im = new Image(); im.onload = () => { if (alive && cell.isConnected && itemOf(cell) === it) img.src = u; }; im.src = u; }).catch(() => {});
+  };
+  const thumbs = lazyThumbs({ ask: thumbnailUrl, paint: (cell, url) => { const img = cell.querySelector('img'); if (img) { img.onload = () => { img.classList.add('ready'); img.onload = null; sharpen(cell, img); }; img.src = url; } } });
   const readLib = async () => { all = ((lib0 && !readable ? await library.load().catch(() => lib0) : await library.load().catch(() => ({ list: [] })))).list; const n = root.querySelector('#gcount'); if (alive && n) n.textContent = `${formatCount(all.length)} items`; };
   const inMode = (it) => mode === 'all' || mode === 'dates' || mode === 'tags' || (mode === 'fav' ? library.isFav(it) || it.favorite : it.type === mode);
   let drawN = 0;   // 12/06 only the newest search paints (an older, slower answer is dropped)

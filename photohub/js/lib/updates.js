@@ -23,6 +23,9 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.37.0': ['A new look: Midnight Vault - dark and glowing, with your photos up front. Prefer the old bright look? More -> Look -> Bright.',
+    'Home says good morning, shows your newest photo big, your folders as round bubbles and On this day as a big photo card.',
+    'Gallery: each group starts with one big photo, then three across. Albums and Folders show big covers with the name and count under them.'],
   '0.36.0': ['Folders: pick many at once. Hold a folder, or tap Select folders, then tap the others.',
     'Rename shows every picked folder\'s name in one list. Change any of them, pick a place to put them all, and one Save does it. Move to folder files them without renaming.',
     'Inside a folder: Rename and Move folder. Every folder inside it goes along, and your PC follows.',

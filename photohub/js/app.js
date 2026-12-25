@@ -65,7 +65,7 @@ import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers C
 import * as attach from './lib/attach.js';             // 0.35.0 picking photos for another app
 import * as attachPhone from './native/attach.js';
 
-export const APP_VERSION = '0.36.0';   // 0.36.0 rename and file many folders at once (screens/folders.js)
+export const APP_VERSION = '0.37.0';   // 0.37.0 Midnight Vault, the new default look (css/night.css, screens/home.js)
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {

@@ -180,8 +180,9 @@ export async function render(root, params, ctx) {
   getLibrarySummary().then((s) => {
     if (!alive) return;
     const sub = (k, v) => { const n = root.querySelector(`[data-card="${k}"] [data-sub]`); if (n) n.textContent = v; };
-    sub('all', `${formatCount(s.photos.count + s.videos.count)} items`);
-    sub('video', `${formatCount(s.videos.count)} videos`);
+    const all = s.photos.count + s.videos.count;
+    sub('all', `${formatCount(all)} ${all === 1 ? 'item' : 'items'}`);
+    sub('video', `${formatCount(s.videos.count)} ${s.videos.count === 1 ? 'video' : 'videos'}`);
     sub('fav', s.favorites === null || s.favorites === undefined ? 'Needs Android 11+' : `${formatCount(s.favorites)} items`);
   }).catch(() => {});
   for (const [key, q] of [['all', { type: 'all' }], ['fav', { type: 'all', favoritesOnly: true }], ['video', { type: 'video' }]]) {

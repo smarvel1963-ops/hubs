@@ -10,10 +10,14 @@
 // Offline Ready) and Cloud Sync (the cloud's own count, In Sync / not yet, and a refresh button that checks again). Real numbers only:
 // the library summary and the backup engine's own status (lib/sync-state.js). The refresh runs the same check Photo Hub runs by itself
 // every few minutes - with Auto Backup off it backs nothing up.
+// 0.37.0 MIDNIGHT VAULT (Scott 12/25, his pick of three looks): a greeting (today's date + Good morning / afternoon / evening, and the first
+// name only when the signed-in Google account gives one), your newest photo as a big rounded card (the phone's sharper 1,024 px picture in
+// the app, the small one on the web) with the same words and real counts over it, the home folders as round bubbles, On this day as a big
+// photo card, and the tiles as a bento grid - the photo fills the tile, the Private Vault never shows one (a gold lock instead).
 
 import { icons, logoSvg } from '../icons.js';
 import { esc, askForPhotoAccess, openSheet } from '../ui.js';
-import { canRead, listMedia, getLibrarySummary, thumbnailUrl, myAlbums } from '../native/media-library.js';
+import { canRead, listMedia, getLibrarySummary, thumbnailUrl, bigThumbUrl, myAlbums } from '../native/media-library.js';
 import { HOME_FOLDERS, ensureAlbum } from '../lib/mine.js';
 import * as sorting from '../lib/sort.js';
 import * as labPhone from '../native/lab.js';   // 0.29.0 Restore Lab
@@ -35,6 +39,13 @@ import * as bar from '../lib/bar.js';
 const ME_MS = 10 * 60 * 1000, KICK_MS = 20 * 1000;
 const cloudCard = { settled: null, me: null, asking: false, lastKick: 0, painters: new Set() };   // painters: every open Home's card
 const UNAVAILABLE = 'Your photos show up in the Photo Hub app on your Android phone - or pick them on the web version.';
+// 0.37.0 the greeting: today's date, the time of day, and a first name only when the account really has one (never made up)
+const dayLine = (d) => d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+const firstName = (u) => { const n = u && typeof u.name === 'string' ? u.name.trim().split(/\s+/)[0] : ''; return n && !n.includes('@') ? n : ''; };
+function helloLine(d, u) {
+  const h = d.getHours(), part = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening', n = firstName(u);
+  return n ? `${part}, ${n}` : part;
+}
 
 const TILES = [
   { key: 'memories', cls: 't-sunset', icon: 'calHeart', label: 'Memories', go: '#memories' },
@@ -49,19 +60,24 @@ export async function render(root, params, ctx) {
   const access = ctx.access;
   const readable = canRead(access);
 
+  const now = new Date(), who = account.current ? account.current() : null;
   root.innerHTML = `<div class="screen home2">
     <header class="hero2">
-      <div class="hero2-bg" id="heroBg"></div>
       <div class="hero2-top">
         <button class="icon-btn" data-go="#more" aria-label="Menu">${icons.menu}</button>
         <div class="brand2">${logoSvg}<span>Photo Hub</span></div>
         <button class="icon-btn bell" id="bell" data-go="#alerts" aria-label="Notifications">${icons.bell}<i class="dot" hidden></i></button>
-        <button class="icon-btn" data-go="#storage" aria-label="Account and Cloud Backup">${icons.user}</button>
+        <button class="icon-btn me" data-go="#storage" aria-label="Account and Cloud Backup">${icons.user}</button>
       </div>
+      <div class="hello"><small id="helloDay">${esc(dayLine(now))}</small><h2 id="hello">${esc(helloLine(now, who))}</h2></div>
+    </header>
+
+    <div class="hero-card" id="heroCard">
+      <div class="hero2-bg" id="heroBg"></div>
       <div class="hero2-text"><b>Your Photos, Safe &amp; Organized</b>
         <span class="counts"><span data-count="all">--</span> · <span data-count="video">--</span> · <span data-count="fav">--</span></span></div>
       <div class="collage">${[0, 1, 2].map(() => `<div class="frame"><div class="pic">${icons.image}</div></div>`).join('')}</div>
-    </header>
+    </div>
 
     <div class="search2 askbox"><button id="askGo">${icons.search}<span>What would you like to do?</span></button><button id="askMic" aria-label="Say what you'd like to do">${icons.mic}</button></div>
 
@@ -86,9 +102,9 @@ export async function render(root, params, ctx) {
     <!-- 11/25 (Scott: "at that home page you need to add family, personal info and cool stuff so those have easy access"): the three home
          folders + the Photo Inbox (new photos until you sort them), one tap each -->
     <div class="hfolders">
-      ${HOME_FOLDERS.map((f, i) => `<button class="hfolder hf${i}" data-folder="${esc(f.id)}"><span class="hf-ico">${icons[f.icon]}</span>
+      ${HOME_FOLDERS.map((f, i) => `<button class="hfolder hf${i}" data-folder="${esc(f.id)}"><span class="hf-ring"><span class="hf-in"><span class="hf-ico">${icons[f.icon]}</span></span></span>
         <b>${esc(f.name)}</b><span class="hf-n" data-hfn="${esc(f.id)}"></span></button>`).join('')}
-      <button class="hfolder hf-sort" data-go="#inbox"><span class="hf-ico">${icons.inbox}</span><b>Photo Inbox</b><span class="hf-n" id="sortN"></span></button>
+      <button class="hfolder hf-sort" data-go="#inbox"><span class="hf-ring"><span class="hf-in"><span class="hf-ico">${icons.inbox}</span></span></span><b>Photo Inbox</b><span class="hf-n" id="sortN"></span></button>
     </div>
     <div id="inboxWarn"></div>
     ${readable ? `<button class="row org-row" data-go="#organize"><span class="ico">${icons.sparkles}</span>
@@ -98,6 +114,7 @@ export async function render(root, params, ctx) {
 
     <div id="memStrip"></div>
 
+    <h3 class="sec2">Your library</h3>
     <div class="tiles2">
       ${TILES.map((t) => `<button class="tile2 ${t.cls}" data-tile="${t.key}" data-go="${esc(t.go)}">
           <span class="t2-ico">${icons[t.icon]}</span><span class="t2-lbl">${esc(t.label)}</span>
@@ -184,7 +201,7 @@ export async function render(root, params, ctx) {
     if (!quiet && u && !runner.status().me) askMe(u, true);   // Auto Backup off / paused / waiting: still a fresh count
     clearTimeout(cap); stopSpin();
   }
-  const paintNow = () => paintCloud();
+  const paintNow = () => { paintCloud(); const h = root.querySelector('#hello'); if (alive && h) h.textContent = helloLine(new Date(), account.current ? account.current() : null); };
   cloudCard.painters.add(paintNow);
   paintCloud();
   const offStatus = runner.onStatus(paintCloud);
@@ -195,6 +212,16 @@ export async function render(root, params, ctx) {
 
   const bellDot = (memToday) => hasNew(memToday).then((n) => { const d = root.querySelector('#bell .dot'); if (alive && d) d.hidden = !n; }).catch(() => {});
   if (!readable) { bellDot(false); return stop; }
+  // 0.37.0 a big card gets the phone's sharper 1,024 px picture (phone app only - '' on the web or for a cloud photo), shown once it has loaded
+  const sharpen = (el, item) => {
+    if (!el || !item || item.web || item.cloud) return;
+    bigThumbUrl(item).then((u) => {
+      if (!u || !alive || !el.isConnected) return;
+      const im = new Image();
+      im.onload = () => { if (alive && el.isConnected) { el.dataset.big = '1'; el.style.backgroundImage = `url("${u}")`; } };
+      im.src = u;
+    }).catch(() => {});
+  };
   const setPic = async (sel, item, cls = '') => {
     if (!item) return;
     const url = await thumbnailUrl(item);
@@ -205,8 +232,9 @@ export async function render(root, params, ctx) {
   getLibrarySummary().then((s) => {
     if (!alive) return;
     const set = (k, v) => { const n = root.querySelector(`[data-count="${k}"]`); if (n) n.textContent = v; };
-    set('all', `${formatCount(s.photos.count + s.videos.count)} items`);
-    set('video', `${formatCount(s.videos.count)} videos`);
+    const all = s.photos.count + s.videos.count;
+    set('all', `${formatCount(all)} ${all === 1 ? 'item' : 'items'}`);
+    set('video', `${formatCount(s.videos.count)} ${s.videos.count === 1 ? 'video' : 'videos'}`);
     set('fav', s.favorites === null || s.favorites === undefined ? 'Favorites: Android 11+' : `${formatCount(s.favorites)} favorite${Number(s.favorites) === 1 ? '' : 's'}`);
   }).catch(() => {});
 
@@ -218,9 +246,10 @@ export async function render(root, params, ctx) {
   await soon(Promise.all(imgs.slice(0, 3).map(async (it, i) => {   // 0.32.0 the three at once, not one after the other
     const url = await thumbnailUrl(it);
     if (alive && url) frames[i].innerHTML = `<img alt="" src="${esc(url)}">`;
-    const bg = root.querySelector('#heroBg'); if (i === 0 && alive && url && bg) bg.style.backgroundImage = `url("${url}")`;
+    const bg = root.querySelector('#heroBg'); if (i === 0 && alive && url && bg && !bg.dataset.big) bg.style.backgroundImage = `url("${url}")`;
   })));
   if (!alive) return stop;
+  sharpen(root.querySelector('#heroBg'), imgs[0]);   // 0.37.0 the big card: the phone's 1,024 px picture once it is ready
   // 0.32.0 after the first pictures: these go through the whole library
   // 11/25 Photo Inbox: how many new photos wait, and the warning for the next ones that leave for Unsorted Photos (Scott: "should also have
   // warning if in box is going to empty to cloud on such and such date")
@@ -248,13 +277,16 @@ export async function render(root, params, ctx) {
   if (alive && mem.length) {
     const g = mem[0];
     const strip = root.querySelector('#memStrip');
-    strip.innerHTML = `<button class="mem-strip" data-go="#memories"><span class="mem-k">${icons.calHeart} On this day</span>
-      <b>${esc(g.label)}</b><span class="mem-pics"></span>${icons.chevron}</button>`;
-    const pics = strip.querySelector('.mem-pics');
-    for (const it of g.items.slice(0, 4)) {
-      const url = await thumbnailUrl(it);
-      if (alive && url) pics.insertAdjacentHTML('beforeend', `<img alt="" src="${esc(url)}">`);
-    }
+    // 0.37.0 a big photo card: the chip, the memory's own words, its real counts, and a round button
+    const nv = g.items.filter((it) => it.type === 'video').length, np = g.items.length - nv;
+    const counts = [np ? `${formatCount(np)} ${np === 1 ? 'photo' : 'photos'}` : '', nv ? `${formatCount(nv)} ${nv === 1 ? 'video' : 'videos'}` : ''].filter(Boolean).join(' · ');
+    strip.innerHTML = `<button class="mem-strip" data-go="#memories"><span class="mem-bg"></span><span class="mem-k">${icons.calHeart} On this day</span>
+      <span class="mem-t"><b>${esc(g.label)}</b><small>${esc(counts)}</small></span><span class="mem-go">${icons.chevron}</span></button>`;
+    const pic = g.items.find((it) => it.type !== 'video') || g.items[0];
+    const bg = strip.querySelector('.mem-bg');
+    const url = pic ? await thumbnailUrl(pic).catch(() => '') : '';
+    if (alive && url && bg && !bg.dataset.big) bg.style.backgroundImage = `url("${url}")`;
+    if (alive) sharpen(bg, pic);
   }
 
   return stop;
