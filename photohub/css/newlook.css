@@ -318,6 +318,8 @@ html[data-look="night"] .tmap { --map-sea: #0c1430; --map-land: #1c2750; --map-b
 .bday-row.two { grid-template-columns: 1fr 1.4fr; }
 .sheet p.warn { color: var(--warn); font-weight: 700; }
 .people-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px 10px; }
+.people-add { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin: 4px 0 16px; }   /* 0.36.0 Add a person */
+.people-add svg { width: 18px; height: 18px; flex: none; }
 .people-grid.small { grid-template-columns: repeat(4, 1fr); max-height: 52vh; overflow-y: auto; margin: 10px 0; }
 .person-card { display: flex; flex-direction: column; align-items: center; gap: 4px; background: none; border: 0; color: var(--text); padding: 4px 2px; cursor: pointer; text-align: center; }
 .person-card .face { width: 86px; height: 86px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--panel-solid); border: 2px solid var(--line); }

@@ -27,6 +27,13 @@ export function moved() {
   else if (trail[trail.length - 1] !== h) trail.push(h);
   if (trail.length > 60) trail.splice(1, 20);
 }
+/** 0.36.0 (review): the screen was swapped with history.replaceState (no hashchange) - this one takes the last one's place on the trail. */
+export function replaced() {
+  const h = here();
+  if (h === HOME) { trail = [HOME]; return; }
+  if (trail.length < 2) { trail.push(h); return; }   // Home stays first
+  if (trail[trail.length - 2] === h) trail.pop(); else trail[trail.length - 1] = h;
+}
 
 // what can be on top, and how each one closes (its own Close / a tap beside it, so it answers "nothing picked" as usual)
 const LAYERS = [

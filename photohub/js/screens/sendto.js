@@ -45,7 +45,8 @@ export function closeSendMenu() { document.querySelectorAll('.send-back').forEac
  *        before, made: the album was made for this }), or into a folder (albumId null, sent = { folder: {id, p}, items: the ones that went in,
  *        waiting: how many follow by themselves (0.29.0 lib/moves.js), later: the ones that follow } - 0.28.1, so a photo can leave where it came
  *        from); from - { album: id } or { folder: {id, p} }: where the ones that follow leave then; onVault(items) - just before going to the vault
- *        with them; onLocked(went) - later, the ones that are really locked in; title - header text; exclude - path of the folder they are in now, not offered; notAlbum - an album not offered; placesOnly -
+ *        with them (0.36.0: only the first time, to set its code), and when they are on their way while you stay here unless onVaultSent(items)
+ *        is given (an open photo moves on instead of closing); onLocked(went) - later, the ones that are really locked in; title - header text; exclude - path of the folder they are in now, not offered; notAlbum - an album not offered; placesOnly -
  *        only places to put them (albums, New album, Folder, Private Vault), no tools }
  */
 export function sendMenu(items, at, opts = {}) {
@@ -112,7 +113,7 @@ export function sendMenu(items, at, opts = {}) {
     }
     if (e.target.closest('[data-vault]')) {
       done();
-      toVault(items, { before: opts.onVault, locked: opts.onLocked });
+      toVault(items, { before: opts.onVault, sent: opts.onVaultSent || opts.onVault, locked: opts.onLocked, already: opts.vaultHas });   // 0.36.0 sent: they go in, you stay here
       return;
     }
     if (e.target.closest('[data-folder]')) {   // 11/28 Folders - the same as the PC's D: drive (Scott: "phone and d drive")
@@ -159,7 +160,9 @@ export function holdToSend(container, selector, itemOf, opts = {}) {
     try { navigator.vibrate && navigator.vibrate(15); } catch (e) { /* no buzz */ }
     // 0.9.0: a grid that picks several (Gallery) - while picking, holding picks (opts.onHold returns true); "Select more" knows the photo
     if (opts.onHold && opts.onHold(cell)) return;
-    sendMenu([itemOf(cell)], { x, y }, { ...opts, onSelectMore: opts.onSelectMore ? () => opts.onSelectMore(cell) : undefined });
+    sendMenu([itemOf(cell)], { x, y }, { ...opts, onSelectMore: opts.onSelectMore ? () => opts.onSelectMore(cell) : undefined,
+      // 0.36.0 review: the vault no longer takes you away, so a picked photo (web version) that is locked in leaves this page right here
+      onLocked: opts.onLocked || ((went) => { if (went.some((x) => x.web) && cell.isConnected) cell.remove(); }) });
   };
   container.addEventListener('pointerdown', (e) => {
     const cell = e.target.closest(selector);

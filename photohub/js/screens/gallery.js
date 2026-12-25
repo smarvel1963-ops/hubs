@@ -31,6 +31,7 @@ import { askDelete } from '../lib/delete.js';   // 11/29 Delete
 import * as pets from '../native/pets.js';
 import * as faces from '../native/faces.js';   // 0.14.0 People (phone app)
 import * as marks from '../lib/backup-marks.js';   // 12/05 Backup Center: the backed-up mark on each photo
+import { replaced } from '../lib/back.js';   // 0.36.0 (review 2) the search kept in the address: Back comes back to it
 
 const CARDS = [
   { key: 'places', label: 'Places', icon: 'pin', go: '#places', cls: 'g-ocean' },   // 0.7.0
@@ -118,7 +119,15 @@ export async function render(root, params, ctx) {
     root.querySelector('#selSend').addEventListener('click', (e) => {
       e.stopPropagation();
       const r = e.currentTarget.getBoundingClientRect();
-      sendMenu([...picked.values()], { x: r.left + r.width / 2, y: r.top - 6 }, { done: () => setSelecting(false), onVault: () => setSelecting(false) });
+      sendMenu([...picked.values()], { x: r.left + r.width / 2, y: r.top - 6 }, { done: () => setSelecting(false), onVault: () => setSelecting(false),
+        onLocked: (went) => {   // 0.36.0 you stay here: picked photos locked in leave the page (review 2: just those cells - a redraw dropped new picks)
+          if (!alive) return;
+          const ids = new Set(went.filter((x) => x.web).map((x) => String(x.id)));
+          if (!ids.size) return;
+          tl.querySelectorAll('.tl-cell').forEach((c) => { const it = itemOf(c); if (it && ids.has(String(it.id))) c.remove(); });
+          for (const id of ids) picked.delete(id);
+          paintSel();
+        } });
     });
     root.querySelector('#selShare').addEventListener('click', async (e) => { e.stopPropagation(); const items = [...picked.values()], r = await shareItems(items); if (r === 'shared') setSelecting(false); shareNote(r, items); });
     root.querySelector('#selTag').addEventListener('click', async (e) => {
@@ -219,7 +228,7 @@ export async function render(root, params, ctx) {
   setNew(); if (!early) setOld();
   if (pets.available()) pets.items('all').then((l) => setCard('pets', l[0])).catch(() => {});
   // 0.14.0 People's card: the face of the person in the most photos (only when People is on - never reads anything before)
-  if (faces.available()) faces.status().then((st) => (st.on ? faces.people() : [])).then((l) => (l[0] ? faces.faceUrl(l[0].cover) : '')).then((url) => {
+  if (faces.available()) faces.status().then((st) => (st.on ? faces.people() : [])).then((l) => { const c = l.find((x) => x.cover); return c ? faces.faceUrl(c.cover) : ''; }).then((url) => {
     const pic = root.querySelector('[data-card="people"] .gpic');
     if (alive && url && pic) pic.style.backgroundImage = `url("${url}")`;
   }).catch(() => {});
@@ -269,7 +278,7 @@ export async function render(root, params, ctx) {
   // Back from a result or "See all" comes back to this search (the address keeps it; nothing is added to the way back)
   function keepPlace(text) {
     const h = '#gallery' + (text ? `?${new URLSearchParams({ q: text, ...(off.length ? { off: off.join('\n') } : {}), ...(mode !== 'all' ? { f: mode } : {}) })}` : '');
-    if (location.hash !== h && location.hash.startsWith('#gallery')) history.replaceState(null, '', h);
+    if (location.hash !== h && location.hash.startsWith('#gallery')) { history.replaceState(null, '', h); replaced(); }
   }
 
   function drawTags() {

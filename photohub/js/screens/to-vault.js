@@ -7,13 +7,18 @@
 //   - what can't go in (a small copy that is not backed up) is told when you tap it, never hidden
 // The vault itself is as it was: it asks for the code or the fingerprint, and the photo you sent stays where it is until you delete it there.
 // tests/album-pickers.test.js fails when a screen offers "New album" without this.
+// 0.36.0 YOU STAY WHERE YOU ARE (Scott 12/24: "Photo app when you send to vault and you unlock it should just pan pictures not open vault
+// every time"): a vault that has its code is no longer opened. Locked, it asks for the code (or the fingerprint) over the photo; open, it
+// asks nothing. The photos are locked in while you keep going (an open photo moves on to the next one), and a short note says when they are
+// in. Cancel = nothing is sent. Only the first time - no code yet, or a new phone whose vault is in your cloud - still opens the vault.
 
 import { icons } from '../icons.js';
 import { hasFullFile } from '../native/media-library.js';
 import { shaOf } from '../lib/album-sync.js';
 import * as account from '../lib/account.js';
 import { noteSend } from '../lib/send-use.js';
-import { letIn } from './vault.js';
+import * as vs from '../lib/vault-store.js';
+import { letIn, askCode, lockInNow } from './vault.js';
 
 const inCloud = (it) => !!(shaOf(it) && account.available() && account.current());
 /** Can this one go in right now? */
@@ -25,26 +30,48 @@ export function vaultRow(items, { cls = 'sm-row', role = ' role="menuitem"' } = 
   return `<button class="${cls}"${role} data-vault>${icons.lock}<span>Private Vault${n && n < items.length ? ` (${n} of ${items.length})` : ''}</span></button>`;
 }
 
-function say(text) {
+function say(text, ms = 4200) {
   const t = document.createElement('div');
   t.className = 'toast';
   t.textContent = text;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 4200);
+  setTimeout(() => t.remove(), ms);
 }
 
-/** Takes these photos to the vault. before(going) = just before it opens (close a viewer, stop picking). locked(went) = later, when the code was
- *  given: the ones that are really locked in. -> the ones that are on their way; none = it said why. */
-export function toVault(items, { before = null, locked = null } = {}) {
+/** Takes these photos to the vault. sent(going) = they are on their way and you stay here (0.36.0: move on to the next photo, stop picking).
+ *  before(going) = only the first time, just before the vault opens to set its code (close a viewer, stop picking). locked(went) = later:
+ *  the ones that are really locked in. -> (a promise of) the ones that are on their way; none = it said why, or Cancel on the code. */
+const onWay = new Set();   // 0.36.0 review: photos between the tap and the vault - a second quick tap does not send them again
+export async function toVault(items, { before = null, sent = null, locked = null, already = null } = {}) {
   const all = (items || []).filter(Boolean), going = all.filter(canVault), one = all.length === 1;
   if (!going.length) {
     say(all.some((it) => it.cloud) ? `Sign in on the Cloud page first: ${one ? 'this one is' : 'these are'} kept only in your cloud`
       : `Only a small copy is here. Pick ${one ? 'it' : 'them'} again first, then ${one ? 'it' : 'they'} can go in the vault`);
     return going;
   }
+  const not = all.filter((it) => !canVault(it)), left = { out: not.filter((it) => it.cloud), small: not.filter((it) => !it.cloud) };
+  const fresh = already ? going.filter((it) => { try { return !already(it); } catch (e) { return true; } }) : going;   // review 2: locked in already (an open photo knows)
+  if (!fresh.length) { say('Already in your vault', 2600); return []; }
+  const mine = fresh.filter((it) => !onWay.has(String(it.id)));
+  if (!mine.length) { say(going.length === 1 ? 'Already on its way into your vault' : 'Already on their way into your vault', 2600); return []; }
+  const keys = mine.map((it) => String(it.id));
+  for (const k of keys) onWay.add(k);   // before the first wait, so a tap that comes meanwhile sees them
+  const free = (ids = keys) => { for (const k of ids) onWay.delete(String(k)); };
+  let has = vs.isOpen();
+  if (!has) try { has = await vs.hasCode(); } catch (e) { has = false; }
+  if (has) {   // 0.36.0 the code (only if locked), then they go in and you stay
+    if (!(await askCode(mine.length))) { free(); return []; }   // Cancel: nothing is sent
+    noteSend('vault');
+    letIn(mine, { ...left,
+      locked: (went) => { free(went.map((x) => x.id)); say(went.length === 1 && one ? 'Locked in your vault' : `${went.length} locked in your vault`, 2600); if (locked) locked(went); },
+      missed: (ids) => free(ids) });   // not in (no internet, too big...): the vault's "Not everything went in" says why, and it can be sent again
+    lockInNow().catch(() => { /* what did not go in is told by the vault */ });
+    if (sent) try { sent(mine); } catch (e) { /* the screen's own step: never in the way of the vault */ }
+    return mine;
+  }
+  free();   // the first time: the vault opens to set its code (or to bring it from your cloud), and they go in there
   noteSend('vault');
-  const not = all.filter((it) => !canVault(it));
-  letIn(going, { out: not.filter((it) => it.cloud), small: not.filter((it) => !it.cloud), locked });
+  letIn(going, { ...left, locked });
   if (before) before(going);
   location.hash = '#vault';
   return going;

@@ -4,10 +4,14 @@
 // faces in the photos (mostly while the phone charges) and puts photos of the same person together: a card per person (their face, the name you
 // give, how many photos) opening the person's page (#person?id=). "Turn off People" erases every face record and name on the phone.
 // Face data never leaves the phone (FacesWorker). Phone app only; the web version says so.
+// 0.36.0 ADD A PERSON (Scott 12/24: "Do we have on photo hub people page need to be able to add people"): a button at the top. Type the name,
+// then tap their face if the phone found them without a name (they get the name and keep filling by themselves), or "Pick their photos"
+// - a person added by hand (lib/own-people.js): no face is read, just the photos you pick; on this phone only, erased with Turn off People.
 
 import { icons } from '../icons.js';
-import { esc, askForPhotoAccess, openSheet } from '../ui.js';
-import { canRead } from '../native/media-library.js';
+import { esc, askForPhotoAccess, openSheet, askText, el } from '../ui.js';
+import { canRead, thumbnailUrl, getItems } from '../native/media-library.js';
+import * as own from '../lib/own-people.js';   // 0.36.0 people added by hand
 import * as faces from '../native/faces.js';
 import * as cloudRead from '../lib/cloud-read.js';
 import { formatCount } from '../lib/timeline.js';
@@ -71,6 +75,7 @@ export async function render(root, params, ctx) {
       <p class="note">Right now it only looks at the photos on this phone. The words you agreed to have changed, so please read them once.</p>
       <button class="primary-btn" id="readNew">Read and decide</button> <button class="ghost-btn" id="noCloud">Not now</button></section>` : ''}
     <div class="note" id="pline"></div>
+    <button class="primary-btn people-add" id="addBtn">${icons.plus}Add a person</button>
     <div class="people-grid" id="pgrid"></div>
     <div class="chips" style="margin-top:14px">
       <button class="chip ${all ? 'on' : ''}" id="allBtn">Also people in 1-2 photos</button>
@@ -88,6 +93,12 @@ export async function render(root, params, ctx) {
     if (no) no.addEventListener('click', () => { try { localStorage.setItem(LATER, String(faces.CONSENT_VERSION)); } catch (e) { /* asked again next time */ } body.querySelector('#askCloud').remove(); again.hidden = false; });
   }
   const line = body.querySelector('#pline'), grid = body.querySelector('#pgrid');
+  const covers = new Map();   // 0.36.0 review: a person added by hand's card picture, asked for once (not on every redraw)
+  const ownCover = (p) => {
+    const k = `${p.id}:${p.photos}`;
+    if (!covers.has(k)) covers.set(k, own.cover(p.id, (ids) => getItems(ids).catch(() => [])).then((it) => (it ? thumbnailUrl(it) : '')).catch(() => ''));
+    return covers.get(k);
+  };
   faces.start();
   let shown = '';
   async function draw() {
@@ -101,7 +112,7 @@ export async function render(root, params, ctx) {
       : s.total && s.read < s.total ? `Looking... ${formatCount(s.read)} of ${formatCount(s.total)} photos checked - this keeps going while your phone charges.`
       : c && !c.off && c.read < c.total ? `This phone's photos are done. ${formatCount(c.read)} of ${formatCount(c.total)} cloud photos read so far - this goes on while your phone ${cloudRead.whenWords()}.`
       : '';
-    const list = (await faces.people({ all }).catch(() => [])).filter((p) => (showHidden ? p.hidden : !p.hidden));
+    const list = (await faces.people({ all }).catch(() => own.list())).filter((p) => (showHidden ? p.hidden : !p.hidden));   // 0.36.0 with the people added by hand
     if (!alive) return;
     root.querySelector('#pcount').textContent = list.length ? `${formatCount(list.length)} ${list.length === 1 ? 'person' : 'people'}` : '';
     const sig = list.map((p) => `${p.id}:${p.name}:${p.photos}:${p.cover}`).join('|');
@@ -113,10 +124,10 @@ export async function render(root, params, ctx) {
         ${showHidden ? '' : 'A person shows up here once they are in a few of your photos.'}</div>`;
       return;
     }
-    grid.innerHTML = list.map((p) => `<button class="person-card" data-person="${esc(p.id)}"><span class="face">${icons.people}</span>
+    grid.innerHTML = list.map((p) => `<button class="person-card${p.own ? ' own' : ''}" data-person="${esc(p.id)}"><span class="face">${icons.people}</span>
       <b>${p.name ? esc(p.name) : '<i>Add a name</i>'}</b><span>${formatCount(p.photos)} ${p.photos === 1 ? 'photo' : 'photos'}</span></button>`).join('');
     for (const p of list) {
-      faces.faceUrl(p.cover).then((url) => {
+      (p.own ? ownCover(p) : faces.faceUrl(p.cover)).then((url) => {   // added by hand: the last photo added
         const c = grid.querySelector(`[data-person="${p.id}"] .face`);
         if (alive && url && c) c.innerHTML = `<img alt="" src="${esc(url)}">`;
       }).catch(() => {});
@@ -126,12 +137,13 @@ export async function render(root, params, ctx) {
     const b = e.target.closest('[data-person]');
     if (b) ctx.go(`#person?id=${encodeURIComponent(b.dataset.person)}`);
   });
+  body.querySelector('#addBtn').addEventListener('click', () => addPerson());
   body.querySelector('#allBtn').addEventListener('click', () => ctx.go(`#people?all=${all ? '0' : '1'}&hidden=${showHidden ? '1' : '0'}`));
   body.querySelector('#hidBtn').addEventListener('click', () => ctx.go(`#people?all=${all ? '1' : '0'}&hidden=${showHidden ? '0' : '1'}`));
   body.querySelector('#offBtn').addEventListener('click', () => {
     openSheet({
       icon: 'people', title: 'Turn off People?',
-      body: `This erases every face record, face picture and name from this phone right now. Your photos stay just as they are${special.birthdays().length ? ', and so do the birthdays you typed in (on Events)' : ''}. You can turn People on again later - it starts over.`,
+      body: `This erases every face record, face picture and name from this phone right now, and the people you added yourself. Your photos stay just as they are${special.birthdays().length ? ', and so do the birthdays you typed in (on Events)' : ''}. You can turn People on again later - it starts over.`,
       actions: [
         { label: 'Turn off and erase', primary: true, onClick: async () => { clearInterval(timer); body.innerHTML = '<div class="loading">Erasing...</div>'; special.unlink(); setMe(''); await faces.disable().catch(() => null); if (alive) ctx.rerender(); } },
         { label: 'Keep People on' },
@@ -141,6 +153,50 @@ export async function render(root, params, ctx) {
   await draw();
   timer = setInterval(() => { if (document.visibilityState === 'visible') draw(); }, 5000);
   return stop;
+
+  // ---------------------------------------------------------------- 0.36.0 add a person
+  async function addPerson() {
+    const name = await askText({ title: 'Add a person', label: 'Their name. It shows on People, and the Gallery search finds their photos by it. It stays on this phone.', ok: 'Next', maxLength: 60 });
+    if (!name || !alive) return;
+    const every = await faces.people({ all: true }).catch(() => own.list());
+    if (!alive) return;
+    const same = every.find((p) => p.name && p.name.toLowerCase() === name.toLowerCase());
+    if (!same) { whoIs(name, every); return; }
+    openSheet({
+      icon: 'people', title: `${same.name} is already on People`,
+      body: 'Open them to see their photos (and add more), or add another person with the same name.',
+      actions: [{ label: `Open ${same.name}`, primary: true, onClick: () => ctx.go(`#person?id=${encodeURIComponent(same.id)}`) },
+        { label: 'Add another', onClick: () => whoIs(name, every) }, { label: 'Cancel' }],
+    });
+  }
+  /** Is it someone the phone found without a name? Tapping them gives them the name; else their photos are picked by hand. */
+  function whoIs(name, every) {
+    const found = every.filter((p) => !p.own && !p.name && !p.hidden);
+    if (!found.length) { byHand(name); return; }
+    const sheet = el(`<div class="sheet-backdrop" role="dialog" aria-modal="true"><div class="sheet"><div class="grab"></div>
+      <h2>Is one of these ${esc(name)}?</h2><p>Tap their face if Photo Hub found them already - then new photos of them come by themselves. If not, pick their photos.</p>
+      <div class="people-grid small">${found.map((p) => `<button class="person-card" data-person="${esc(p.id)}"><span class="face">${icons.people}</span>
+        <b><i>No name</i></b><span>${formatCount(p.photos)} ${p.photos === 1 ? 'photo' : 'photos'}</span></button>`).join('')}</div>
+      <div class="actions"><button class="primary-btn" data-hand>Pick their photos</button><button class="ghost-btn" data-no>Cancel</button></div></div></div>`);
+    const close = () => sheet.remove();
+    sheet.querySelector('[data-no]').addEventListener('click', close);
+    sheet.querySelector('[data-hand]').addEventListener('click', () => { close(); byHand(name); });
+    sheet.addEventListener('click', async (e) => {
+      if (e.target === sheet) { close(); return; }
+      const b = e.target.closest('[data-person]');
+      if (!b) return;
+      close();
+      try { await faces.rename(b.dataset.person, name); } catch (err) { openSheet({ icon: 'info', title: 'That did not save', body: 'People could not make that change just now. Please try again in a moment.' }); return; }
+      if (alive) ctx.go(`#person?id=${encodeURIComponent(b.dataset.person)}`);
+    });
+    document.body.appendChild(sheet);
+    for (const p of found) faces.faceUrl(p.cover).then((url) => { const c = sheet.querySelector(`[data-person="${p.id}"] .face`); if (url && c) c.innerHTML = `<img alt="" src="${esc(url)}">`; }).catch(() => {});
+  }
+  function byHand(name) {
+    const p = own.add(name);
+    if (!p) { openSheet({ icon: 'info', title: 'That did not save', body: 'This phone has no room left for lists. Take some photos out of a big album, then try again.' }); return; }
+    if (alive) ctx.go(`#photos?type=all&into=${encodeURIComponent(p.id)}&new=1`);
+  }
 
   // ---------------------------------------------------------------- the consent screen (People is off)
   // (again = People is on, and only the new words are agreed to: nothing is erased, "Not now" leaves it as it is)

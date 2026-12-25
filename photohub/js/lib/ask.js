@@ -46,11 +46,14 @@ export const setMe = (id) => { try { if (id) localStorage.setItem(ME, String(id)
 const within = (p, ms, d) => Promise.race([Promise.resolve(p).catch(() => d), new Promise((ok) => setTimeout(() => ok(d), ms))]);
 let know = null, knowAt = 0, knowing = null;
 /** Forget what is remembered about people, places, folders and trips (something was renamed or moved). */
-export function forget() { know = null; knowAt = 0; }
+let gen = 0;   // 0.36.0 (review 2): a look-up already running when forget() is called does not keep its old answer
+export function forget() { know = null; knowAt = 0; gen++; }
 account.onChange(() => forget());   // another account has its own places and folders
+try { globalThis.addEventListener('photohub:people', () => forget()); } catch (e) { /* no window (tests) */ }   // 0.36.0 a name added or changed on People counts at once
 async function knowledge() {
   if (know && Date.now() - knowAt < 60000) return know;
   if (knowing) return knowing;
+  const my = gen;
   knowing = (async () => {
     const peopleP = faces.available() ? faces.status().then((s) => (s.on ? faces.people({ all: true }) : [])) : [];
     // the cloud's part (places and folder names) gets a short wait; when it comes later the next search has it
@@ -59,7 +62,7 @@ async function knowledge() {
     for (const x of located) if (!pl.has(x.p)) pl.set(x.p, x.l);
     const v = { people: people.filter((p) => !p.hidden), located, at: new Map(located.map((x) => [String(x.item.id), x.p])), places: [...pl].map(([p, l]) => ({ p, l })), folders: [...(folders || folderIndex.peek()).folders.values()], trips: null, get birthdays() { return special.birthdays(); }, get me() { return meId(); } };
     v.placeWords = placeWords(v.places);
-    know = v; knowAt = cloud && folders ? Date.now() : Date.now() - 50000;   // something was slow: looked up again in 10 seconds
+    if (my === gen) { know = v; knowAt = cloud && folders ? Date.now() : Date.now() - 50000; }   // something was slow: looked up again in 10 seconds
     return v;
   })().finally(() => { knowing = null; });
   return knowing;

@@ -16,6 +16,10 @@
 // give you drop downs to send them all to a particular place like the vault"): pending.items holds them until the vault is open.
 // 0.34.0 (Scott 12/16: "vault is not on list") every place where you pick an album has the Private Vault (screens/to-vault.js), and a photo
 // kept only in your cloud goes in too: it is fetched, locked here, and the normal one stays in your cloud until you delete it there.
+// 0.36.0 (Scott 12/24: "when you send to vault and you unlock it should just pan pictures not open vault every time"): sending to a vault
+// that has its code no longer opens this screen. A locked one asks for the code (or the fingerprint) right over the photo - askCode() below -
+// and the photos are locked in while you stay where you were (lockInNow). Only the first time (setting the code, or bringing a vault down
+// from your cloud on a new phone) still opens this screen.
 
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
@@ -38,13 +42,13 @@ import * as going from '../lib/going.js';
 export const pending = { items: [], small: new Set(), out: new Set(), told: [] };
 /** These go in as soon as the vault is open. small / out = photos left out: only a small copy here / only in the cloud while signed out.
  *  locked(went) is called with the ones of these that are really locked in - never before. */
-export function letIn(items, { small = [], out = [], locked = null } = {}) {
+export function letIn(items, { small = [], out = [], locked = null, missed = null } = {}) {
   const have = new Set([...round, ...pending.items.map((x) => String(x.id))]);   // also the ones going in right now: sent again meanwhile, they still go in once
   pending.items = pending.items.concat(items.filter((x) => !have.has(String(x.id))));
   for (const x of small) pending.small.add(String(x.id));
   for (const x of out) pending.out.add(String(x.id));
   for (const x of items) { pending.small.delete(String(x.id)); pending.out.delete(String(x.id)); }   // left out before, on its way now (you signed in meanwhile)
-  if (locked) pending.told.push({ ids: new Set(items.map((x) => String(x.id))), locked });
+  if (locked || missed) pending.told.push({ ids: new Set(items.map((x) => String(x.id))), locked, missed });   // 0.36.0 missed(ids): did not go in
 }
 
 // One round at a time, also when this screen is left and opened again while photos are still going in. sum = what the note after says; it is kept
@@ -52,6 +56,9 @@ export function letIn(items, { small = [], out = [], locked = null } = {}) {
 let busy = null, sum = null, saying = '', round = new Set();   // round = the photos of the round that runs now
 const none = () => ({ n: 0, copies: 0, backed: 0, kept: 0, small: new Set(), out: new Set(), failed: 0, big: 0, net: 0, lost: 0 });
 function lockIn() { if (!busy) busy = lockRound().finally(() => { busy = null; round = new Set(); }); return busy; }
+/** 0.36.0 the photos waiting go in now, also when this screen is not on (sent from a photo: you stay there). Rounds until none wait; stops
+ *  when the vault is locked (the rest wait for the code). */
+export async function lockInNow() { while (vs.isOpen() && (busy || pending.items.length)) await lockIn(); }
 async function lockRound() {
   const its = pending.items.splice(0), went = [];
   round = new Set(its.map((x) => String(x.id)));
@@ -81,7 +88,12 @@ async function lockRound() {
   going.end('vault');
   if (went.length) vc.sync(true);   // the new ones go to the cloud copy
   const in_ = new Set(went.map((x) => String(x.id))), wait = new Set(pending.items.map((x) => String(x.id)));
-  for (const t of pending.told) { const l = went.filter((x) => t.ids.has(String(x.id))); if (l.length) try { t.locked(l); } catch (e) { /* never in the way of the vault */ } for (const id of in_) t.ids.delete(id); }
+  for (const t of pending.told) {
+    const l = went.filter((x) => t.ids.has(String(x.id))); if (l.length && t.locked) try { t.locked(l); } catch (e) { /* never in the way of the vault */ }
+    for (const id of in_) t.ids.delete(id);
+    const no = [...t.ids].filter((id) => !wait.has(id)); if (no.length && t.missed) try { t.missed(no); } catch (e) { /* never in the way of the vault */ }   // 0.36.0 left out (no internet, too big...)
+    for (const id of no) t.ids.delete(id);   // told once (review 2)
+  }
   pending.told = pending.told.filter((t) => [...t.ids].some((id) => wait.has(id)));
   if (!document.querySelector('.screen.vault') && !pending.items.length) {   // you left the vault: what did NOT go in is told right away, the rest when you are back (nothing about the vault shows outside it)
     const w = leftOut(sum); if (w) openSheet({ icon: 'lock', title: 'Not everything went in', body: w });
@@ -114,6 +126,88 @@ function tellSum() {
   setTimeout(() => {   // locked or left in that moment: it is told next time, never outside the open vault
     if (vs.isOpen() && document.querySelector('.screen.vault')) openSheet({ icon: 'lock', title, body: lines.join(' ') }); else if (!sum) sum = s;
   }, 300);
+}
+
+// 12/06 what to say when the fingerprint did not open it (the keypad stays)
+const FINGER_SAY = {
+  changed: 'The fingerprints on this phone changed, so the fingerprint was turned off. Type your code - you can turn it on again.',
+  code_changed: 'Your vault code changed. Type the new one - you can turn the fingerprint on again.',
+  none: 'The fingerprint is off. Type your code - you can turn it on again.',
+  lockout: 'Too many tries with the fingerprint. Type your code.',
+  error: 'The fingerprint did not work this time. Type your code.',
+};
+const FINGER_GONE = new Set(['changed', 'code_changed', 'none', 'off']);   // it turned itself off: no button any more
+const keypadHtml = () => `<div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}
+  <button data-k="del" aria-label="Delete">⌫</button><button data-k="0">0</button><button data-k="ok" class="ok" aria-label="Done">${icons.check}</button></div>`;
+
+// 0.36.0 THE CODE, ASKED WHERE YOU ARE (Scott 12/24: "Photo app when you send to vault and you unlock it should just pan pictures not open
+// vault every time"): a sheet with the same keypad over the photo (or the picked photos). The fingerprint asks by itself when it is on. The
+// vault then stays open for the session as always, so this comes up at most once a session. Wrong codes count toward the same wait.
+let asking = null;
+/** -> true when the vault is open now; false = Cancel / Back / tapped beside it (nothing is sent). A second ask while one is up gets the
+ *  same answer. n = how many photos are going (for the words). */
+export function askCode(n = 1) {
+  if (vs.isOpen()) return Promise.resolve(true);
+  if (asking) return asking;
+  asking = new Promise((resolve) => {
+    let code = '', over = false;
+    const back = document.createElement('div');
+    back.className = 'sheet-backdrop vault-ask';
+    back.setAttribute('role', 'dialog'); back.setAttribute('aria-modal', 'true'); back.setAttribute('aria-label', 'Your vault code');
+    back.innerHTML = `<div class="sheet vault-lock"><div class="grab"></div>
+      <div class="vault-ico">${icons.lock}</div>
+      <h2>Enter your vault code</h2><p>${n === 1 ? 'Then it goes into your Private Vault' : `Then the ${n} go into your Private Vault`} and you stay right here. The vault then stays open until you close Photo Hub.</p>
+      <div class="dots"></div><p class="vault-msg"></p>
+      ${keypadHtml()}
+      <button class="ghost-btn fp-btn" data-finger hidden>${icons.fingerprint} Use fingerprint</button>
+      <button class="ghost-btn" data-cancel>Cancel</button></div>`;
+    const dots = back.querySelector('.dots'), msg = back.querySelector('.vault-msg'), fb = back.querySelector('[data-finger]');
+    const show = () => { dots.innerHTML = Array.from({ length: Math.max(4, code.length) }, (_, i) => `<i class="${i < code.length ? 'on' : ''}"></i>`).join(''); };
+    let t = 0;
+    let stopCloud = () => {};
+    const end = (open) => { if (over) return; over = true; clearInterval(t); stopCloud(); back.remove(); asking = null; resolve(open); };
+    // 0.36.0 review: the same look at the cloud as the vault screen makes first - a vault erased on another phone ("Forgot your code") is not
+    // opened here with the old code; the vault screen says what happened and asks for a new code
+    stopCloud = vc.onStatus((st) => { if (st && st.state === 'erased_elsewhere') { end(false); location.hash = '#vault'; } }) || (() => {});
+    try { Promise.resolve(vc.sync()).catch(() => {}); } catch (e) { /* no cloud: the code on this phone decides */ }
+    t = setInterval(() => { if (!back.isConnected) end(false); }, 400);   // taken away with the screen it was on
+    const refused = () => {
+      const w = vs.waitSeconds();
+      code = ''; show();
+      msg.textContent = w ? `Too many wrong codes. Try again in ${w} seconds.` : 'Wrong code. Try again.';
+      dots.classList.add('shake'); setTimeout(() => dots.classList.remove('shake'), 400);
+    };
+    back.addEventListener('click', async (e) => {
+      if (over) return;
+      if (e.target === back || e.target.closest('[data-cancel]')) { end(false); return; }   // Back on the phone taps beside it (lib/back.js)
+      if (e.target.closest('[data-finger]')) { tryFinger(); return; }
+      const b = e.target.closest('.keypad button'); if (!b) return;
+      const k = b.dataset.k;
+      if (k === 'del') { code = code.slice(0, -1); show(); return; }
+      if (k !== 'ok') { if (code.length < 8) code += k; show(); return; }
+      if (code.length < 4) { msg.textContent = 'Use 4 to 8 numbers.'; return; }
+      msg.textContent = 'Checking...';
+      const typed = code;
+      let ok = false; try { ok = await vs.unlock(typed); } catch (er) { ok = false; }
+      if (over) return;
+      if (ok) { vc.afterCode(typed); end(true); } else refused();
+    });
+    async function tryFinger() {
+      fb.disabled = true;
+      let r = null; try { r = await bio.open(); } catch (e) { r = { ok: false, why: 'error' }; }
+      if (over) return;
+      if (r.ok) { vc.afterCode(r.code); end(true); return; }
+      fb.disabled = false;
+      if (FINGER_SAY[r.why]) msg.textContent = FINGER_SAY[r.why];
+      if (FINGER_GONE.has(r.why)) fb.hidden = true;
+    }
+    show();
+    const wait = vs.waitSeconds();
+    if (wait) msg.textContent = `Too many wrong codes. Try again in ${wait} seconds.`;
+    document.body.appendChild(back);
+    bio.state().then((s) => { if (over || !s || !s.on) return; fb.hidden = false; tryFinger(); }).catch(() => { /* no fingerprint: the code */ });
+  });
+  return asking;
 }
 
 // 12/06 review: the recent-apps blanking belongs to the NEWEST vault screen - a slow one left behind (Back, then straight in again) must
@@ -228,15 +322,9 @@ export async function render(root, params, ctx) {
     if (r.ok) { vc.afterCode(r.code); return draw(); }
     const btn = root.querySelector('#vfinger'), m = root.querySelector('#msg');
     if (btn) btn.disabled = false;
-    const say = {
-      changed: 'The fingerprints on this phone changed, so the fingerprint was turned off. Type your code - you can turn it on again.',
-      code_changed: 'Your vault code changed. Type the new one - you can turn the fingerprint on again.',
-      none: 'The fingerprint is off. Type your code - you can turn it on again.',
-      lockout: 'Too many tries with the fingerprint. Type your code.',
-      error: 'The fingerprint did not work this time. Type your code.',
-    }[r.why];
+    const say = FINGER_SAY[r.why];
     if (say && m) m.textContent = say;
-    if (btn && (r.why === 'changed' || r.why === 'code_changed' || r.why === 'none' || r.why === 'off')) btn.remove();   // it turned itself off
+    if (btn && FINGER_GONE.has(r.why)) btn.remove();   // it turned itself off
   }
   // the open vault's line: Turn on / Turn off
   async function paintBio() {
@@ -274,8 +362,7 @@ export async function render(root, params, ctx) {
         <h2>${esc(title)}</h2><p>${esc(sub)}</p>
         <div class="dots" id="dots"></div>
         <p class="vault-msg" id="msg"></p>
-        <div class="keypad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<button data-k="${n}">${n}</button>`).join('')}
-          <button data-k="del" aria-label="Delete">⌫</button><button data-k="0">0</button><button data-k="ok" class="ok" aria-label="Done">${icons.check}</button></div>
+        ${keypadHtml()}
         ${mode === 'open' ? `<button class="ghost-btn fp-btn" id="vfinger" hidden>${icons.fingerprint} Use fingerprint</button>` : ''}
         ${mode === 'open' || mode === 'cloud' ? '<button class="ghost-btn" id="forgot">Forgot your code?</button>' : ''}
         ${mode === 'join' || mode === 'bio' ? '<button class="ghost-btn" id="vcancel">Cancel</button>' : ''}

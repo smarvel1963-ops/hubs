@@ -6,6 +6,7 @@
 // 12/06 find=<words>: every photo a search finds (Gallery's "See all"). 0.19.0: a plain sentence (lib/ask.js), one line per "Search inside
 //   these"; off=<chips taken off>.
 // 0.20.0 group=<id>: a group that fills itself (lib/groups.js); into=<album>: pick photos for that album, find= narrows them.
+// 0.36.0 into=own-...: pick photos of a person added by hand on People (lib/own-people.js); new=1 = just added there, so Done opens their page.
 // 0.19.0 ONE LIBRARY (Scott 12/12): All Photos, Videos and Favorites show the phone's photos and the ones only in your cloud together,
 //   each photo once (lib/library.js); month=YYYY-MM = one month of it. Only the part of the list near the screen is kept as pictures -
 //   the rest is an empty space of the same height - so 100,000 photos scroll like 1,000.
@@ -30,6 +31,8 @@ import { everywhere } from '../lib/town-map.js';
 import * as special from '../lib/special-days.js';
 import { openBirthday } from './birthday.js';
 import * as faces from '../native/faces.js';   // 0.14.0 People: one person's photos (phone app)
+import * as ownPeople from '../lib/own-people.js';   // 0.36.0 people added by hand
+import { replaced } from '../lib/back.js';   // 0.36.0 a screen swapped in place (Done on a new person, Make the pair)
 import { askText, openSheet as sheet } from '../ui.js';
 import { groupByDay, formatDayLabel, formatBytes, formatDuration, formatCount } from '../lib/timeline.js';
 import { attachSwipe } from '../lib/swipe.js';
@@ -85,14 +88,16 @@ export async function render(root, params, ctx) {
   const chapter = /^\d{4}s?$/.test(params.chapter || '') ? params.chapter : '';   // 0.26.0 a year of Life Story
   const month = /^(\d{4}(-\d\d|s)?|none)$/.test(params.month || '') ? params.month : '';   // 0.19.0 one month
   const group = groups.groupOf(params.group);   // 0.20.0
-  const into = params.into && albumName(params.into) ? params.into : null;   // 0.20.0 picking photos for this album
+  const intoOwn = params.into && ownPeople.isOwn(params.into) && ownPeople.get(params.into) ? params.into : null;   // 0.36.0 photos of a person added by hand
+  const into = (params.into && albumName(params.into) ? params.into : null) || intoOwn;   // 0.20.0 picking photos for this album
+  const intoName = intoOwn ? ownPeople.get(intoOwn).name : into ? albumName(into) : '';
   if (params.day && !dayIs) {   // an old link, or the birthday was taken off
     root.innerHTML = `<div class="empty"><div class="ico">${icons.cake}</div><b>This day is not here any more</b>The birthday may have been taken off.<button class="primary-btn" data-go="#events">Events</button></div>`;
     return () => {};
   }
   const pairing = params.pair === '1';   // 0.25.0 picking the two photos of a before & after pair
   const whole = !bucketId && !albumId && !placeKey && !tagKey && !tripId && !eventId && !petKind && !personId && !dayIs && !group && !findText;   // 0.19.0 the one library
-  const title = (into && `Pick photos for ${albumName(into)}`) || (group && group.name) || (albumId && albumName(albumId)) || (dayIs && special.titleOf(dayIs)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
+  const title = (into && (intoOwn ? `Pick photos of ${intoName}` : `Pick photos for ${intoName}`)) || (group && group.name) || (albumId && albumName(albumId)) || (dayIs && special.titleOf(dayIs)) || params.title || (tagKey ? '#' + tagKey : '') || (findText ? `Results for "${stepsOf(findText).join(' + ')}"` : '') || (type === 'video' ? 'Videos' : 'All Photos');
   const access = ctx.access;
 
   root.innerHTML = `<div class="screen">
@@ -174,7 +179,7 @@ export async function render(root, params, ctx) {
       if (alive && bar) {
         bar.innerHTML = chipsHtml(r) + (found.length ? notesHtml(r) : noneHtml(r));
         paintFaces(bar);
-        listenAsk(bar, () => ({ r, text: findText, off: offKeys }), (text, o) => { history.replaceState(null, '', `#photos?${new URLSearchParams({ ...params, find: text, off: o.join('\n') })}`); ctx.rerender(); });
+        listenAsk(bar, () => ({ r, text: findText, off: offKeys }), (text, o) => { history.replaceState(null, '', `#photos?${new URLSearchParams({ ...params, find: text, off: o.join('\n') })}`); replaced(); ctx.rerender(); });
       }
     }
     const page = found.slice(off, off + PAGE);
@@ -510,6 +515,7 @@ export async function render(root, params, ctx) {
       from: albumId ? { album: albumId } : null,
       onSelectMore: () => { setSelecting(true); if (!picked.has(cell.dataset.id)) toggleCell(cell); },
       done: (to, sent) => { if (albumId) { leaveAlbum([one], to, sent); ctx.rerender(); } },
+      onLocked: (went) => dropLocked(went),   // 0.36.0 review: you stay here, so a picked photo locked in leaves the page
     });
   }
   const cancelPress = () => { clearTimeout(pressT); pressT = null; };
@@ -554,7 +560,8 @@ export async function render(root, params, ctx) {
     if (!r.ok && attach.words(r)) note(attach.words(r));
   }
   if (forApp) setSelecting(true);
-  root.querySelector('#selX').addEventListener('click', () => { if (pairing) { history.back(); return; } if (into) { ctx.go(`#photos?type=all&album=${encodeURIComponent(into)}`); return; } setSelecting(false); });
+  root.querySelector('#selX').addEventListener('click', () => { if (pairing) { history.back(); return; } if (intoOwn) { ownDone(); return; }
+    if (into) { ctx.go(`#photos?type=all&album=${encodeURIComponent(into)}`); return; } setSelecting(false); });
   root.querySelector('#selAll').addEventListener('click', () => {
     for (const it of order) picked.add(String(it.id));   // every photo loaded so far (as before 0.19.0), also the ones far from the screen
     list.querySelectorAll('.cell').forEach((c) => c.classList.add('sel'));
@@ -595,6 +602,14 @@ export async function render(root, params, ctx) {
     if (lib) { const at = lib.findIndex((x) => String(x.id) === id); if (at >= 0) { lib = lib.filter((x, i) => i !== at); if (at < offset) offset--; } }   // 0.19.0: or it looks like a change from outside
     for (const [grid, b] of blocks) { const i = b.items.findIndex((x) => String(x.id) === id); if (i >= 0) { b.items.splice(i, 1); dayLess(grid); break; } }
   }
+  /** 0.36.0 picked photos (web version) locked in the vault: out of the page and its count. Not a redraw (review 2: that dropped new picks
+   *  and jumped to the top). An album's count is dropCell's own. */
+  function dropLocked(went) {
+    const w = (went || []).filter((x) => x && x.web);
+    if (!alive || !w.length) return;
+    w.forEach(dropCell);
+    if (!albumId) { howMany = Math.max(0, howMany - w.length); tellCount(); }
+  }
   // 0.28.1 the day over it counts one less; a day with nothing left goes too
   function dayLess(grid) {
     let h = grid; while (h && !h.matches('.day')) h = h.previousElementSibling;
@@ -607,12 +622,44 @@ export async function render(root, params, ctx) {
     h.remove();
     if (last) { lastDay = null; lastGrid = null; lastDayCount = null; }
   }
+  // 0.36.0 picking photos of a person added by hand (People -> Add a person -> Pick their photos, or their page's Add photos)
+  function ownAdd({ quiet = false } = {}) {
+    const items = pickedItems();
+    if (!items.length) return true;
+    const r = ownPeople.addPhotos(intoOwn, items);
+    if (r.full) { note(NO_ROOM.replace('a big album', 'a big album or person')); return false; }
+    const took = new Set(items.filter((x) => !x.cloud && !x.web).map((x) => String(x.id)));   // review: a photo only in the cloud was not added, so it is not marked
+    for (const c of list.querySelectorAll('.cell.sel')) if (took.has(c.dataset.id)) c.classList.add('added');
+    setSelecting(false); setSelecting(true);
+    if (quiet && !r.added) return true;   // Done on a new person with nothing added: Done says it once
+    const cloud = r.cloud ? ` - ${formatCount(r.cloud)} only in your cloud ${r.cloud === 1 ? 'was' : 'were'} not added (People uses the photos on this phone)` : '';
+    note((r.added ? `${formatCount(r.added)} added to ${intoName}` : r.cloud ? 'Nothing added' : `Already with ${intoName}`) + cloud, cloud ? 6000 : undefined);
+    return true;
+  }
+  /** Done (or the phone's Back): photos still picked go in first (review: they were dropped without a word). Just added on People and still
+   *  no photo: nobody is added - back to People. Else to their page (in place of this picker, so Back from it goes to People). */
+  function ownDone() {
+    const had = picked.size > 0;
+    if (had && !ownAdd({ quiet: params.new === '1' })) return;
+    const p = ownPeople.get(intoOwn), id = encodeURIComponent(intoOwn);
+    if (params.new === '1') {
+      if (p && !p.ids.length) {
+        ownPeople.remove(intoOwn);
+        note(had ? `${intoName} was not added - only photos on this phone can go with them` : `${intoName} was not added - no photos were picked`, 4200);
+        if (history.length > 1) history.back(); else ctx.go('#people');
+        return;
+      }
+      history.replaceState(null, '', `#person?id=${id}`); replaced(); ctx.rerender(); return;
+    }
+    if (history.length > 1) history.back(); else ctx.go(`#person?id=${id}`);
+  }
   // 11/26 (Scott: "doesn't give you drop downs to send them all to a particular place like the vault"): "Send to" opens the same menu
   // as holding a photo - Family, Personal Info, Cool Stuff, your albums, New album, Private Vault - for every picked photo at once.
   // It took the place of "Add to album" (its albums are all in this menu).
   root.querySelector('#selSend').addEventListener('click', (e) => {
     if (forApp) { toApp(pickedItems()); return; }   // 0.35.0
-    if (pairing) { const [a, b] = pickedItems(), p = a && b ? pairs.add(a, b) : null; if (p) { history.replaceState(null, '', `#pairs?id=${encodeURIComponent(p.id)}`); ctx.rerender(); } else note(pairs.why() === 'full' ? 'No room for another pair - take one apart first' : 'Pick two photos'); return; }
+    if (pairing) { const [a, b] = pickedItems(), p = a && b ? pairs.add(a, b) : null; if (p) { history.replaceState(null, '', `#pairs?id=${encodeURIComponent(p.id)}`); replaced(); ctx.rerender(); } else note(pairs.why() === 'full' ? 'No room for another pair - take one apart first' : 'Pick two photos'); return; }
+    if (intoOwn) { ownAdd(); return; }   // 0.36.0 with the person added by hand; stay here, so more can be found and added
     if (into) {   // 0.20.0 into the album being filled; stay here, so more can be found and added
       const n = addManyToAlbum(into, pickedItems());
       if (lastAddFull()) { note(NO_ROOM); return; }
@@ -626,6 +673,7 @@ export async function render(root, params, ctx) {
       from: albumId ? { album: albumId } : null,
       done: (to, sent) => { const items = pickedItems(); setSelecting(false); if (albumId) { leaveAlbum(items, to, sent); ctx.rerender(); } },
       onVault: () => setSelecting(false),
+      onLocked: (went) => dropLocked(went),   // 0.36.0 you stay here: picked photos (web version) locked in leave the picks, so this page too
     });
   });
   root.querySelector('#selShare').addEventListener('click', async () => { const items = pickedItems(), r = await shareItems(items); if (r === 'shared') setSelecting(false); shareNote(r, items); });
@@ -666,7 +714,7 @@ export async function render(root, params, ctx) {
   if (into) {
     setSelecting(true);
     const f = root.querySelector('#intoFind');
-    f.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const p = { ...params }; delete p.find; delete p.off; if (f.value.trim()) p.find = f.value.trim(); history.replaceState(null, '', `#photos?${new URLSearchParams(p)}`); ctx.rerender(); });
+    f.addEventListener('keydown', (e) => { if (e.key !== 'Enter') return; const p = { ...params }; delete p.find; delete p.off; if (f.value.trim()) p.find = f.value.trim(); history.replaceState(null, '', `#photos?${new URLSearchParams(p)}`); replaced(); ctx.rerender(); });
     root.querySelector('#selX').textContent = 'Done'; root.querySelector('#selBtn').hidden = true;
   }
   // 0.20.0 what an album that fills itself is looking for, and how many wait for an answer
@@ -723,6 +771,9 @@ export async function render(root, params, ctx) {
   return () => {
     alive = false;
     clearTimeout(waitT);
+    if (intoOwn && params.new === '1' && !location.hash.includes(`into=${encodeURIComponent(intoOwn)}`)) {   // review 2: left by the bar or Home with no photo
+      const o = ownPeople.get(intoOwn); if (o && !o.ids.length) ownPeople.remove(intoOwn);   // (not when this picker only redraws, e.g. "Narrow them")
+    }
     if (stopLib) stopLib();
     if (stopMoves) stopMoves();
     window.removeEventListener('resize', onResize);
@@ -807,7 +858,7 @@ export function openViewer(item, nav = null) {
       });
     }
     const tv = body.querySelector('#tovault');
-    if (tv) tv.addEventListener('click', () => toVault([it], { before: close }));
+    if (tv) tv.addEventListener('click', () => vaultTap(it));
     // 11/27 SEND TO ROW (Scott: "click pic ... you get choices where it needs to go like cloud or vault or different folder"; his Day Hub
     // list 11/25: "when you highlight a pic, pick a symbol that matches a folder on the home page"): the home folders' own symbols, one tap
     // each - tap again to take it back out (the photo itself never moves) - plus the Private Vault and More (your albums, New album).
@@ -830,7 +881,7 @@ export function openViewer(item, nav = null) {
         if (moved) leave(it, 450); else if (on) moveOn(it);   // 11/27 Scott: "when you send a pic to another folder it should auto advance to next pic"
         return;
       }
-      if (e.target.closest('[data-vault]')) { toVault([it], { before: close }); return; }
+      if (e.target.closest('[data-vault]')) { vaultTap(it); return; }
       const m = e.target.closest('[data-more]');
       if (m) {
         const r = m.getBoundingClientRect();
@@ -838,12 +889,12 @@ export function openViewer(item, nav = null) {
           title: 'Send to', exclude: nav && nav.from && nav.from.folder ? nav.from.folder.p : '', from: (nav && nav.from) || null,
           done: (to, sent) => { for (const b of vs.querySelectorAll('[data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed();
             if (leaveFrom(it, to, sent)) { note(`Moved to ${sent ? `"${sent.folder.p.split('/').pop()}"` : albumName(to)}`); leave(it, 450); } else moveOn(it); },
-          onVault: () => close(),
+          onVault: () => close(), onVaultSent: () => vaultWay(it).sent(), onLocked: (went) => vaultWay(it).locked(went), vaultHas: (x) => vaultWay(it).already(x),   // 0.36.0 the vault: you stay, the next one slides in
         });
       }
     });
     const ta = body.querySelector('#toalbum');
-    if (ta) ta.addEventListener('click', () => !gone.has(keyOf(it)) && albumPicker(it, { from: nav && nav.from, leaveFrom: (to) => leaveFrom(it, to), onVault: close, closed: (left) => { repaintRow(); if (left) leave(it, 0); } }));
+    if (ta) ta.addEventListener('click', () => !gone.has(keyOf(it)) && albumPicker(it, { from: nav && nav.from, leaveFrom: (to) => leaveFrom(it, to), onVault: close, vault: vaultWay(it), closed: (left) => { repaintRow(); if (left) leave(it, 0); } }));
     const repaintRow = () => { for (const b of body.querySelectorAll('.vsend [data-hf]')) { const on = inAlbum(b.dataset.hf, it); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false'); } if (nav && nav.changed) nav.changed(); };
     const paintTags = () => { const el = body.querySelector('#vtags'); if (el) el.innerHTML = tagsOf(it).map((x) => `<span>#${esc(x)}</span>`).join('') + (!cloud && !isVideo && looks.available() ? `<button class="vlike" data-like>${icons.search} Photos like this one</button>` : ''); };
     body.querySelector('#vtags').addEventListener('click', (e) => { if (e.target.closest('[data-like]')) { close(); location.hash = `#alike?id=${encodeURIComponent(it.id)}`; } });
@@ -867,6 +918,20 @@ export function openViewer(item, nav = null) {
     });
   }
 
+  // 0.36.0 THE VAULT, AND YOU STAY (Scott 12/24: "when you send to vault and you unlock it should just pan pictures not open vault every time"):
+  // the code is asked over the photo only if the vault is locked (screens/to-vault.js), the photo is locked in and the next one slides in, like
+  // a send to a folder. A picked photo (web version) leaves the picks once it is locked in: it leaves this list too. Only the first time (no
+  // code yet) still opens the vault - before: close. A second tap on the same photo sends nothing again.
+  const inVault = new Set();   // really locked in (review: not before - one that did not go in can be sent again)
+  const vaultTap = (it) => { if (inVault.has(keyOf(it))) note('Already in your vault'); else toVault([it], vaultWay(it)); };
+  function vaultWay(it) {
+    return {
+      before: close,
+      sent: () => moveOn(it),
+      already: (x) => inVault.has(keyOf(x)),   // review 2: every way into the vault from here knows it (More, Add to album)
+      locked: (went) => { for (const x of went) inVault.add(keyOf(x)); for (const x of went) if (x.web) { if (v.isConnected && cur === x) leave(x, 0); else if (!gone.has(keyOf(x))) { gone.add(keyOf(x)); if (nav && nav.drop) nav.drop(x); } } },
+    };
+  }
   // 11/27 AUTO ADVANCE (Scott: "when you send a pic to another folder it should auto advance to next pic"): a moment after a photo is sent
   // (long enough to see its button light up) the next photo slides in, like a swipe. Taking a photo back out stays put; so does the last one.
   let sw = null;
@@ -972,20 +1037,21 @@ export function shareNote(r, items = []) {
   else if (r === 'unsupported') note("This browser can't share photos - share it from your phone's gallery");
   else if (r === 'failed') note('Could not open the share menu - try again');
 }
-export function note(text) {
+export function note(text, ms = 2600) {
   const t = document.createElement('div');
   t.className = 'toast';
   t.textContent = text;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
+  setTimeout(() => t.remove(), ms || 2600);
 }
 
 // YOUR OWN ALBUMS (11/22): tick the albums this photo goes in; "New album" makes one and puts the photo in it.
 // 0.28.1 MOVE (Scott 12/15: "When you move a photo to another album, it should disappear from the album it came from"): opened from an album or
 // a folder, the first tick takes the photo out of that one - its own tick goes off right there. Tick it again and it is in both; take the new
 // tick off again and the photo is back where it was. 0.34.0 the Private Vault is here too (Scott 12/16: "vault is not on list").
-// opts: { from: {album} | {folder}, leaveFrom(to) -> true when it left, closed(left), onVault() just before the vault opens }
-function albumPicker(item, { from = null, leaveFrom = () => false, closed = () => {}, onVault = null } = {}) {
+// opts: { from: {album} | {folder}, leaveFrom(to) -> true when it left, closed(left), onVault() just before the vault opens (the first time),
+//         vault: { sent(), locked(went) } 0.36.0 it went to the vault and you stay (the viewer's vaultWay) }
+function albumPicker(item, { from = null, leaveFrom = () => false, closed = () => {}, onVault = null, vault = null } = {}) {
   const back = document.createElement('div');
   back.className = 'sheet-backdrop';
   const home = from && from.album && inAlbum(from.album, item) ? from.album : '', folder = !home && from && from.folder ? from.folder : null;
@@ -1019,7 +1085,10 @@ function albumPicker(item, { from = null, leaveFrom = () => false, closed = () =
   draw();
   back.addEventListener('click', async (e) => {
     if (e.target === back || e.target.closest('[data-done]')) { end(); return; }
-    if (e.target.closest('[data-vault]')) { toVault([item], { before: () => { end(); if (onVault) onVault(); } }); return; }   // what was ticked here counts
+    if (e.target.closest('[data-vault]')) {   // what was ticked here counts
+      toVault([item], { before: () => { end(); if (onVault) onVault(); }, sent: () => { end(); if (vault) vault.sent(); }, locked: vault ? vault.locked : null });
+      return;
+    }
     const a = e.target.closest('[data-a]');
     if (a) {
       const id = isHomeFolder(a.dataset.a) ? ensureAlbum(a.dataset.a) : a.dataset.a;

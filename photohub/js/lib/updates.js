@@ -25,7 +25,9 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 export const NOTES = {
   '0.36.0': ['Folders: pick many at once. Hold a folder, or tap Select folders, then tap the others.',
     'Rename shows every picked folder\'s name in one list. Change any of them, pick a place to put them all, and one Save does it. Move to folder files them without renaming.',
-    'Inside a folder: Rename and Move folder. Every folder inside it goes along, and your PC follows.'],
+    'Inside a folder: Rename and Move folder. Every folder inside it goes along, and your PC follows.',
+    'Private Vault: sending a photo there no longer opens the vault. If it is locked, type your code (or use your fingerprint) right over the photo, then keep swiping - the next photo slides in.',
+    'People: Add a person, at the top. Type the name, then tap their face if Photo Hub found them, or pick their photos yourself. It all stays on your phone.'],
   '0.35.0': ['New: attach photos from Photo Hub. When another app asks for a photo and your phone lists Photo Hub, pick it: choose from All Photos or your albums. Only the photos you pick go to that app.',
     'To have it every time, tap Photo Hub and then Always where your phone asks which app to use. Help has the steps for phones that open their own photo picker first.'],
   '0.34.0': ['The Organizer\'s "Do these belong?" has a third answer: Different album. Pick another album or make a new one for the photos you ticked. Photo Hub does not ask about them for the old one again.',
