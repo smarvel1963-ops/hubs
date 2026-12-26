@@ -3,7 +3,7 @@
 // 11/23 (Play closed test, Scott: "Yes, start closed test"): the old "Sign in - Later" row and the "uploads nothing" note were out of
 // date since Cloud Backup (0.3.0); the privacy policy is linked here and from the Cloud page.
 // 0.17.0 (Scott 12/11 "Yes, build them", from his 11/25 design): Look - Bright (the default) or Night (dark with glowing blue edges),
-// kept on this phone (lib/look.js).
+// kept on this phone (lib/look.js). 0.37.1 (Scott 12/25 "Yes, both"): Phone (the default - light or dark as the phone is set), Midnight or Bright.
 // 0.33.0 the last row: Send an app to someone, the list of all our apps (Scott 12/16: "a list of all our apps to be able to send to someopne
 // else is requirement for all apps"). lib/appsend.js fills it, the same file as in every app. data-store: inside the Google Play app each app
 // goes out with its own page.
@@ -50,8 +50,8 @@ export async function render(root, params, ctx) {
     <button class="row" data-go="#plan"><span class="ico">${icons.database}</span>
       <span class="txt"><b>Storage &amp; Plan</b><span>${isNative() ? 'Space used in your cloud' : 'Space used in your cloud and monthly prices'}</span></span>${icons.chevron}</button>
     <div class="row look-row"><span class="ico">${icons.moon}</span>
-      <span class="txt"><b>Look</b><span>Midnight is the default: dark, with your photos up front. Bright is light and colorful.</span></span></div>
-    <div class="seg look-seg" id="lookSeg" role="group" aria-label="Look">${look.LOOKS.map((l) => `<button data-look="${l.id}" class="${look.current() === l.id ? 'on' : ''}" aria-pressed="${look.current() === l.id}">${icons[l.icon]}<span>${l.label}</span></button>`).join('')}</div>
+      <span class="txt"><b>Look</b><span>Phone: dark or light, the same as your phone's setting. Or keep one: Midnight is dark, Bright is light.</span></span></div>
+    <div class="seg look-seg" id="lookSeg" role="group" aria-label="Look">${look.LOOKS.map((l) => `<button data-look="${l.id}" class="${look.pick() === l.id ? 'on' : ''}" aria-pressed="${look.pick() === l.id}">${icons[l.icon]}<span>${l.label}</span></button>`).join('')}</div>
     <div class="section-title">Help and sharing</div>
     <button class="row" id="tour"><span class="ico">${icons.play}</span>
       <span class="txt"><b>How Photo Hub works</b><span>A quick tour, 4 cards</span></span>${icons.chevron}</button>
@@ -78,7 +78,7 @@ export async function render(root, params, ctx) {
   root.addEventListener('click', async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
-    if (b.dataset.look) {   // 0.17.0 Bright / Night - shows at once, no reload
+    if (b.dataset.look) {   // 0.37.1 Phone / Midnight / Bright - shows at once, no reload
       const now = look.set(b.dataset.look);
       for (const x of root.querySelectorAll('#lookSeg [data-look]')) { x.classList.toggle('on', x.dataset.look === now); x.setAttribute('aria-pressed', String(x.dataset.look === now)); }
       return;

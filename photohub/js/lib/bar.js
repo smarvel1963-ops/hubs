@@ -72,6 +72,8 @@ function pages() {
   L.push({ id: 'add', svg: icons.plus, t: 'Add photos', y: 'pick photos, more photos, upload, import', run: () => add() });
   const night = look.current() === 'night';
   L.push({ id: 'look', svg: icons[night ? 'sun' : 'moon'] || icons.sparkles, t: night ? 'Bright look' : 'Midnight look', y: 'dark mode, light mode, theme, night mode, night look, midnight, colors', sub: 'Changes right away', run: () => { look.set(night ? 'bright' : 'night'); ctx.rerender(); } });
+  // 0.37.1 a picked look stays whatever the phone says (More -> Look): the way back to following the phone, from the ask bar too
+  if (look.pick() !== 'auto') L.push({ id: 'lookphone', svg: icons.phone || icons.sparkles, t: 'Phone look', y: 'follow my phone, match my phone, same as my phone, automatic look, system theme', sub: 'Dark or light, the same as your phone', run: () => { look.set('auto'); ctx.rerender(); } });
   L.push({ id: 'tour', svg: icons.play, t: 'How Photo Hub works', y: 'tour, tutorial, learn, show me around', run: () => tour.open() });
   L.push({ id: 'share', svg: icons.share, t: 'Share this app', y: 'tell a friend, send the app, recommend', run: async () => { if ((await shell.shareApp()) === 'copied') toast('Link copied - paste it in a text or an email'); } });
   if (window.appSend) L.push({ id: 'sendapp', svg: icons.share, t: 'Send an app to someone', y: 'all our apps, list of apps, other apps, more apps, tell a friend', run: () => {   // 0.33.0 the same list as the last row of More

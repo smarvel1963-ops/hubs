@@ -13,13 +13,17 @@
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/app.css">
   <link rel="stylesheet" href="css/newlook.css">
-  <!-- 0.37.0 Midnight Vault, THE DEFAULT look (the 0.17.0 Night look re-skinned; Bright is the other pick on More) - every rule in it needs html[data-look="night"] -->
+  <!-- 0.37.0 Midnight Vault, the dark look (the 0.17.0 Night look re-skinned). It shows when the phone is set to dark, or when Midnight is picked on More - every rule in it needs html[data-look="night"] -->
   <link rel="stylesheet" href="css/night.css">
   <script>
-    // 0.37.0: Midnight is the default (the page above starts in it). Only a saved "bright" turns it off, before the first paint
-    // (the same key and rule as js/lib/look.js), so nothing flashes the other look first.
+    // 0.37.1: the look follows the phone (Scott 12/25 "Yes, both"): a saved "night" = always Midnight, a saved "bright" = always Bright,
+    // nothing saved = Midnight when the phone is set to dark, Bright when it is light. Put on before the first paint (the same key and rule
+    // as js/lib/look.js), so nothing flashes the other look first.
+    var lk = null, dk = false;
+    try { lk = localStorage.getItem("photohub.look"); } catch (e) {}   // storage shut off (a blocked site): Phone, as in js/lib/look.js
+    try { dk = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches); } catch (e) {}
     try {
-      if (localStorage.getItem("photohub.look") === "bright") {
+      if (lk === "bright" || (lk !== "night" && !dk)) {
         document.documentElement.removeAttribute("data-look");
         document.querySelector('meta[name="theme-color"]').setAttribute("content", "#4a4fc4");
         document.querySelector('meta[name="color-scheme"]').setAttribute("content", "light");

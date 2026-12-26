@@ -214,7 +214,8 @@ h1, h2, h3 { margin: 0; }
 .cell { position: relative; aspect-ratio: 1; overflow: hidden; border-radius: 4px; background: #16285c; }
 .cell img { width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 0.2s; }
 .cell img.ready { opacity: 1; }
-.cell .dur { position: absolute; right: 4px; bottom: 3px; font-size: 10.5px; font-weight: 700; text-shadow: 0 1px 3px #000; display: flex; gap: 2px; align-items: center; }
+.cell .dur { position: absolute; right: 4px; bottom: 3px; font-size: 10.5px; font-weight: 700; text-shadow: 0 1px 3px #000; display: flex; gap: 2px; align-items: center;
+  padding: 1px 5px; border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; }   /* 12/26 a soft dark pill: a video's length was hard to read on a light photo */
 .cell .dur svg { width: 11px; height: 11px; }
 .cell .fav { position: absolute; left: 4px; top: 4px; color: #ff5c8a; filter: drop-shadow(0 1px 2px #000); }
 .cell .fav svg { width: 14px; height: 14px; }

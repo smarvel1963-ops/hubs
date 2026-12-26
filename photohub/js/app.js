@@ -65,7 +65,7 @@ import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers C
 import * as attach from './lib/attach.js';             // 0.35.0 picking photos for another app
 import * as attachPhone from './native/attach.js';
 
-export const APP_VERSION = '0.37.0';   // 0.37.0 Midnight Vault, the new default look (css/night.css, screens/home.js)
+export const APP_VERSION = '0.37.1';   // 0.37.1 the look follows the phone (Phone / Midnight / Bright, lib/look.js); 0.37.0 Midnight Vault (css/night.css, screens/home.js)
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {
@@ -218,6 +218,7 @@ async function openTapped() {
 async function start() {
   const first = tour.firstOpen();   // 0.18.0 asked before anything is saved
   look.apply();   // 0.17.0 the saved look (index.html put it on before the first paint; this also sets the bar color)
+  look.follow();   // 0.37.1 Phone (the default): the phone switched to dark or light - the look changes with it
   const nav = document.getElementById('nav');
   // 0.20.0 (Scott 12/12: "hold a button down then a screen pops up for you to type in what stuff you want in there"): HOLD the round + = an
   // album that fills itself. A tap stays Add photos.
@@ -268,6 +269,7 @@ async function startAttach(req) {
   document.body.classList.add('attaching');
   document.body.classList.toggle('attach-one', !attach.multiple());
   look.apply();
+  look.follow();
   const nav = document.getElementById('nav');
   nav.addEventListener('click', (e) => {
     if (e.target.closest('#navCancel')) { attachPhone.cancel(); return; }

@@ -2,7 +2,7 @@
    0.37.0 MIDNIGHT VAULT (Scott 12/25: "pretty up opening page got photo hub and rach of the pages to more robusr modern look bring me
    samples" - he picked look 1): deep midnight blue with a blue glow top left and a violet glow top right, glassy cards with a soft 1px edge,
    the blue-to-purple of the Photo Hub logo on the main buttons, the chips, the round + and the mic, gold for the Private Vault, big bold
-   titles. THE DEFAULT LOOK since 0.37.0 - Bright (newlook.css) is the other pick on More. The page mark keeps the 0.17.0 name "night"
+   titles. Shown when the phone is set to dark (More -> Look -> Phone, the default) or when Midnight is picked; Bright (newlook.css) is the light one. The page mark keeps the 0.17.0 name "night"
    (this file was the Night look, re-skinned): every rule needs html[data-look="night"], put on by index.html before the first paint and by
    js/lib/look.js. Loaded last. The photo viewer and Fix stay black in both looks (app.css), nothing here touches them. */
 

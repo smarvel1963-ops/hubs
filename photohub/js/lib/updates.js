@@ -23,6 +23,8 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.37.1': ['Photo Hub can follow your phone now: dark when your phone is set to dark, light when it is light - and it changes with it. More -> Look -> Phone (the new default). Or keep one look always: Midnight or Bright.',
+    'Easier to read on light photos: the length of a video, the green backed-up tick, the Kept label and On this day.'],
   '0.37.0': ['A new look: Midnight Vault - dark and glowing, with your photos up front. Prefer the old bright look? More -> Look -> Bright.',
     'Home says good morning, shows your newest photo big, your folders as round bubbles and On this day as a big photo card.',
     'Gallery: each group starts with one big photo, then three across. Albums and Folders show big covers with the name and count under them.'],
