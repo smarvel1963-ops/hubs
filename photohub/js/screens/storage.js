@@ -201,7 +201,8 @@ export async function render(root, params, ctx) {
       <button class="ghost-btn" id="delacct">Delete my account and backups</button>`;
     else acct.innerHTML = `<button class="primary-btn" id="in">Sign in with Google</button>`;
     const extra = [];
-    if (s.tooBig) extra.push(`${formatCount(s.tooBig)} video${s.tooBig === 1 ? '' : 's'} over 95 MB wait for a later update.`);
+    if (s.bigLeft) extra.push(`${formatCount(s.bigLeft)} big video${s.bigLeft === 1 ? '' : 's'} (over 95 MB) ${s.bigLeft === 1 ? 'goes' : 'go'} up in parts in the background.`);   // 12/26
+    if (s.tooBig) extra.push(runner.hasBackground() ? `${formatCount(s.tooBig)} video${s.tooBig === 1 ? ' is' : 's are'} over 16 GB - too big for the cloud.` : `${formatCount(s.tooBig)} video${s.tooBig === 1 ? '' : 's'} over 95 MB can't go up from a browser - the Photo Hub app on your phone sends them.`);
     if (!web && settings.backupEnabled && u) {
       if (!runner.hasBackground()) extra.push('Backs up while Photo Hub is open.');
       else {

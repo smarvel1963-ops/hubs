@@ -119,7 +119,7 @@ export function sendMenu(items, at, opts = {}) {
     if (e.target.closest('[data-folder]')) {   // 11/28 Folders - the same as the PC's D: drive (Scott: "phone and d drive")
       done();
       const sent = items.filter((it) => shaOf(it)), backed = sent.map((it) => ({ ...it, sha256: shaOf(it) })), later = items.filter((it) => !shaOf(it) && runner.canBackUp(it)), not = items.length - sent.length - later.length;
-      const cant = not ? (later.some((it) => it.web) || items.some((it) => it.web) ? `${not === 1 && one ? 'This photo' : not} can't go in a folder yet - pick ${not === 1 ? 'it' : 'them'} again first` : `${not === 1 && one ? 'This one' : not} can't be backed up (over 95 MB), so ${not === 1 ? 'it stays' : 'they stay'} where ${not === 1 ? 'it is' : 'they are'}`) : '';
+      const cant = not ? (later.some((it) => it.web) || items.some((it) => it.web) ? `${not === 1 && one ? 'This photo' : not} can't go in a folder yet - pick ${not === 1 ? 'it' : 'them'} again first` : `${not === 1 && one ? 'This one' : not} can't be backed up (${runner.hasBackground() ? 'over 16 GB' : 'over 95 MB - the Photo Hub app on your phone sends big videos'}), so ${not === 1 ? 'it stays' : 'they stay'} where ${not === 1 ? 'it is' : 'they are'}`) : '';
       if (!backed.length && !later.length) { toast(cant, 4200); return; }
       const F = await import('../lib/folders.js');
       const { pickFolder } = await import('./folders.js');

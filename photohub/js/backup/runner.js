@@ -7,7 +7,9 @@
 //              open, and when the switch or the sign-in changes. (Backup while the app is closed: android BackupWorker, 0.4.0 - see below.)
 //   Web version (PC / iPhone / Android browser): backs up the photos picked this visit - automatically when Auto Backup is on, or with
 //              the "Back up now" button. A browser can't tell Wi-Fi from mobile data, so Wi-Fi only does not apply there.
-// Files over 95 MB (long videos) are left out for now and counted, never silently skipped.
+// Files over 95 MB (long videos): 12/26 (Scott: "photo hub still refuses to move large vids no good should move anything") the phone app's
+// background backup sends them IN PARTS (android BackupCore, the cloud's /v1/large/*, up to 16 GB) - this pass leaves them to it and starts it.
+// A browser, or a file over 16 GB, still leaves them out (counted, never silently skipped).
 // 11/22 ALBUM SYNC (lib/album-sync.js): this file also tells the album sync which cloud photo each phone photo is (from the journal)
 // and runs it after every pass, so a photo put in an album joins the cloud album once it is backed up.
 // 12/06 PAUSE BACKUP (blueprint gap list): pause(ms) / resume() - for 1 hour, 1 day or until Resume. While paused no photo or video
@@ -32,7 +34,11 @@ import { moves, setLookup as setMovesLookup } from '../lib/moves.js';   // 0.29.
 import * as smallBackup from './small-backup.js';   // 0.18.0 a small copy next to every new backup
 import { back as thumbBack } from '../lib/cloud-images.js';
 
-export const MAX_BYTES = 95 * 1024 * 1024;
+export const SINGLE_MAX = 95 * 1024 * 1024;   // what this pass sends itself (one request, and the phone app holds the whole file in memory)
+export const LARGE_MAX = 16 * 1024 ** 3;      // 12/26 the cloud's limit for a file the background sends in parts
+/** 12/26 The biggest file that can be backed up from here: the phone app's background sends big ones in parts; a browser can't. */
+export const maxBytes = () => (hasBackground() ? LARGE_MAX : SINGLE_MAX);
+const bigOne = (it) => Number(it.size) > SINGLE_MAX;
 const EVERY_MS = 5 * 60 * 1000;
 
 const byId = new Map();
@@ -42,8 +48,9 @@ let engine = null, target = null;
 let network = { connected: true, type: 'unknown' };
 let running = null, again = false, nowOnce = false, started = false;
 const listeners = new Set();
-const st = { phase: 'idle', reason: '', summary: null, tooBig: 0, me: null, lastDone: 0, current: 0 };
-let tooBigIds = [];   // 12/05 Backup Center: the photos left out for being over MAX_BYTES at the last scan
+const st = { phase: 'idle', reason: '', summary: null, tooBig: 0, bigLeft: 0, me: null, lastDone: 0, current: 0 };
+let tooBigIds = [];   // 12/05 Backup Center: the photos left out for being over maxBytes() at the last scan
+let bigIds = [];      // 12/26 the big ones (over SINGLE_MAX) the background sends in parts
 
 /** The latest backup state for the screens: { phase, reason, summary, tooBig, me, lastDone }. */
 export function status() { return { ...st, summary: st.summary ? { ...st.summary } : null }; }
@@ -151,10 +158,12 @@ async function scan() {
     const r = await web.listMedia({ type: 'all', offset: 0, limit: 100000 });
     for (const it of r.items || []) if (web.hasFile(it)) { all.push(it); byId.set(String(it.id), it); keyToId.set(sigOf(it), String(it.id)); }
   }
-  const fits = all.filter((it) => !(Number(it.size) > MAX_BYTES));
-  st.tooBig = all.length - fits.length;
-  tooBigIds = all.filter((it) => Number(it.size) > MAX_BYTES).map((it) => String(it.id));
+  const max = maxBytes(), fits = all.filter((it) => !bigOne(it));
+  tooBigIds = all.filter((it) => Number(it.size) > max).map((it) => String(it.id));
+  bigIds = all.filter((it) => bigOne(it) && !(Number(it.size) > max)).map((it) => String(it.id));
+  st.tooBig = tooBigIds.length;
   await engine.addPhotos(fits);
+  await bigCheck();
   firstKept = null; notHere = new Set([...firstIds()].filter((id) => !engine.record(id) && !tooBigIds.includes(id)));   // 0.29.0 not on this phone (any more): looking again finds nothing new
   // 0.29.0 a move of a photo that was deleted from the phone before it was backed up can't happen any more (only when Photo Hub sees every photo)
   if (isNative() && all.length) { const a = await getAccess().catch(() => null); if (a && a.state === 'granted') moves.prune((k) => (k.startsWith('n:') ? byId.has(k.slice(2)) : null)); }
@@ -230,10 +239,22 @@ const idOfKey = (k) => (String(k).startsWith('n:') ? String(k).slice(2) : keyToI
 async function newOnes() {
   const miss = [...firstIds()].filter((id) => !engine.record(id) && !tooBigIds.includes(id) && !notHere.has(id)).slice(0, 500);
   if (!miss.length) return;
-  const got = (await itemsByIds(miss).catch(() => [])).filter((it) => it && it.id !== undefined), big = got.filter((it) => Number(it.size) > MAX_BYTES);
+  const got = (await itemsByIds(miss).catch(() => [])).filter((it) => it && it.id !== undefined), big = got.filter(bigOne), max = maxBytes();
   for (const it of got) byId.set(String(it.id), it);
-  tooBigIds.push(...big.map((it) => String(it.id)));
+  tooBigIds.push(...big.filter((it) => Number(it.size) > max).map((it) => String(it.id)));
+  const bg2 = big.filter((it) => !(Number(it.size) > max)).map((it) => String(it.id)).filter((id) => !bigIds.includes(id));
+  if (bg2.length) { bigIds.push(...bg2); await bigCheck(); }
   if (engine && got.length > big.length) await engine.addPhotos(got.filter((it) => !big.includes(it)));
+}
+/** 12/26 How many big ones the background has not sent yet; while there are any, it is asked to run (it goes at the first moment the settings
+ *  allow - on Wi-Fi only: when Wi-Fi is there; a run already going is left alone). */
+async function bigCheck() {
+  if (!bigIds.length) { st.bigLeft = 0; return; }
+  const d = await doneList(), done = new Set(((d && d.ids) || []).map(String));
+  const left = bigIds.filter((id) => !done.has(id));
+  st.bigLeft = left.length;
+  const p = bg();
+  if (left.length && p && typeof p.runNow === 'function' && settings().backupEnabled && !isPaused()) Promise.resolve().then(() => p.runNow()).catch(() => null);
 }
 /** look: also start a backup when something moved still has to go up. moved: somebody moved something just now. */
 function nudge({ look = true, moved = false } = {}) {
@@ -247,7 +268,8 @@ function nudge({ look = true, moved = false } = {}) {
       // a moved photo that did not go up before gets a new chance right now
       if (fresh) await engine.retry(moves.keys().map(idOfKey).filter((id) => { const r = id !== undefined && engine.record(id); return r && r.status === 'failed'; })).catch(() => 0);
       if (running && isNative()) await newOnes().catch(() => null);
-      if (engine && !running && [...firstIds()].some((id) => { const r = engine.record(id); return r ? r.status === 'queued' : !tooBigIds.includes(id) && !notHere.has(id); })) kick();
+      if (engine && !running && [...firstIds()].some((id) => { const r = engine.record(id); return r ? r.status === 'queued' : !tooBigIds.includes(id) && !bigIds.includes(id) && !notHere.has(id); })) kick();
+      if ([...firstIds()].some((id) => bigIds.includes(id))) bigCheck().catch(() => null);   // 12/26 a big video moved: the background sends it now
     } else if (look && moves.count().n) kick();
     tellMoves();
   }, 1200);
@@ -264,7 +286,7 @@ export function waitWords(one = false, ready = false) {
   return `as soon as ${they} backed up`;
 }
 /** Can this photo still be backed up from here? (not over the size limit; in a browser: its file was picked this visit) */
-export const canBackUp = (it) => !!it && !it.cloud && (isNative() ? !(Number(it.size) > MAX_BYTES) : web.hasFile(it));
+export const canBackUp = (it) => !!it && !it.cloud && (isNative() ? !(Number(it.size) > maxBytes()) : web.hasFile(it) && !bigOne(it));
 let movesTold = '';
 /** Hands the waiting moves to the phone, which carries them out with Photo Hub closed (android MovesCore.java). */
 async function tellMoves(leaving = false) {
@@ -313,8 +335,10 @@ export function noteRestored(photo, sha256) {
   engine.markRestored(photo, sha256, Number(photo.size) || undefined).catch(() => null);
 }
 export async function retry(ids) { if (!engine) return 0; const n = await engine.retry(ids); if (n) kick({ now: true }); return n; }
-/** Ids left out at the last scan for being over MAX_BYTES. */
+/** Ids left out at the last scan for being over maxBytes(). */
 export function tooBigList() { return tooBigIds.slice(); }
+/** 12/26 Ids of the big ones the background sends in parts (some may be done: doneList() says which). */
+export function bigList() { return bigIds.slice(); }
 /** The phone's backup journal (app + background): { ids, mods (seconds) } or null (web version / older app builds). */
 export async function doneList() { const p = bg(); if (!p || typeof p.doneList !== 'function') return null; try { return await p.doneList(); } catch (e) { return null; } }
 
@@ -384,7 +408,7 @@ export function settingsChanged() { bgConfigure(); return kick(); }
 /** Sign-out, or the Auto Backup switch turned off: forget this session's engine so the next sign-in starts clean. */
 export function reset() {
   const p = bg(); if (p && p.setMoves) p.setMoves({ plan: '' }).catch(() => null);   // 0.29.0 nobody is signed in: nothing waits on the phone
-  smallBackup.owner(null); engine = null; target = null; shaToIds = null; keyToId.clear(); firstKept = null; movesTold = ''; keptOk = false; notHere = new Set(); st.summary = null; st.me = null; phase('idle'); }
+  smallBackup.owner(null); engine = null; target = null; shaToIds = null; keyToId.clear(); firstKept = null; movesTold = ''; keptOk = false; notHere = new Set(); bigIds = []; tooBigIds = []; st.tooBig = 0; st.bigLeft = 0; st.summary = null; st.me = null; phase('idle'); }
 
 /** Called once by app.js. */
 export async function start() {

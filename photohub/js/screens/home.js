@@ -175,7 +175,7 @@ export async function render(root, params, ctx) {
     const kept = u && cloudCard.me && cloudCard.me.uid === u.uid ? cloudCard.me.me : null;
     const me = s.me || kept;
     if (u && !s.me && account.available()) askMe(u);
-    let c = cloudSync({ user: u, phase: s.phase, reason: s.reason, summary: s.summary, tooBig: s.tooBig, me, full, counting: cloudCard.asking });
+    let c = cloudSync({ user: u, phase: s.phase, reason: s.reason, summary: s.summary, tooBig: s.tooBig, bigLeft: s.bigLeft, me, full, counting: cloudCard.asking });
     const key = u ? u.uid : '';
     if (c.text === 'Checking...' && cloudCard.settled && cloudCard.settled.key === key) c = { ...c, text: cloudCard.settled.text, state: cloudCard.settled.state };
     else if (c.text !== 'Checking...') cloudCard.settled = { key, text: c.text, state: c.state };

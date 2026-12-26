@@ -5,7 +5,8 @@
 //   - Needs a look: photos the backup gave up on after 5 tries - grouped by the reason it gave, with Try again
 //   - Trying again soon: photos that failed and have another try coming (and when)
 //   - Waiting: photos in the queue, and why they wait (Wi-Fi, Auto Backup off, signed out, offline)
-//   - Too big for now: videos over 95 MB (not backed up from the phone yet)
+//   - Big videos: 12/26 over 95 MB go up in parts from the phone's background backup (android BackupCore); Too big: over 16 GB, or over 95 MB
+//     in a browser
 //   - Not looked at yet: new photos the next backup pass picks up (every 5 minutes while Photo Hub is open, about hourly in the background)
 // "Backed up" means the cloud said it holds the whole file - same size, same SHA-256 - when it was sent (backup-engine.js never marks a
 // photo done before that). The green check on photos in the grids is the same thing (lib/backup-marks.js). Nothing here moves or
@@ -114,8 +115,8 @@ export async function render(root, params, ctx) {
     if (!alive) return;
     const st = runner.status();
     const recs = new Map(runner.records().map((r) => [String(r.id), r]));
-    const big95 = new Set(runner.tooBigList());
-    const out = { look: [], retry: [], wait: [], bigv: [], fresh: [] };
+    const tooBig = new Set(runner.tooBigList()), bigBg = new Set(runner.bigList());
+    const out = { look: [], retry: [], wait: [], bigbg: [], bigv: [], fresh: [] };
     let safe = 0, safeBytes = 0;
     for (const it of lib) {
       if (marks.isSafe(it)) { safe++; safeBytes += Number(it.size) || 0; continue; }
@@ -123,7 +124,8 @@ export async function render(root, params, ctx) {
       if (r && r.status === 'failed' && r.needsAttention) out.look.push({ it, r });
       else if (r && r.status === 'failed') out.retry.push({ it, r });
       else if (r && (r.status === 'queued' || r.status === 'uploading')) out.wait.push({ it, r });
-      else if (big95.has(String(it.id)) || Number(it.size) > runner.MAX_BYTES) out.bigv.push({ it });
+      else if (bigBg.has(String(it.id)) || (Number(it.size) > runner.SINGLE_MAX && !(Number(it.size) > runner.maxBytes()))) out.bigbg.push({ it });   // before a pass looked: by its size
+      else if (tooBig.has(String(it.id)) || Number(it.size) > runner.maxBytes()) out.bigv.push({ it });
       else out.fresh.push({ it, r });
     }
     const total = lib.length, pct = total ? Math.floor((safe / total) * 1000) / 10 : 0;
@@ -146,11 +148,12 @@ export async function render(root, params, ctx) {
       ...[...byWhy.entries()].map(([why, l]) => ({ key: 'look', title: 'Needs a look', why: `${why}. Photo Hub tried 5 times.`, list: l, retry: true })),
       out.retry.length ? { key: 'retry', title: 'Trying again soon', why: `The last try failed - ${lowFirst(reasonOf(out.retry[0].r).replace(/\.$/, ''))}. Next try ${when(Math.min(...out.retry.map((x) => x.r.nextTryAt || Date.now())))}.`, list: out.retry, retry: true } : null,
       out.wait.length ? { key: 'wait', title: 'Waiting', why: waitWhy(st, webv), list: out.wait } : null,
-      out.bigv.length ? { key: 'bigv', title: 'Too big for now', why: 'Videos over 95 MB are not backed up from the phone yet - they stay on the phone, untouched.', list: out.bigv } : null,
+      out.bigbg.length ? { key: 'bigbg', title: 'Big videos', why: `Videos over 95 MB go up in parts from the background backup${loadSettings().wifiOnly !== false ? ' on Wi-Fi' : ''}, a few minutes at a time - with Photo Hub closed too. They stay on the phone, untouched.`, list: out.bigbg } : null,
+      out.bigv.length ? { key: 'bigv', title: 'Too big', why: runner.hasBackground() ? 'Over 16 GB - too big for the cloud. They stay on the phone, untouched.' : 'Videos over 95 MB can\'t go up from a browser - the Photo Hub app on your phone sends them. They stay where they are, untouched.', list: out.bigv } : null,
       out.fresh.length ? { key: 'fresh', title: 'Not looked at yet', why: webv ? 'Picked just now - Auto Backup or Back up now sends them.' : `New since the last backup pass. ${waitWhy(st, webv)}`, list: out.fresh } : null,
     ].filter(Boolean);
     box.innerHTML = groups.map((g, gi) => `<section class="card bc-group bc-${g.key}">
-      <div class="card-head">${icons[g.key === 'look' ? 'info' : g.key === 'bigv' ? 'play' : 'cloud'] || icons.cloud}<h2>${esc(g.title)}</h2><span class="count">${formatCount(g.list.length)}</span></div>
+      <div class="card-head">${icons[g.key === 'look' ? 'info' : g.key === 'bigv' || g.key === 'bigbg' ? 'play' : 'cloud'] || icons.cloud}<h2>${esc(g.title)}</h2><span class="count">${formatCount(g.list.length)}</span></div>
       <p class="note">${esc(g.why)}</p>
       <div class="grid">${g.list.slice(0, SHOW).map((x, i) => `<button class="cell" data-g="${gi}" data-i="${i}" aria-label="${esc(x.it.name || 'photo')}"><img alt="">${x.it.type === 'video' ? `<span class="dur">${icons.play}</span>` : ''}</button>`).join('')}</div>
       ${g.list.length > SHOW ? `<p class="small-note">and ${formatCount(g.list.length - SHOW)} more</p>` : ''}

@@ -65,7 +65,7 @@ import * as helpScreen from './screens/help.js';       // 0.18.0 Help (Testers C
 import * as attach from './lib/attach.js';             // 0.35.0 picking photos for another app
 import * as attachPhone from './native/attach.js';
 
-export const APP_VERSION = '0.37.1';   // 0.37.1 the look follows the phone (Phone / Midnight / Bright, lib/look.js); 0.37.0 Midnight Vault (css/night.css, screens/home.js)
+export const APP_VERSION = '0.38.0';   // 0.38.0 big videos go up in parts from the background backup, so they move too (backup/runner.js, android BackupCore); 0.37.1 the look follows the phone (Phone / Midnight / Bright, lib/look.js); 0.37.0 Midnight Vault (css/night.css, screens/home.js)
 
 // 11/22 new look: bottom bar Home / Gallery / Albums / Cloud / More (Scott: "your ideas are good")
 const ROUTES = {

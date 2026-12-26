@@ -13,7 +13,7 @@ export function cloudSync(s = {}) {
   const sum = s.summary || { total: 0, backedUp: 0, queued: 0, failed: 0, uploading: 0 };
   const left = (Number(sum.queued) || 0) + (Number(sum.failed) || 0) + (Number(sum.uploading) || 0);
   const sending = (Number(sum.queued) || 0) + (Number(sum.uploading) || 0);
-  const big = Number(s.tooBig) || 0;
+  const big = Number(s.tooBig) || 0, bigLeft = Number(s.bigLeft) || 0;   // 12/26 bigLeft: big videos the phone's background sends in parts
   let items = '--';
   if (s.user) {
     // review 12/11: the cloud's fresh count wins; a saved full count only fills in when /v1/me stopped early (over its first chunk)
@@ -44,6 +44,7 @@ export function cloudSync(s = {}) {
       return sending ? out(`Backing up - ${fmt(sum.backedUp)} of ${fmt(sum.total)}`, 'wait') : out('Checking...', 'wait');
     case 'done':
       if (left) return out(`${fmt(left)} not backed up yet`, 'wait');
+      if (bigLeft) return out(`${fmt(bigLeft)} big video${bigLeft === 1 ? '' : 's'} going up`, 'wait');   // never "In Sync" before they are there
       if (big) return out(`${fmt(big)} big video${big === 1 ? '' : 's'} not backed up`, 'wait');   // over the size limit - never "In Sync"
       return out('In Sync', 'ok');
     default: return out('Checking...', 'wait');

@@ -23,6 +23,7 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.38.0': ['Big videos move now. Videos over 95 MB go up to your cloud in parts from the background backup - with Photo Hub closed too - so they can go into a folder like any photo. Backup Center lists them under Big videos until they are there.'],
   '0.37.1': ['Photo Hub can follow your phone now: dark when your phone is set to dark, light when it is light - and it changes with it. More -> Look -> Phone (the new default). Or keep one look always: Midnight or Bright.',
     'Easier to read on light photos: the length of a video, the green backed-up tick, the Kept label and On this day.'],
   '0.37.0': ['A new look: Midnight Vault - dark and glowing, with your photos up front. Prefer the old bright look? More -> Look -> Bright.',
