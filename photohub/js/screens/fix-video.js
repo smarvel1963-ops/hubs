@@ -6,12 +6,16 @@
 //     can be stopped. Up to 10 minutes of video. The original never changes.
 //   - a video whose end is missing: says how much of it can be read and offers to save that part. One that can't be read at all: says so plainly.
 // No steadying: the phone's video tools have no real one, and a fake one would only crop and blur (12/12).
+// 0.38.2 (Scott 12/27: "Videos need repair button too"): a video that is only in the cloud comes to the phone first - right away on Wi-Fi, after
+//   a tap on mobile data (it says how big it is) - then the same Fix. A file that is only zeros says so (there is no video in it to fix).
 
 import { icons } from '../icons.js';
 import { esc } from '../ui.js';
 import * as F from '../lib/fix.js';
 import * as VF from '../native/video-fix.js';
 import * as rough from '../lib/rough.js';
+import { getNetwork } from '../native/network.js';
+import * as cloudList from '../lib/cloud-list.js';
 
 export const canFixVideo = VF.canFixVideo;
 const long = (ms) => { const s = Math.round(ms / 1000); return s < 60 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} sec` : ''}`; };
@@ -20,6 +24,9 @@ const WHY = {
   TOO_LONG: ['This video is too long', 'Photo Hub can fix videos up to 10 minutes. A longer one would keep your phone busy and hot for a long time.'],
   TOO_BIG: ['This video is too big', 'Photo Hub can fix videos up to 4K.'],
   PHONE_FULL: ['Your phone is nearly full', 'The fixed video is a new copy, so it needs room. Free up some space first (Cloud page, Clean Up).'],
+  EMPTY: ['There is no video in this file', 'This file is only zeros - the video itself never got copied into it, so there is nothing here to fix. It has to be copied in again from where it came from.'],
+  CLOUD_UNREADABLE: ['This video can\'t be read', 'A camera writes the list of where everything is at the very end. When a recording was cut off before that - a dead battery, a full card - no app on the phone can play it. The copy in your cloud backup is exactly the file that was saved.'],
+  OFFLINE: ['You are offline', 'This video is in your cloud backup. Connect to the internet, then tap Fix again.'],
   UNREADABLE: ['This video can\'t be read', 'A camera writes the list of where everything is at the very end. When a recording was cut off before that - a dead battery, a full card - no app on the phone can play it. The Restore Lab on Home can often put it back together: send this video there with the "Send to" button.'],
 };
 const img = (url) => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('This video could not be shown')); i.src = url; });
@@ -40,11 +47,30 @@ export function openFixVideo(item, opts = {}) {
   o.querySelector('[data-x]').addEventListener('click', () => { if (!working) close(); });
   const sorry = (k, extra = '') => { const [h, t] = WHY[k] || ['Could not fix this video', '']; stage.innerHTML = `<div class="empty"><b>${h}</b>${esc(extra || t)}</div>`; };
 
+  // 0.38.2 a cloud video: it comes in first. On mobile data only after a tap, with how big it is.
+  const bigOf = () => Number(item.size) || Number((cloudList.find && cloudList.find(item.sha256) || {}).size) || 0;
+  async function bringIn() {
+    if (!item.cloud) return true;
+    const big = bigOf(), n = await getNetwork().catch(() => ({ connected: true, type: 'unknown' }));
+    if (away()) return false;
+    if (n.type === 'none') { sorry('OFFLINE'); return false; }   // not known (the check failed): it asks, below
+    if (n.type !== 'wifi') {
+      stage.innerHTML = `<div class="empty fx-in"><b>This video is in your cloud backup</b>It comes to this phone first${big ? ` - ${esc(mb(big))}` : ''}. You are not on Wi-Fi, so that uses your phone's data.<button class="pill-btn" data-in>${icons.cloud} Bring it in</button></div>`;
+      await new Promise((ok) => stage.querySelector('[data-in]').addEventListener('click', ok, { once: true }));
+      if (away()) return false;
+    }
+    stage.innerHTML = `<div class="loading" data-inw>Getting your video from your cloud backup${big ? ` (${esc(mb(big))})` : ''}...</div>`;
+    return true;
+  }
+  const away = () => { if (alive && !o.isConnected) { close(); return true; } return !alive; };   // review 12/27: the page was taken away (another screen opened) - same as Close
+  const coming = (got, total) => { if (away()) return; const w = stage.querySelector('[data-inw]'); if (w) w.textContent = total > 0 ? `Getting your video from your cloud backup... ${Math.min(99, Math.floor((got * 100) / total))}% (${mb(got)} of ${mb(total)})` : `Getting your video from your cloud backup... ${mb(got)}`; };
+
   (async () => {
     try {
-      const r = await VF.look(item); if (!alive) return;
+      if (!(await bringIn())) return;
+      const r = await VF.look(item, coming); if (away()) return;
       seen = r;
-      if (r.refuse || !r.frames.length) { sorry(r.refuse || 'UNREADABLE'); return; }
+      if (r.refuse || !r.frames.length) { sorry(item.cloud && (r.refuse || 'UNREADABLE') === 'UNREADABLE' ? 'CLOUD_UNREADABLE' : r.refuse || 'UNREADABLE'); return; }
       const pics = await Promise.all(r.frames.map(img)); if (!alive) return;
       frames = pics.map((i) => { const c = document.createElement('canvas'); c.width = i.naturalWidth; c.height = i.naturalHeight; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(i, 0, 0); return { c, data: x.getImageData(0, 0, c.width, c.height) }; });
       at = Math.min(1, frames.length - 1);
@@ -56,7 +82,7 @@ export function openFixVideo(item, opts = {}) {
       state = { plan, on: { light: plan.light.needed, color: plan.color.needed, fade: false, tilt: false, sharpen: false, grain: false, dust: false }, brightness: 0, angle: 0, turn: 0 };
       stage.innerHTML = ''; stage.appendChild(view); stage.insertAdjacentHTML('beforeend', '<span class="fx-tag" data-tag>After</span>');
       panel.hidden = false; draw(); paint();
-    } catch (e) { if (alive) sorry('', (e && e.message) || String(e)); }
+    } catch (e) { if (alive) { const k = e && e.code; if (k === 'EMPTY' || k === 'TOO_LONG' || k === 'PHONE_FULL') sorry(k); else sorry('', (e && e.message) || String(e)); } }
   })();
 
   const settings = () => { const s = F.settingsFor(state); return { luts: s.luts, sat: s.sat, angle: s.angle, turn: state.turn, endMs: part }; };
@@ -92,7 +118,7 @@ export function openFixVideo(item, opts = {}) {
       <label class="fx-slider"><span>Brightness</span><input type="range" min="-100" max="100" step="5" value="${Math.round(state.brightness * 100)}" data-s="bright" aria-label="Brightness"></label>
       <label class="fx-slider"><span>Straighten</span><input type="range" min="${-F.MAX_ANGLE * 10}" max="${F.MAX_ANGLE * 10}" step="1" value="${Math.round(state.angle * 10)}" data-s="angle" aria-label="Straighten"><b data-angle>${state.angle.toFixed(1)}°</b></label>
       <p class="fx-note">A new video of ${long(ms)} - about <span data-size></span>. Making it can take about as long as it plays, sometimes longer. It uses battery and the phone gets warm, so plug it in for a long one and keep Photo Hub open.${seen.hdr ? ' This is an HDR video: with a light or color fix the copy has normal colors.' : ''}</p>
-      <p class="fx-note">Made right here on your phone - nothing is uploaded to fix it. Your original stays exactly as it is.</p>`;
+      <p class="fx-note">Made right here on your phone - nothing is uploaded to fix it. Your original stays exactly as it is.${item.cloud ? ' It came in from your cloud backup; the fixed copy is a new video on this phone.' : ''}</p>`;
   }
   panel.addEventListener('click', (e) => {
     if (!state || working || done) return;
