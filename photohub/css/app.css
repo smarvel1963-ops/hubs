@@ -421,6 +421,9 @@ body:has(.vault .keypad) .upd-bar { display: none; }   /* not on the Vault's cod
   background: linear-gradient(90deg, #15803d, #22c55e, #15803d); background-size: 200% 100%;
   animation: updGlow 1.6s ease-in-out infinite, updShine 2.6s linear infinite; }
 .upd-bar .upd-ic { flex: none; font-size: 26px; line-height: 1; }
+.upd-bar .upd-badge { display: block; width: 40px; height: 40px; filter: drop-shadow(0 1px 2px rgba(0,0,0,.35)); }   /* 0.38.1 the Marvel Corp update shield (lib/updates.js BADGE) */
+.upd-bar .upd-badge img { display: block; width: 100%; height: 100%; }
+@media (max-width: 359px) { .upd-bar .upd-badge { width: 32px; height: 32px; } }   /* a small phone: the words keep to two lines */
 .upd-bar .upd-t { flex: 1; min-width: 0; }
 .upd-bar .upd-t b { display: block; font-size: 17px; font-weight: 800; line-height: 1.2; }
 .upd-bar .upd-t small { display: block; font-size: 13px; font-weight: 600; line-height: 1.25; opacity: .95; }

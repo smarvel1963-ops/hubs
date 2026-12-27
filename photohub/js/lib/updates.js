@@ -23,6 +23,7 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.38.1': ['Updates have a new look: the green Update button at the top now shows the Marvel Corp update shield. Tap it like before and your photos stay.'],
   '0.38.0': ['Big videos move now. Videos over 95 MB go up to your cloud in parts from the background backup - with Photo Hub closed too - so they can go into a folder like any photo. Backup Center lists them under Big videos until they are there.'],
   '0.37.1': ['Photo Hub can follow your phone now: dark when your phone is set to dark, light when it is light - and it changes with it. More -> Look -> Phone (the new default). Or keep one look always: Midnight or Bright.',
     'Easier to read on light photos: the length of a video, the green backed-up tick, the Kept label and On this day.'],
@@ -183,10 +184,14 @@ function room() {
   if (far) window.scrollBy(0, h - was);
 }
 
+// 0.38.1 (Scott 12/26: "this is for any app when we update app"): his animated Marvel Corp update shield stands where the sparkle was, on every
+// state of the bar; the still picture when the phone asks for less motion. Pictures: icons/marvel_update*.webp (originals: docs/app_standard/assets).
+const BADGE = '<picture class="upd-ic upd-badge" aria-hidden="true"><source srcset="icons/marvel_update_still.webp" media="(prefers-reduced-motion: reduce)">'
+  + '<img src="icons/marvel_update.webp" alt="" width="40" height="40" decoding="async"></picture>';
 function words() {
-  if (busy) return ['&#9203;', 'Updating...', isNative() ? 'Google Play does it. Your photos stay.' : 'One moment. Your photos stay.', ''];
-  if (left) return ['&#10024;', 'Update not finished', 'Google Play can go on. Your photos stay.', 'Finish now'];
-  return ['&#10024;', 'Update ready', isNative() ? 'From Google Play. Your photos stay.' : 'Takes a few seconds. Your photos stay.', 'Update now'];
+  if (busy) return ['badge', 'Updating...', isNative() ? 'Google Play does it. Your photos stay.' : 'One moment. Your photos stay.', ''];
+  if (left) return ['badge', 'Update not finished', 'Google Play can go on. Your photos stay.', 'Finish now'];
+  return ['badge', 'Update ready', isNative() ? 'From Google Play. Your photos stay.' : 'Takes a few seconds. Your photos stay.', 'Update now'];
 }
 
 function paint() {
@@ -204,7 +209,7 @@ function paint() {
   const [ic, big, small, go] = words();
   b.classList.toggle('busy', busy);
   b.setAttribute('aria-label', busy ? 'Updating' : `${big}: ${left ? 'finish the update' : 'update Photo Hub now'}`);
-  b.innerHTML = `<span class="upd-ic" aria-hidden="true">${ic}</span><span class="upd-t"><b>${big}</b><small>${small}</small></span>${go ? `<span class="upd-go">${go}</span>` : ''}`;
+  b.innerHTML = `${ic === 'badge' ? BADGE : `<span class="upd-ic" aria-hidden="true">${ic}</span>`}<span class="upd-t"><b>${big}</b><small>${small}</small></span>${go ? `<span class="upd-go">${go}</span>` : ''}`;
   room();
 }
 
