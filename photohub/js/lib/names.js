@@ -141,6 +141,10 @@ export function sync() {
         if ((await who()) !== uid) return res;
         take(j.names);
         st.at = Date.now();
+        // (review 12/27) a rename kept here that the cloud does not have (two devices saved at the same moment and one list won) goes up again
+        const got = cleanNames(j.names, Date.now());
+        for (const [sha, v] of Object.entries(st.names)) if ((!got[sha] || got[sha].t < v.t) && !st.out.includes(sha)) st.out.push(sha);
+        if (st.out.length) setTimeout(() => soon(0), 0);
       }
       triedAt = 0;
     } catch (e) {

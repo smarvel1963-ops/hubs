@@ -59,7 +59,10 @@ export async function renameItem(item) {
   names.renamed(sha ? { sha } : { key: sigOf(item), dm: item.dateModified }, got);
   // (review 12/27) earlier versions of this photo in the cloud (it was edited after a backup) take the name too: the library knows them as this
   // photo by its name, so with the old name they would show up again as separate photos in the cloud
-  for (const [id, , s] of marks.rows()) if (String(id) === String(item.id) && s !== sha && SHA.test(String(s))) names.renamed({ sha: s }, got);
+  // (review 12/27) that list is read first; a version that is also another photo on this phone (a copy made before the edit) keeps its own name
+  await marks.refresh().catch(() => null);
+  const rows = [...marks.rows()], elsewhere = new Set(rows.filter(([id]) => String(id) !== String(item.id)).map(([, , s]) => s));
+  for (const [id, , s] of rows) if (String(id) === String(item.id) && s !== sha && SHA.test(String(s)) && !elsewhere.has(s)) names.renamed({ sha: s }, got);
   const also = got !== want ? ` (another ${what} in that folder has "${want}")` : '';
   toast(signedIn() ? `Renamed to "${got}"${also} - on this phone, and your cloud, the web version and your PC copy follow`
     : `Renamed to "${got}"${also} on this phone`, 6000);
