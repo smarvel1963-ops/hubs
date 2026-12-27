@@ -257,13 +257,15 @@ export function albumHead(id) { const a = albums.find((x) => x.id === id); retur
  *  made on the PC brought the day it was copied; the cloud's list knows the day it was taken. */
 let listed = () => null;
 export function setListed(fn) { listed = fn; }
+let renamed = () => '';   // 0.39.0 what a renamed photo is called now (lib/names.js hands it over - it can't be imported here: that import loops)
+export function setRenamed(fn) { renamed = fn; }
 /** Album photos that are only in the cloud (not on this phone / not picked this visit), as items the screens can show.
  *  present(key) says whether a member key is on hand here; a member that is not, but whose cloud name is known, shows from the cloud. */
 export function cloudItems(id, present = () => true) {
   const a = albums.find((x) => x.id === id); if (!a) return [];
   const out = new Map(), dayIn = (sha) => { const c = listed(sha); return c && c.date > 0 ? c.date : 0; };
   const add = (sha, m) => { if (!out.has(sha)) out.set(sha, { id: 'c:' + sha, cloud: true, sha256: sha, type: m && m.v ? 'video' : 'image', mime: '',
-    name: (m && m.n) || '', date: dayIn(sha) || (m && m.d) || 0, dateModified: 0, size: 0, favorite: false, bucketId: 'cloud', bucketName: 'In the cloud' }); };
+    name: renamed(sha) || (m && m.n) || '', date: dayIn(sha) || (m && m.d) || 0, dateModified: 0, size: 0, favorite: false, bucketId: 'cloud', bucketName: 'In the cloud' }); };
   for (const [sha, t] of Object.entries(a.cloud)) if (t > 0) add(sha, a.cmeta[sha]);
   // 11/25 review: members from before 11/22 have no meta - their kept snapshot still knows the date, name and photo / video
   const fromSnap = (x) => (x ? { d: Number(x.date) || 0, v: x.type === 'video' ? 1 : 0, n: x.name || '' } : null);

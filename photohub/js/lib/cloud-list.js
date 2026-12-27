@@ -11,6 +11,7 @@
 import * as account from './account.js';
 import { cloudCall } from '../backup/cloud-target.js';
 import { newest } from './timeline.js';
+import * as names from './names.js';   // 0.39.0 a renamed photo shows its new name (the backed-up name stays in cname)
 
 const DB = 'photohub-library', STORE = 'kv', KEY = 'cloud';
 export const KEEP_MS = 6 * 60 * 60 * 1000;
@@ -27,7 +28,7 @@ export const status = () => ({ ...st, at: mem ? mem.at : 0, n: mem ? mem.list.le
 
 /** One cloud photo as an item the grids and the viewer can show. */
 export function itemOf(sha, { date = 0, name = '', type = '', size = 0 } = {}) {
-  return { id: 'c:' + sha, cloud: true, sha256: sha, type: /^video\//.test(type) ? 'video' : 'image', mime: type, name, date: Number(date) || 0, dateModified: 0,
+  return { id: 'c:' + sha, cloud: true, sha256: sha, type: /^video\//.test(type) ? 'video' : 'image', mime: type, name: names.nameFor(sha) || name, cname: name, date: Number(date) || 0, dateModified: 0,
     size: Number(size) || 0, favorite: false, bucketId: 'cloud', bucketName: 'In the cloud' };
 }
 
@@ -67,7 +68,7 @@ export function pack(uid, at, list) {
     if (k === undefined) { k = mimes.length < 255 ? mimes.push(it.mime) - 1 : 0; at2.set(it.mime, k); }
     kinds[i] = k;
   });
-  return { v: 1, o: 1, uid, at, n, shas: list.map((it) => it.sha256).join(''), names: list.map((it) => String(it.name).replace(/\n/g, ' ')).join('\n'), dates, sizes, kinds, mimes };
+  return { v: 1, o: 1, uid, at, n, shas: list.map((it) => it.sha256).join(''), names: list.map((it) => String(it.cname ?? it.name).replace(/\n/g, ' ')).join('\n'), dates, sizes, kinds, mimes };
 }
 export function unpack(r) {
   if (!r || r.v !== 1 || r.shas.length !== r.n * 64) return null;
@@ -84,6 +85,12 @@ async function who() { try { await account.init(); } catch (e) { /* this build h
 let watching = false;
 function watch() {
   if (watching) return; watching = true;
+  names.onChange((shas) => {   // 0.39.0 renamed here or on another device: the kept items show the new name at once
+    if (!mem) return;
+    let hit = false;
+    for (const s of shas) { const it = mem.bySha.get(s); if (!it) continue; const n = names.nameFor(s) || it.cname || ''; if (n !== it.name) { it.name = n; hit = true; } }
+    if (hit) tell('list');
+  });
   account.onChange((u) => { const id = u ? u.uid : ''; if (mem && mem.uid !== id) { mem = null; write(null).catch(() => null); } loading = null; triedAt = 0; st.error = ''; tell('who'); });
 }
 
@@ -124,6 +131,7 @@ export function refresh({ force = false } = {}) {
   if (going) return going;
   if (!force && Date.now() - triedAt < RETRY_MS) return Promise.resolve(false);
   triedAt = Date.now();
+  names.soon(300, { pull: true });   // 0.39.0 a fresh list: what was renamed on other devices comes too
   going = (async () => {
     const uid = await who();
     if (!uid) return false;

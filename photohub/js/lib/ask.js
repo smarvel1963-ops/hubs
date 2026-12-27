@@ -31,6 +31,7 @@ import * as pairs from './pairs.js';
 import * as account from './account.js';
 import * as rough from './rough.js';         // 0.26.0 "about 1985"
 import * as dayNames from './day-names.js';   // 0.26.0 "Jake's graduation"
+import { shownName } from './names.js';   // 0.39.0 a renamed photo is found by its new name
 
 const { norm } = search;
 const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
@@ -102,7 +103,7 @@ async function named(ws, k, { files = false } = {}) {
   const onDay = onDays(days);
   const buckets = new Map(), tagHit = new Map();
   const memo = (m, t) => { if (!m.has(t)) m.set(t, hit(t)); return m.get(t); };
-  return (it) => (it.bucketName && !it.cloud && memo(buckets, it.bucketName)) || tagsOf(it).some((t) => memo(tagHit, t)) || (files && hit(it.name))
+  return (it) => (it.bucketName && !it.cloud && memo(buckets, it.bucketName)) || tagsOf(it).some((t) => memo(tagHit, t)) || (files && (hit(it.name) || (it.cloud ? false : hit(shownName(it)))))
     || (shas.size > 0 && shas.has(shaOf(it) || '')) || inA(it) || (days.size > 0 && onDay(it));
 }
 const idsTest = (...sets) => { const l = sets.filter((s) => s && s.size); return (it) => l.some((s) => s.has(String(it.id))); };

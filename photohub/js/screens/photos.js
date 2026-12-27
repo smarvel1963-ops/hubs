@@ -63,6 +63,8 @@ import * as hearts from '../lib/hearts.js';   // 0.27.0 suggested favorites
 let heartsDone = false;   // 0.27.0 the suggested favorites were answered: not again until the app is opened again
 import { canFix, openFix } from './fix.js';   // 0.16.0 Fix: one-tap picture repairs, saved as a new copy (screens/fix.js)
 import * as attach from '../lib/attach.js';   // 0.35.0 picking for another app
+import { canRename, renameItem } from '../lib/rename.js';   // 0.39.0 Rename a photo or video, everywhere
+import { shownName } from '../lib/names.js';
 
 const PAGE = 120;
 const BLOCK = 48;           // cells in one block (12 rows of 4)
@@ -817,10 +819,12 @@ export function openViewer(item, nav = null) {
       ${cloud ? '<div class="small-note">Kept in your cloud backup - shown from the cloud (it is not on this phone or picked here).</div>' : !hasFullFile(it) ? `<div class="small-note">Small copy - pick this photo again to see it full size${it.type === 'video' ? ' and play it' : ''}${canVault(it) ? '' : ' or put it in the vault'}.</div>` : ''}
       ${sendRow(it, places)}
       <div class="info"><b>${esc(rough.dayOf(it))}</b>${rough.roughOf(it) ? '' : ` &middot; ${esc(when.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }))}`} <button class="linkish" id="aboutWhen">About when</button>${it.favorite ? ' &middot; Favorite' : ''}${nav ? `<span class="vpos">${at() + 1} of ${formatCount(list().length)}${nav.hasMore && nav.hasMore() ? '+' : ''}</span>` : ''}<br>
-        ${esc(it.name || '')}<br>${esc([formatBytes(it.size), dims, it.bucketName, isVideo ? formatDuration(it.durationMs) : ''].filter(Boolean).join(' · '))}</div>
+        ${esc(shownName(it))}${canRename(it) ? ' <button class="linkish" id="vren">Rename</button>' : ''}<br>${esc([formatBytes(it.size), dims, it.bucketName, isVideo ? formatDuration(it.durationMs) : ''].filter(Boolean).join(' · '))}</div>
       <div class="vtags" id="vtags"></div>`;
     body.querySelector('#vclose').addEventListener('click', close);
     body.querySelector('#aboutWhen').addEventListener('click', async () => { const again = () => { if (cur === it && v.isConnected) draw(it); }; if (await openRough([it], { undone: again })) again(); });   // 0.26.0 an old print: the year, the file stays as it is
+    const ren = body.querySelector('#vren');   // 0.39.0 (Scott 12/27: "Needs renaming as well" -> the new name everywhere)
+    if (ren) ren.addEventListener('click', async () => { if (await renameItem(it) && cur === it && v.isConnected) draw(it); });
     body.querySelector('#vdel').addEventListener('click', async () => {   // 11/29 Delete (Scott: "not easy to delete one")
       const r = await askDelete([it], { folder: nav && nav.from && nav.from.folder });
       if (r && cur === it) leave(it, 0);

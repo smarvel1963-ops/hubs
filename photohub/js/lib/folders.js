@@ -10,6 +10,7 @@ import { cloudBase } from '../backup/cloud-target.js';
 import { cleanDoc, merge, tidy, same, members, cleanPath, newId, FOLDER_ID } from './folder-merge.js';
 import * as cloudList from './cloud-list.js';
 import * as rough from './rough.js';
+import { nameFor } from './names.js';   // 0.39.0 a renamed photo shows its new name in a folder too
 import { planMoves, cleanName } from './folder-plan.js';   // 0.36.0 rename and file many folders at once
 
 export { members, cleanPath, planMoves, cleanName };
@@ -97,7 +98,7 @@ export async function save(id, change, { late = false, lead = false } = {}) {
 export function itemsOf(doc) {
   return rough.apply(members(doc).map((sha) => {
     const m = doc.meta[sha] || {}, c = cloudList.find(sha);
-    return { cloud: true, id: sha, sha256: sha, type: m.v ? 'video' : 'image', name: m.n || (c && c.name) || '', date: (c && c.date > 0 ? c.date : m.d) || 0 };
+    return { cloud: true, id: sha, sha256: sha, type: m.v ? 'video' : 'image', name: nameFor(sha) || m.n || (c && c.name) || '', date: (c && c.date > 0 ? c.date : m.d) || 0 };
   })).sort(rough.newest);
 }
 /** Brings in what this phone remembers of the cloud's list for itemsOf() - at most a moment, the folder opens anyway. */

@@ -29,6 +29,7 @@ import * as albumSync from '../lib/album-sync.js';
 import * as placeSync from '../lib/place-sync.js';   // 11/25 Trips from the cloud
 import * as places from '../lib/places.js';
 import * as cloudList from '../lib/cloud-list.js';   // 0.19.0 the one kept list of your cloud photos
+import * as names from '../lib/names.js';   // 0.39.0 renames: kept in the cloud too
 import { sigOf, onAlbumsEdited, unsentMembers, albumHead } from '../lib/mine.js';
 import { moves, setLookup as setMovesLookup } from '../lib/moves.js';   // 0.29.0 moves that wait for their photo to be backed up
 import * as smallBackup from './small-backup.js';   // 0.18.0 a small copy next to every new backup
@@ -394,6 +395,7 @@ export function kick({ now = false } = {}) {
       await albumSync.sync();   // never throws
       await tellMoves();
       placeSync.soon(1000);     // 11/25: places of newly backed-up photos go to the cloud (Trips from the cloud)
+      names.soon(1200);         // 0.39.0 a phone photo renamed before its backup: its name goes up now
     } while (again);
   })().finally(() => { running = null; nowOnce = false; });
   return running;
@@ -420,6 +422,8 @@ export async function start() {
   moves.onChange(() => { firstKept = null; });
   onAlbumsEdited(() => nudge());
   placeSync.setLookups({ shaForKey, itemsForSha });
+  names.setLookups({ shaForKey, shaOfItem: albumSync.shaOf });   // 0.39.0
+  names.soon(2500, { pull: true });   // what was renamed on other devices (the web, another phone)
   places.onChange((ps) => { if (ps.done && !ps.running) placeSync.soon(); });   // Places read new photos: send their places
   await account.init();
   let seen = account.current() ? account.current().uid : null;

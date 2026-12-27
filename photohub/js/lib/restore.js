@@ -18,6 +18,7 @@ import { sha256Hex } from '../backup/sha256.js';
 import * as phone from '../native/restore.js';
 import * as runner from '../backup/runner.js';
 import * as going from './going.js';
+import { nameFor } from './names.js';   // 0.39.0 a renamed photo comes back under its new name
 
 export const WORKER_CAP = 2000;          // photos through the service in one go when there is no storage pass
 export const ONE_BY_ONE_MAX = 50;        // a browser without folder saving downloads at most this many, one by one
@@ -31,7 +32,7 @@ export async function cloudPhotos(onCount = () => {}) {
   for (let i = 0; i < 500; i++) {
     const j = await cloudCall(account, '/v1/photos' + (cursor ? '?cursor=' + encodeURIComponent(cursor) : ''));
     for (const it of j.items || []) {
-      if (HEX64.test(it.sha256 || '')) out.push({ sha256: it.sha256, size: Number(it.size) || 0, date: Number(it.date) || 0, name: it.name || '', type: it.type || '' });
+      if (HEX64.test(it.sha256 || '')) out.push({ sha256: it.sha256, size: Number(it.size) || 0, date: Number(it.date) || 0, name: nameFor(it.sha256) || it.name || '', type: it.type || '' });
     }
     onCount(out.length);
     if (!j.next) break;

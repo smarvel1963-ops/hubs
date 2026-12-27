@@ -44,7 +44,7 @@ let twins = new Map(), twinsN = -2;
 rough.setPhoneKeys((sha) => {
   if (twinsN !== marksN) { twins = new Map(); for (const [id, sec, s] of marks.rows()) { const l = twins.get(s); if (l) l.push([String(id), sec]); else twins.set(s, [[String(id), sec]]); } twinsN = marksN; }
   const out = [], c = cloudList.find(sha);   // the same test as merge(): that version, or the same name - a phone gives an old number to a new photo now and then
-  for (const [id, sec] of twins.get(sha) || []) { const it = kept && kept.byId.get(id); if (it && !it.cloud && (Math.round((Number(it.dateModified) || 0) / 1000) === sec || (c && c.name && c.name === it.name))) out.push(sigOf(it)); }
+  for (const [id, sec] of twins.get(sha) || []) { const it = kept && kept.byId.get(id); if (it && !it.cloud && (Math.round((Number(it.dateModified) || 0) / 1000) === sec || (c && sameName(c, it.name)))) out.push(sigOf(it)); }
   return out;
 });
 /** Something on this phone just changed (a delete, new picks): look again on the next load. */
@@ -69,6 +69,8 @@ async function phonePhotos() {
 }
 
 export const newest = rough.newest;
+/** 0.39.0 a cloud photo goes by this name: the one it shows (maybe renamed) or the one it was backed up with. */
+const sameName = (c, n) => !!n && (c.name === n || (c.cname !== undefined && c.cname === n));
 /** The two lists put together. rows: what the backup knows - [phone id, version (seconds), sha256]. (Plain function, tested in Node.) */
 export function merge(phone, cloud, rows = []) { return together(phone, cloud, rows).list; }
 /** 0.32.0 -> { list, byId }. find(sha) = the cloud photo, when the caller can look it up already. */
@@ -81,7 +83,7 @@ function together(phone, cloud, rows, find = null) {
   for (const [id, sec, sha] of rows) {
     const it = byId.get(String(id)), c = it && find(sha);
     if (!c) continue;
-    if (Math.round((Number(it.dateModified) || 0) / 1000) === sec || c.name === it.name) same.add(sha);
+    if (Math.round((Number(it.dateModified) || 0) / 1000) === sec || sameName(c, it.name)) same.add(sha);
   }
   // the phone's files by their size: one name, or a Set of them (a text made of size and name for every photo took longer than all the rest)
   const files = new Map();
@@ -90,7 +92,7 @@ function together(phone, cloud, rows, find = null) {
     const l = files.get(it.size);
     if (l === undefined) files.set(it.size, it.name); else if (typeof l === 'string') { if (l !== it.name) files.set(it.size, new Set([l, it.name])); } else l.add(it.name);
   }
-  const onPhone = (c) => { const l = c.size > 0 ? files.get(c.size) : undefined; return l !== undefined && (typeof l === 'string' ? l === c.name : l.has(c.name)); };
+  const onPhone = (c) => { const l = c.size > 0 ? files.get(c.size) : undefined; return l !== undefined && (typeof l === 'string' ? sameName(c, l) : l.has(c.name) || (c.cname !== undefined && l.has(c.cname))); };
   const only = cloud.filter((c) => !same.has(c.sha256) && !onPhone(c)).sort(newest);
   const out = new Array(p.length + only.length);
   for (let i = 0, j = 0, k = 0; k < out.length; k++) out[k] = j >= only.length || (i < p.length && newest(p[i], only[j]) <= 0) ? p[i++] : only[j++];
