@@ -287,6 +287,36 @@ export async function cloudFile(sha, max = 0) {
   if (!r.b) throw new Error(`The cloud answered ${r.status}`);
   return r.b;
 }
+/** 0.39.1 (Scott 12/27 "large vid transfers" -> the vault) A big cloud file AS IT ARRIVES, never whole in memory: -> { size, type, pieces } -
+ *  pieces is an async iterable of Uint8Array; nothing arriving for STALL_MS stops it (code 'net'), and leaving the loop early stops the download.
+ *  Not there any more = code 'gone'. */
+export async function cloudStream(sha) {
+  const c = new AbortController();
+  let t = 0, done = false;
+  const alive = () => { clearTimeout(t); t = setTimeout(() => c.abort(), STALL_MS); };
+  const net = (m) => Object.assign(new Error(m), { code: 'net' });
+  alive();
+  let r;
+  try { r = await call('/v1/photos/' + sha, { signal: c.signal }); } catch (e) { clearTimeout(t); throw e && e.name === 'AbortError' ? net('The cloud stopped answering') : e; }
+  if (r.status === 404) { clearTimeout(t); lost(sha); throw Object.assign(new Error('This photo is no longer in the cloud'), { code: 'gone' }); }
+  clearTimeout(t);   // review: the answer is here; the count starts again with each read
+  if (!r.ok || !r.body || !r.body.getReader) throw net(`The cloud answered ${r.status}`);
+  const rd = r.body.getReader();
+  async function* pieces() {
+    try {
+      for (;;) {
+        let x;
+        alive();   // review: the 30 s count runs only while we wait for the cloud - not while the vault scrambles / stores what came
+        try { x = await rd.read(); } catch (e) { throw net('The download stopped - check your internet'); } finally { clearTimeout(t); }
+        if (x.done) { done = true; return; }
+        yield x.value;
+      }
+    } finally { clearTimeout(t); if (!done) { try { c.abort(); } catch (e) { /* already stopped */ } } }
+  }
+  // cancel() = stop the download even when its pieces were never read (a generator that never started does not run its finally)
+  return { size: Number(r.headers.get('Content-Length')) || 0, type: r.headers.get('Content-Type') || '', pieces: pieces(),
+    cancel: () => { clearTimeout(t); if (!done) { try { c.abort(); } catch (e) { /* already stopped */ } } } };
+}
 async function fullBlob(sha, signal) {
   const r = await call('/v1/photos/' + sha, { signal });
   if (r.status === 404) lost(sha);

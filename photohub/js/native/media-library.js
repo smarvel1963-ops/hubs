@@ -4,7 +4,9 @@
 // web-library.js answers the same calls from those picked files (never fake photos, nothing uploaded).
 
 import * as web from './web-library.js';
-import { cloudThumbUrl, cloudFile } from '../lib/cloud-images.js';
+import { cloudThumbUrl, cloudStream } from '../lib/cloud-images.js';
+import { Sha256 } from '../lib/sha256-stream.js';   // 0.39.1 a big cloud video is checked as it streams in
+import { IN_PARTS } from '../lib/vault-store.js';
 import { sha256Hex } from '../backup/sha256.js';
 import * as mine from '../lib/mine.js';
 import { newest } from '../lib/timeline.js';   // 0.28.2
@@ -153,20 +155,54 @@ export async function getItems(ids) {
 
 export function hasFullFile(item) { return item && item.cloud ? false : isNative() ? true : web.hasFile(item); }
 /** The full photo / video as a File, for the vault. Phone app: read from the phone (never uploaded). 0.34.0 sha = its name in the cloud: a photo
- *  that is not here (only in the cloud, or a small copy in this browser) is fetched from there; a very big video is refused (code 'big': a phone
- *  holds the whole file in memory while it is locked). */
-export const BIG_FOR_VAULT = 200 * 1024 * 1024;
+ *  that is not here (only in the cloud, or a small copy in this browser) is fetched from there.
+ *  0.39.1 (Scott 12/27: "photo still not allowing large vid transfers this is a must" -> "vault"): a BIG one (over the vault's IN_PARTS) is no
+ *  longer read whole into memory, and the 200 MB limit for cloud videos is gone. It comes back as PIECES instead - { name, type, expect,
+ *  pieces, check } for vault-store.addParts: read from the phone, or downloaded from your cloud as it arrives and checked against its cloud
+ *  name (its SHA-256) at the end. A picked file in a browser stays a File (vault-store.add reads it in pieces itself). */
+export const BIG_FOR_VAULT = IN_PARTS;   // over this: in pieces (it used to be a refusal at 200 MB)
+const vaultKind = (item, t) => [item.mime, t].find((x) => /^(image|video)\//.test(x || '')) || (item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+async function* readerPieces(rd) {
+  let done = false;
+  try { for (;;) { const x = await rd.read(); if (x.done) { done = true; return; } yield x.value; } }
+  finally { if (!done) try { await rd.cancel(); } catch (e) { /* already closed */ } }
+}
 export async function fileForVault(item, sha = '') {
   if (!hasFullFile(item)) {
     if (!sha) return null;
     const size = item.size || (cloudFind(sha) || {}).size || 0;   // an album's or a folder's cloud photo brings no size: the cloud's list knows it
-    if (size > BIG_FOR_VAULT) throw Object.assign(new Error('too big'), { code: 'big' });
-    const b = await cloudFile(sha, BIG_FOR_VAULT);
+    // 0.39.1 it comes as it arrives; past BIG_FOR_VAULT (by its size, or by what came so far when the size is not known) it goes in PIECES,
+    // checked against its cloud name as the pieces pass. Smaller: one File as before, checked the same way.
+    const s = await cloudStream(sha), it = s.pieces[Symbol.asyncIterator](), head = [];
+    let got = 0, end = false;
+    const big = () => Math.max(s.size || size || 0, got) > BIG_FOR_VAULT;   // review: what came counts too (no size from the cloud, a wrong one here)
+    try {
+      while (!big()) { const x = await it.next(); if (x.done) { end = true; break; } head.push(x.value); got += x.value.length; }
+    } catch (e) { try { await it.return(); } catch (e2) { /* stopped */ } s.cancel(); throw e; }
+    if (!end) {
+      const h = new Sha256();
+      const pieces = (async function* () {
+        let fin = false;
+        try {
+          for (const v of head.splice(0)) { h.update(v); yield v; }
+          for (;;) { const x = await it.next(); if (x.done) { fin = true; return; } h.update(x.value); yield x.value; }
+        } finally { if (!fin) try { await it.return(); } catch (e) { /* stopped */ } }
+      })();
+      return { name: item.name || 'video', type: vaultKind(item, s.type), expect: s.size, pieces, check: async () => h.hex() === sha, cancel: s.cancel };
+    }
+    const b = new Blob(head, { type: s.type });
     if (await sha256Hex(await b.arrayBuffer()) !== sha) throw new Error('It came damaged');   // the vault never gets half a photo
-    const ok = /^(image|video)\//, kind = [item.mime, b.type].find((x) => ok.test(x || '')) || (item.type === 'video' ? 'video/mp4' : 'image/jpeg');
+    const kind = vaultKind(item, b.type);
     return new File([b], item.name || 'photo', { type: kind, lastModified: item.dateModified || item.date || Date.now() });
   }
   if (!isNative()) return web.fileFor(item.id);
+  if (Number(item.size) > BIG_FOR_VAULT) {   // 0.39.1 a big one on this phone: read a piece at a time as it is locked in
+    const r = await fetch(fullImageUrl(item));
+    if (r.status === 404) throw new Error('It is not on this phone any more');
+    if (!r.ok || !r.body || !r.body.getReader) throw new Error(`The phone would not open it (${r.status})`);
+    const rd = r.body.getReader();
+    return { name: item.name || 'video', type: vaultKind(item, r.headers.get('Content-Type')), expect: 0, pieces: readerPieces(rd), cancel: () => rd.cancel().catch(() => null) };
+  }
   const r = await fetch(fullImageUrl(item)), blob = await r.blob();
   if (r.status === 404 || !blob.size) throw new Error('It is not on this phone any more');   // deleted while it waited for the code: never an empty thing in the vault
   return new File([blob], item.name || 'photo', { type: item.mime || blob.type, lastModified: item.dateModified || Date.now() });

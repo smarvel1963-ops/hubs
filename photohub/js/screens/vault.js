@@ -20,6 +20,10 @@
 // that has its code no longer opens this screen. A locked one asks for the code (or the fingerprint) right over the photo - askCode() below -
 // and the photos are locked in while you stay where you were (lockInNow). Only the first time (setting the code, or bringing a vault down
 // from your cloud on a new phone) still opens this screen.
+// 0.39.1 BIG VIDEOS (Scott 12/27: "photo still not allowing large vid transfers this is a must" -> "vault"): a video over 62 MB - on the phone or
+// kept only in your cloud, any size up to what the phone has room for - is locked in a piece at a time (lib/vault-store.js addParts), with
+// "Locking ... 40%" while it goes, and opens the same way ("Opening this video... 40%"). Such a big one stays only on this phone (its cloud
+// copy keeps up to 64 MB an item), and the vault's line says so.
 
 import { icons } from '../icons.js';
 import { esc, openSheet } from '../ui.js';
@@ -54,6 +58,7 @@ export function letIn(items, { small = [], out = [], locked = null, missed = nul
 // One round at a time, also when this screen is left and opened again while photos are still going in. sum = what the note after says; it is kept
 // until a vault screen has shown it.
 let busy = null, sum = null, saying = '', round = new Set();   // round = the photos of the round that runs now
+const again = new WeakSet();   // 0.39.1 review: sent again once because the vault changed while it went in
 const none = () => ({ n: 0, copies: 0, backed: 0, kept: 0, small: new Set(), out: new Set(), failed: 0, big: 0, net: 0, lost: 0 });
 function lockIn() { if (!busy) busy = lockRound().finally(() => { busy = null; round = new Set(); }); return busy; }
 /** 0.36.0 the photos waiting go in now, also when this screen is not on (sent from a photo: you stay there). Rounds until none wait; stops
@@ -73,13 +78,29 @@ async function lockRound() {
     const sha = shaOf(it) || '', here = hasFullFile(it), inCloud = !!sha && account.available() && !!account.current();
     let f = null, why = '';
     try { f = await fileForVault(it, sha); if (!f) why = 'failed'; } catch (e) { why = here ? 'failed' : e.code === 'big' ? 'big' : e.code === 'gone' ? 'lost' : !account.current() ? 'out' : 'net'; }
-    if (closed()) break;
+    if (closed()) { if (f && f.cancel) f.cancel(); break; }   // review: a download that waits for nothing is let go
     if (!f) { if (why === 'out') sum.out.add(String(it.id)); else sum[why]++; continue; }
     try {
-      const t = await web.makeThumbBlob(f);
-      if (!t.blob && it.cloud) t.blob = await thumbnailUrl(it).then(async (u) => (u ? (await fetch(u)).blob() : null)).catch(() => null);   // a kind this phone can't draw: its small copy
-      await vs.add(f, t.blob, { date: fileDate(it), durationMs: t.durationMs });
-    } catch (e) { if (closed()) break; sum.failed++; continue; }
+      if (f.pieces) {   // 0.39.1 a big one: locked in a piece at a time as it is read (its small picture comes from the phone / your cloud)
+        const tb = await Promise.race([thumbnailUrl(it, it.cloud ? { smallOnly: true } : undefined).then(async (u) => (u ? (await fetch(u)).blob() : null)).catch(() => null),
+          new Promise((ok) => setTimeout(() => ok(null), 20000))]), head = saying;   // its small picture: never a wait without end (none = a plain tile)   // review: never the whole photo again just for its small picture
+        await vs.addParts(f, f.pieces, tb, { date: fileDate(it), durationMs: it.durationMs || null, check: f.check, progress: (got, all) => {
+          const of = all || Number(it.size) || 0;
+          saying = of ? `${head} ${Math.min(99, Math.floor((got * 100) / of))}%` : `${head} ${Math.round(got / 1048576)} MB`;
+          const q = document.querySelector('#vprog'); if (q) q.textContent = saying;
+        } });
+      } else {
+        const t = await web.makeThumbBlob(f);
+        if (!t.blob && it.cloud) t.blob = await thumbnailUrl(it).then(async (u) => (u ? (await fetch(u)).blob() : null)).catch(() => null);   // a kind this phone can't draw: its small copy
+        await vs.add(f, t.blob, { date: fileDate(it), durationMs: t.durationMs });
+      }
+    } catch (e) {
+      if (closed()) break;
+      // review: the vault moved into your cloud's one while this went in - it goes in again (once), into that one
+      if (e && e.code === 'vault' && !again.has(it)) { again.add(it); pending.items.push(it); continue; }
+      if (!here && e && ['net', 'short', 'damaged'].includes(e.code)) sum.net++; else sum.failed++;   // 0.39.1 a cloud video cut off half-way: "check your internet"
+      continue;
+    }
     sum.n++; went.push(it);
     if (it.web) web.removeItem(it.id); else if (!it.cloud) { sum.copies++; if (inCloud) sum.backed++; }
     if (it.cloud || (it.web && inCloud)) sum.kept++;   // the normal one is still in the cloud
@@ -490,13 +511,17 @@ export async function render(root, params, ctx) {
       if (!picked.length || !vs.isOpen()) return;
       const note = root.querySelector('.vault-note'); if (note) note.textContent = `Locking ${picked.length} into the vault...`;
       let failed = 0;
-      for (const f of picked) {
+      for (const [i, f] of picked.entries()) {
         if (!/^(image|video)\//.test(f.type)) continue;
         try {
           const t = await web.makeThumbBlob(f);
           let date = f.lastModified;
           if (/jpe?g/i.test(f.type)) { const d = await web.exifDate(f).catch(() => null); if (d) date = d; }
-          await vs.add(f, t.blob, { date, durationMs: t.durationMs });
+          // 0.39.1 a big one goes in a piece at a time: how far along it is
+          const head = picked.length > 1 ? `Locking ${i + 1} of ${picked.length} into the vault...` : 'Locking it into the vault...';
+          await vs.add(f, t.blob, { date, durationMs: t.durationMs, progress: (got, all) => {
+            if (note) note.textContent = `${head} ${Math.min(99, Math.floor((got * 100) / (all || f.size || got)))}%`;
+          } });
         } catch (e) { failed++; }
       }
       await draw();
@@ -514,10 +539,13 @@ export async function render(root, params, ctx) {
     v.className = 'viewer';
     v.innerHTML = '<div class="vbody"></div>';
     const body = v.firstElementChild;
-    let cur = item, url = '';
-    const close = () => { if (url) URL.revokeObjectURL(url); url = ''; v.remove(); };
+    let cur = item, url = '', shown = 0, gone = false;
+    const close = () => { gone = true; if (url) URL.revokeObjectURL(url); url = ''; v.remove(); };
     async function show(it) {
-      const u = await vs.fullUrl(it).catch(() => '');   // 12/05: one that can't be opened still shows here, so it can be removed
+      const me = ++shown;
+      if (it.parts) { cur = it; body.innerHTML = `<div class="top"><button class="icon-btn" id="vx" aria-label="Close">${icons.close}</button></div><div class="stage"><p class="vault-note" id="vopening">Opening this video...</p></div>`; body.querySelector('#vx').addEventListener('click', close); }   // 0.39.1 a big one is put back together first
+      const u = await vs.fullUrl(it, it.parts ? (n, all) => { const q = body.querySelector('#vopening'); if (q && me === shown) q.textContent = `Opening this video... ${Math.floor((n * 100) / all)}%`; } : null).catch(() => '');   // 12/05: one that can't be opened still shows here, so it can be removed
+      if (me !== shown || gone || !vs.isOpen() || (it.parts && !v.isConnected)) { if (u) URL.revokeObjectURL(u); return; }   // 0.39.1 you moved on, closed it, or locked the vault while a big one opened
       if (url) URL.revokeObjectURL(url);
       url = u; cur = it;
       body.innerHTML = `<div class="top"><button class="icon-btn" id="vx" aria-label="Close">${icons.close}</button><span style="flex:1"></span>
@@ -531,7 +559,9 @@ export async function render(root, params, ctx) {
         actions: [{ label: 'Remove', primary: true, onClick: async () => { await vs.remove(it.id); close(); await draw(); vc.sync(true); } }, { label: 'Cancel' }],
       }));
     }
+    if (item.parts) document.body.appendChild(v);   // 0.39.1 review: a big one shows "Opening this video... %" right away (and covers the grid: no second tap)
     await show(item);
+    if (gone || !vs.isOpen() || (item.parts && !v.isConnected)) { close(); return; }   // closed or locked while it opened
     attachSwipe(v, {   // 11/25: zoom works on one photo too; paging only when there is more than one
       canPrev: () => all.indexOf(cur) > 0,
       canNext: () => all.indexOf(cur) < all.length - 1,
@@ -539,7 +569,7 @@ export async function render(root, params, ctx) {
       next: () => (vs.isOpen() && all.indexOf(cur) < all.length - 1 ? show(all[all.indexOf(cur) + 1]) : null),
       close,
     });
-    document.body.appendChild(v);
+    if (!v.isConnected) document.body.appendChild(v);
     const stop = () => { if (!vs.isOpen()) close(); };
     const t = setInterval(() => { if (!document.body.contains(v)) clearInterval(t); else stop(); }, 1000);
   }

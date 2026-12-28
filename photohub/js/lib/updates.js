@@ -23,6 +23,8 @@ import { mayAsk, mayGoOn } from './update-rules.js';
 
 /** What changed, newest first. Keep each line short and plain. */
 export const NOTES = {
+  '0.39.1': ['Big videos go into the Private Vault now, any size - from your phone or from your cloud. They are locked in a piece at a time, with how far along it is, so a long video no longer stops on the way. Opening one shows how far along it is too.',
+    'A video over 64 MB stays in the vault on this phone only (the vault\'s cloud copy keeps up to 64 MB each); the vault says so.'],
   '0.39.0': ['Rename a photo or video: open it and tap Rename next to its name. The ending (.jpg, .mp4) stays.',
     'The new name shows everywhere you are signed in: your phones, the web version, your folders and your PC copy. A photo on the phone (Android 11 or newer): the file itself gets the new name - Android may ask first.'],
   '0.38.2': ['Phone app: Fix works on videos that are only in your cloud backup too. Open the video and tap Fix - it comes to your phone first (on mobile data it asks first and says how big it is), then you fix it like any video. The fixed copy is a new video on your phone.',

@@ -12,6 +12,7 @@
 //     with the code that opens the other: its items move into the cloud's vault and nothing is deleted until they are safely there.
 //   - A vault is kept under ONE account: signed in with another, it stays on the phone and is not sent there.
 //   - Over 64 MB an item stays only on the phone (wrapping it holds a few copies in the phone's memory); the screen says so.
+//     0.39.1: such a big one is kept in pieces (lib/vault-store.js addParts, row.parts) - it is counted here as staying on the phone too.
 //   - Every item carries the lock it was scrambled under; one from an erased vault is never kept (it could not be opened).
 
 import * as account from './account.js';
@@ -221,7 +222,7 @@ async function joinCloud(v, k2, m) {
   const have = new Set(v.items.map((x) => x.id)), moved = new Set();
   for (let round = 0; round < 6; round++) {
     const rows = (await vs.rawItems()).filter((r) => !moved.has(r.id));
-    const big = rows.filter((r) => (r.size || 0) > MAX_BYTES - HEADROOM).length;
+    const big = rows.filter((r) => r.parts || (r.size || 0) > MAX_BYTES - HEADROOM).length;
     if (big) { setStatus({ state: 'join_too_big', tooBig: big }); return 'big'; }
     if (rows.length) setStatus({ state: 'working', what: 'join', n: rows.length });
     for (const r of rows) {
@@ -264,7 +265,7 @@ async function exchange(v, m) {
   const todoDown = v.items.filter((x) => !local.has(x.id) && !goneHere.has(x.id));
   if (todoUp.length || todoDown.length) setStatus({ state: 'working', up: todoUp.length, down: todoDown.length });
   for (const r of todoUp) {
-    if ((r.size || 0) > MAX_BYTES - HEADROOM) { tooBig++; continue; }
+    if (r.parts || (r.size || 0) > MAX_BYTES - HEADROOM) { tooBig++; continue; }   // 0.39.1 one in pieces stays on this phone
     const body = await vs.rawBlob(r.id);
     if (!body) continue;   // removed here meanwhile
     const bytes = await pack(r, body, v.ck, myId);

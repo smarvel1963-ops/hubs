@@ -66,6 +66,8 @@ export async function toVault(items, { before = null, sent = null, locked = null
       locked: (went) => { free(went.map((x) => x.id)); say(went.length === 1 && one ? 'Locked in your vault' : `${went.length} locked in your vault`, 2600); if (locked) locked(went); },
       missed: (ids) => free(ids) });   // not in (no internet, too big...): the vault's "Not everything went in" says why, and it can be sent again
     lockInNow().catch(() => { /* what did not go in is told by the vault */ });
+    // 0.39.1 a big video takes a while (it goes in a piece at a time): say so now, not only when it is in
+    if (mine.some((it) => Number(it.size) > vs.IN_PARTS)) say(`${one ? 'A big video' : 'Big videos'}: locked into your vault while you keep going. It can take a few minutes - a note says when ${one ? 'it is' : 'they are'} in.`, 6500);
     if (sent) try { sent(mine); } catch (e) { /* the screen's own step: never in the way of the vault */ }
     return mine;
   }
